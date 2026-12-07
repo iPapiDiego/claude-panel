@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <g fill="#e07a5f" transform="translate(12 12)">
+    <path id="r" d="M-1.1 0 L0 -10.5 L1.1 0 Z"/>
+    <use href="#r" transform="rotate(45)"/><use href="#r" transform="rotate(90)"/>
+    <use href="#r" transform="rotate(135)"/><use href="#r" transform="rotate(180)"/>
+    <use href="#r" transform="rotate(225)"/><use href="#r" transform="rotate(270)"/>
+    <use href="#r" transform="rotate(315)"/>
+    <circle r="2.2"/>
+  </g>
+</svg>
