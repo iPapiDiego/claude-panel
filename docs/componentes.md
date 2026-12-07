@@ -57,8 +57,9 @@ redimensionado sin marco. `_fit_size` elige el tamaño según Ajustes > Ventana:
 el alto al que la dejaste estirándola (`resizeEvent` lo guarda); en modo automático empieza en
 600 px y crece con la conversación hasta el alto de la pantalla. Historial y Ajustes mantienen el tamaño
 y hacen scroll.
-`scripts/toggle.sh` (KWin) solo la coloca arriba a la derecha y mantiene el borde derecho fijo
-cuando la app cambia su ancho. La ventana solo se mueve desde el encabezado: `no_window_drag`
+`scripts/toggle.sh` (KWin) la coloca donde la dejaste la última vez (o arriba a la derecha), avisa a
+la app por D-Bus cuando la mueves o la estiras, y mantiene el borde derecho fijo cuando la app cambia
+su ancho. La ventana solo se mueve desde el encabezado: `no_window_drag`
 (`ui/helpers.py`) marca todos los widgets con `_kde_no_window_grab` para que Kvantum/Breeze no la
 arrastren desde cualquier hueco; los bordes sirven para estirarla.
 
@@ -75,4 +76,5 @@ arrastren desde cualquier hueco; los bordes sirven para estirarla.
 
 - `notify.py`: `notify(title, body, icon, on_open)` usa `notify-send` con la acción «Abrir».
 - `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `login()` abre `konsole --separate -e claude auth login` y `logout()`. La app nunca ve las credenciales.
+- `window_dbus.py`: `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`).
 - `capture.py`: `RegionCapture` usa `spectacle -b -n -r`. La señal `done(QImage)` lleva una imagen nula si se cancela.

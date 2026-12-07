@@ -73,8 +73,11 @@ grep y leer archivos enteros quedan como respaldo.
 - Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session`,
   preferencias en `~/.config/claude-panel/prefs.json` y caché en `~/.cache/claude-panel`.
 - La sesión vive fuera del repo a propósito: así el asistente no carga este CLAUDE.md.
-- Git: siempre en `main`, sin ramas. Un commit por cambio lógico (Conventional Commits) y push.
-- Antes de commitear: `ruff check`, `ruff format` y `pytest`.
+- Git: **prohibido hacer commit o push salvo que el usuario lo pida explícitamente.** Deja los
+  cambios sin commitear y avisa de qué quedó listo. Cuando lo pida: siempre en `main`, sin
+  ramas, un commit por cambio lógico (Conventional Commits).
+- Antes de dar un cambio por terminado (y antes de commitear, si lo pide): `ruff check`,
+  `ruff format` y `pytest`.
 
 ## Verificar cambios de UI
 

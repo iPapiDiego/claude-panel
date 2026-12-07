@@ -128,9 +128,11 @@ esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
   de `SHADOW` px que sirve para la sombra y para redimensionar
   (`startSystemResize`). La cabecera mueve la ventana (`startSystemMove`).
 - En Wayland una app no puede colocarse sola. `toggle.sh` carga un script KWin
-  residente (`claude-panel-dock`) que, al aparecer la ventana, la pega arriba a la
-  derecha de su pantalla, a todo lo alto. El ancho va de 480 a 640 px lógicos, así que
-  funciona con cualquier resolución y escala.
+  residente (`claude-panel-dock`) que, al aparecer la ventana, la pone donde la dejó el
+  usuario (`window_pos` en preferencias) o, si no hay posición o ya no cae en ninguna
+  pantalla, arriba a la derecha. Al terminar de moverla o estirarla, el script llama por
+  D-Bus a `io.github.claudepanel` `/Window` `SavePosition("x,y")` (`system/window_dbus.py`)
+  y la app la guarda. El ancho mínimo es el preset Compacto (420 px lógicos).
 - Regla KWin (`~/.config/kwinrulesrc`, wmclass `claude-panel`): siempre encima y fuera de
   la barra de tareas y del paginador.
 

@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QPainter, QPainterPath, QPixmap, QTextDocument
 from PySide6.QtWidgets import QToolButton
 
+from claude_panel.core.text import strip_soft_breaks
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import hover_icon
 from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MUTED, TEXT
@@ -38,7 +39,7 @@ def rounded(px: QPixmap, radius: float) -> QPixmap:
 
 
 def copy_text(text: str) -> None:
-    QGuiApplication.clipboard().setText(text)
+    QGuiApplication.clipboard().setText(strip_soft_breaks(text))
 
 
 def markdown_to_html(md: str, color: str = TEXT) -> str:

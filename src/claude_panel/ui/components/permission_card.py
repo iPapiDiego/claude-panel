@@ -4,11 +4,13 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout
 
+from claude_panel.core.text import soft_breaks
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import ACCENT, CODE_BG, CODE_TEXT, MUTED
+from claude_panel.ui.helpers import copy_text
 
 
 class PermissionCard(QFrame):
@@ -35,9 +37,11 @@ class PermissionCard(QFrame):
         lay.addLayout(head)
 
         if detail:
-            d = QLabel(detail)
+            d = QLabel(soft_breaks(detail))  # long paths wrap instead of widening the chat
             d.setWordWrap(True)
             d.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            d.setContextMenuPolicy(Qt.CustomContextMenu)  # copy without the invisible break points
+            d.customContextMenuRequested.connect(lambda pos: self._menu(d, detail, pos))
             d.setFont(fonts.mono(9))
             d.setStyleSheet(f"background:{CODE_BG}; color:{CODE_TEXT}; border-radius:8px; padding:7px 9px;")
             lay.addWidget(d)
@@ -57,6 +61,13 @@ class PermissionCard(QFrame):
         lay.addLayout(row)
         self.allow.clicked.connect(lambda: self._answer(True))
         self.deny.clicked.connect(lambda: self._answer(False))
+
+    def _menu(self, label: QLabel, detail: str, pos) -> None:
+        menu = QMenu(self)
+        if label.hasSelectedText():
+            menu.addAction(icon("copy"), "Copiar selección", lambda: copy_text(label.selectedText()))
+        menu.addAction(icon("copy"), "Copiar todo", lambda: copy_text(detail))
+        menu.exec(label.mapToGlobal(pos))
 
     def _answer(self, allowed: bool) -> None:
         if self.answered:

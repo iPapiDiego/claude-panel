@@ -24,6 +24,7 @@ from claude_panel.core.usage import read_cache
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
+from claude_panel.system.window_dbus import WindowDBus
 from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
 from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
 from claude_panel.ui.components.composer import Composer
@@ -61,7 +62,7 @@ class MainWindow(QWidget):
         self.setWindowFlag(Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
-        self.setMinimumSize(380, 460)
+        self.setMinimumSize(window_size.MIN_WIDTH + 2 * SHADOW, 460)
         self.prefs = prefs.load()
         # The app picks its size (Ajustes > Ventana); scripts/toggle.sh (KWin) docks it top-right.
         self._width_key = self.prefs.get("window_width", window_size.DEFAULT_WIDTH)
@@ -105,6 +106,8 @@ class MainWindow(QWidget):
         self._idle.timeout.connect(self._on_idle)
         self.capture = RegionCapture(self)
         self.capture.done.connect(self._capture_done)
+        self.window_dbus = WindowDBus(self)  # KWin tells us where the user left the window
+        self.window_dbus.position_changed.connect(self._save_position)
         self.auth = ClaudeAuth(self)
         self.auth.status_ready.connect(self._on_account)
         self.auth.login_finished.connect(self._after_login)
@@ -535,6 +538,12 @@ class MainWindow(QWidget):
             self._requested_size = size
             self._save_size_timer.start()
         super().resizeEvent(e)
+
+    def _save_position(self, text: str) -> None:
+        """Saved for scripts/toggle.sh, which places the window there when it opens again."""
+        pos = window_size.parse_position(text)
+        if pos is not None and pos != tuple(self.prefs.get("window_pos") or ()):
+            self._save_pref("window_pos", list(pos))
 
     def _save_manual_size(self) -> None:
         self._save_pref("window_custom_width", self._custom_width)

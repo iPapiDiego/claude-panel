@@ -52,3 +52,17 @@ def test_custom_width_never_below_minimum():
 
 def test_no_custom_width_uses_preset():
     assert ws.card_width("wide", custom=None) == 640
+
+
+def test_minimum_width_is_the_compact_preset():
+    assert ws.card_width("compact") == ws.MIN_WIDTH
+
+
+def test_position_from_kwin():
+    assert ws.parse_position("120,48") == (120, 48)
+    assert ws.parse_position("-1920.0, 30.5") == (-1920, 30)  # left monitor, fractional scaling
+
+
+def test_bad_position_is_ignored():
+    for text in ("", "12", "a,b", "1,2,3", None):
+        assert ws.parse_position(text) is None

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayo
 
 from claude_panel.core import animation
 from claude_panel.core.markdown import code_blocks
+from claude_panel.core.text import soft_breaks
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import hover_icon, icon
 from claude_panel.theme.palette import ACCENT, BG, GREEN, MUTED, TEXT, USER_BUBBLE
@@ -163,7 +164,7 @@ class UserMessage(QWidget):
         if text:
             row = QHBoxLayout()
             row.addStretch()
-            self.bubble = QLabel(text)
+            self.bubble = QLabel(soft_breaks(text))
             self.bubble.setWordWrap(True)
             self.bubble.setTextFormat(Qt.PlainText)
             self.bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -223,7 +224,7 @@ class Note(QWidget):
         pic = QLabel()
         pic.setPixmap(icon(icon_name, color, 13).pixmap(13, 13))
         pic.setFixedWidth(14)
-        label = QLabel(text)
+        label = QLabel(soft_breaks(text))
         label.setWordWrap(True)
         label.setStyleSheet(f"color:{color}; font-size:{fonts.pt(9)}pt;")
         lay.addWidget(pic, 0, Qt.AlignTop)

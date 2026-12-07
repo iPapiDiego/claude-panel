@@ -24,16 +24,40 @@ for (const w of workspace.windowList()) {
 JSEOF
   qdbus-qt6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript claude-panel-toggle >/dev/null
 else
-  # Resident KWin script: dock the window top-right of its screen. The app picks its own
-  # size (Ajustes > Ventana) and grows with the chat; when it resizes itself, keep its
-  # top-right corner in place (not while the user drags or resizes it by hand).
-  kwin_js claude-panel-dock <<'JSEOF'
+  # Where the user left the window last time ("x, y"), or "null": top-right corner.
+  SAVED=$(python3 - "${XDG_CONFIG_HOME:-$HOME/.config}/claude-panel/prefs.json" <<'PYEOF'
+import json, sys
+try:
+    x, y = json.load(open(sys.argv[1]))["window_pos"]
+    print(f"[{int(x)}, {int(y)}]")
+except Exception:
+    print("null")
+PYEOF
+)
+  # Resident KWin script: place the window where the user left it (or top-right of the
+  # screen) and tell the app over D-Bus when the user moves or stretches it, so it can
+  # remember. The app picks its own size (Ajustes > Ventana) and grows with the chat; when
+  # it resizes itself, keep its top-right corner in place (not while the user drags it).
+  { echo "const SAVED = $SAVED;"; cat <<'JSEOF'; } | kwin_js claude-panel-dock
+function place(w) {
+  const g = w.frameGeometry;
+  if (SAVED) {  // only if it still falls on a screen (a monitor may be gone)
+    const cx = SAVED[0] + g.width / 2, cy = SAVED[1] + 10;
+    for (const o of workspace.screens) {
+      const r = o.geometry;
+      if (cx < r.x || cx >= r.x + r.width || cy < r.y || cy >= r.y + r.height) continue;
+      const a = workspace.clientArea(KWin.PlacementArea, o, workspace.currentDesktop);
+      const h = Math.min(g.height, a.height - 8);
+      return { x: Math.min(Math.max(SAVED[0], a.x), a.x + a.width - g.width),
+               y: Math.min(Math.max(SAVED[1], a.y), a.y + a.height - h), width: g.width, height: h };
+    }
+  }
+  const a = workspace.clientArea(KWin.PlacementArea, w);
+  return { x: a.x + a.width - g.width, y: a.y + 4, width: g.width, height: Math.min(g.height, a.height - 8) };
+}
 function dock(w) {
   if (!w || w.resourceClass !== "claude-panel") return;
-  const a = workspace.clientArea(KWin.PlacementArea, w);
-  const g = w.frameGeometry;
-  w.frameGeometry = { x: a.x + a.width - g.width, y: a.y + 4, width: g.width,
-                      height: Math.min(g.height, a.height - 8) };
+  w.frameGeometry = place(w);
   let last = w.frameGeometry;
   w.frameGeometryChanged.connect(function () {
     const now = w.frameGeometry;
@@ -48,6 +72,11 @@ function dock(w) {
       return;
     }
     last = now;
+  });
+  w.interactiveMoveResizeFinished.connect(function () {  // moved or stretched from any side
+    const g = w.frameGeometry;
+    callDBus("io.github.claudepanel", "/Window", "io.github.claudepanel.Window", "SavePosition",
+             Math.round(g.x) + "," + Math.round(g.y));
   });
 }
 workspace.windowAdded.connect(dock);

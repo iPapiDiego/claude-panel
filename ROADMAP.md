@@ -7,7 +7,7 @@ para que un agente las aplique **una por una**.
 
 1. Lee antes `CLAUDE.md`, `docs/arquitectura.md` y `docs/agregar-funcion.md`.
 2. Toma **la primera tarea sin marcar** de la fase actual, salvo que el usuario elija otra.
-3. Cada tarea es un commit (o varios pequeños) con Conventional Commits.
+3. Cada tarea es un commit (o varios pequeños) con Conventional Commits, pero **solo cuando el usuario pida commitear**: nunca commit ni push por tu cuenta.
 4. Antes de marcarla como hecha: `ruff check`, `ruff format`, `pytest` en verde, la app
    reiniciada y una captura de pantalla revisada.
 5. Marca `[x]`, añade la fecha y documenta los componentes nuevos en `docs/componentes.md`.

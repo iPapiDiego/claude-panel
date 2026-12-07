@@ -13,7 +13,7 @@ HEIGHTS = {
 }
 DEFAULT_WIDTH = "compact"
 DEFAULT_HEIGHT = "fixed"
-MIN_WIDTH = 360  # narrowest card the user can stretch it to
+MIN_WIDTH = WIDTHS["compact"][1]  # narrower than this the composer and the cards break
 MIN_HEIGHT = 600  # compact card height when the chat is short
 SCREEN_GAP = 50  # room left for the top panel and the margin below
 
@@ -39,3 +39,14 @@ def target_height(mode: str, chrome: int, content: int, available: int, saved: i
     if mode == "auto":
         return max(MIN_HEIGHT, min(chrome + content, tallest))
     return max(MIN_HEIGHT, min(saved, tallest))
+
+
+def parse_position(text: str | None) -> tuple[int, int] | None:
+    """ "x,y" from the KWin script (where the user left the window) -> (x, y), or None."""
+    parts = (text or "").split(",")
+    if len(parts) != 2:
+        return None
+    try:
+        return int(float(parts[0])), int(float(parts[1]))
+    except ValueError:
+        return None
