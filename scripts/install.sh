@@ -66,11 +66,30 @@ GPU=$(lspci 2>/dev/null | grep -Ei 'vga|3d controller' | sed 's/.*: //' | paste 
 RAM=$(awk '/MemTotal/ {printf "%.0f GB", $2/1048576}' /proc/meminfo)
 SYSTEM="$OS_NAME, KDE Plasma 6 (${XDG_SESSION_TYPE:-wayland}), CPU $CPU, GPU $GPU, RAM $RAM."
 mkdir -p "$SESSION"
+# v0.4 notes said "no sudo": replace them (backup kept) so Claude knows about pkexec.
+if [ -f "$SESSION/CLAUDE.md" ] && grep -q "No puedes usar sudo" "$SESSION/CLAUDE.md"; then
+  mv "$SESSION/CLAUDE.md" "$SESSION/CLAUDE.md.bak-$(date +%Y%m%d-%H%M%S)"
+  ok "notas viejas respaldadas (ahora usa pkexec)"
+fi
 if [ ! -f "$SESSION/CLAUDE.md" ]; then
   SYSTEM_SED=${SYSTEM//&/\\&}; SYSTEM_SED=${SYSTEM_SED//|/\\|}
   sed -e "s|{NAME}|$USER_NAME|g" -e "s|{SYSTEM}|$SYSTEM_SED|" "$ROOT/templates/session-CLAUDE.md" > "$SESSION/CLAUDE.md"
   ok "creado"
 else ok "ya existía, no se toca"; fi
+
+echo "== Habilidades (skills) y root"
+mkdir -p "$SESSION/.claude"
+if [ -d "$SESSION/.claude/skills" ] && [ ! -L "$SESSION/.claude/skills" ]; then
+  ok "ya tienes tu propia carpeta de skills, no se toca"
+else
+  ln -sfn "$ROOT/templates/skills" "$SESSION/.claude/skills"
+  ok "$(find "$ROOT/templates/skills" -name SKILL.md | wc -l) skills enlazados"
+fi
+if command -v pkexec >/dev/null && pgrep -f polkit-kde-authentication-agent >/dev/null; then
+  ok "pkexec + ventana de contraseña de KDE"
+else
+  fail "Sin pkexec o sin el agente de polkit de KDE: Claude no podrá pedir root (sudo dnf install polkit-kde)"
+fi
 
 echo "== Icono y lanzador (Meta+C)"
 mkdir -p "$APPS_DIR" "$ICONS_DIR"

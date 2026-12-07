@@ -1,0 +1,27 @@
+---
+name: diagnostico
+description: Diagnosticar el sistema - lentitud, RAM, CPU, temperaturas, disco lleno, errores, servicios caídos, arranque lento, batería. Úsalo cuando el usuario diga que algo va lento, falla o quiera saber el estado de su PC.
+---
+
+# Diagnóstico del sistema
+
+Empieza leyendo, sin cambiar nada. Resume en pocas líneas qué encontraste y qué recomiendas.
+
+| Qué | Comando |
+|---|---|
+| RAM y swap | `free -h`, `ps aux --sort=-%mem | head -12` |
+| CPU | `uptime`, `ps aux --sort=-%cpu | head -12` |
+| Temperaturas | `sensors` (paquete `lm_sensors`) |
+| Disco | `df -h -x tmpfs -x devtmpfs`, `du -sh ~/.cache ~/.local/share/* 2>/dev/null | sort -h | tail` |
+| Errores del arranque actual | `journalctl -b -p err --no-pager | tail -40` |
+| Servicios caídos | `systemctl --failed`, `systemctl --user --failed` |
+| Arranque lento | `systemd-analyze`, `systemd-analyze blame | head` |
+| Hardware | `inxi -Fz` (si está instalado), `lspci -k`, `lsusb` |
+| Batería | `upower -i $(upower -e | grep BAT)` |
+| Salud del disco | `pkexec smartctl -a /dev/nvme0n1` (paquete `smartmontools`) |
+
+## Limpieza segura (pide confirmación)
+- Caché de paquetes: `pkexec dnf clean all`.
+- Logs viejos: `pkexec journalctl --vacuum-time=2weeks`.
+- Flatpaks sin usar: `flatpak uninstall --unused -y`.
+- Nunca borres en `~` sin mostrar antes qué y cuánto.

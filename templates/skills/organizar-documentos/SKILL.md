@@ -1,0 +1,32 @@
+---
+name: organizar-documentos
+description: Ordenar carpetas y archivos (Descargas, Documentos, Imágenes) - clasificar por tipo o fecha, renombrar, encontrar duplicados, unir o convertir PDFs y documentos de oficina. Úsalo cuando el usuario pida organizar, limpiar, renombrar o convertir archivos.
+---
+
+# Organizar documentos
+
+## Flujo obligatorio
+1. **Mirar**: `find <carpeta> -maxdepth 2 -type f | head -200`, `du -sh`, contar por extensión:
+   `find <carpeta> -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn | head`.
+2. **Proponer**: muestra el plan (qué carpetas, qué va a dónde, cuántos archivos) y espera el OK.
+3. **Hacer**, con registro para deshacer: anota cada movimiento en
+   `~/.local/state/claude-panel/movimientos-$(date +%Y%m%d-%H%M%S).tsv` (`origen<TAB>destino`).
+4. **Resumir**: cuántos archivos se movieron y cómo deshacerlo.
+
+## Reglas
+- Nunca borres: manda a la papelera con `gio trash <archivo>`.
+- Nunca sobrescribas: `mv -n` y revisa nombres repetidos.
+- No toques carpetas ocultas, proyectos con `.git`, ni `~/.config` y `~/.local`.
+
+## Herramientas
+| Tarea | Comando |
+|---|---|
+| Duplicados | `fdupes -r <carpeta>` (paquete `fdupes`) o `find … -type f -exec sha256sum {} + | sort | uniq -w64 -D` |
+| Fecha de una foto | `exiftool -DateTimeOriginal <foto>` (paquete `perl-Image-ExifTool`) |
+| Renombrar por fecha | patrón `AAAA-MM-DD descripción.ext` |
+| Texto de un PDF | `pdftotext archivo.pdf - | head` (paquete `poppler-utils`) |
+| Unir PDFs | `qpdf --empty --pages a.pdf b.pdf -- unido.pdf` |
+| Word/Excel a PDF | `libreoffice --headless --convert-to pdf archivo.docx` |
+| Imágenes | `magick entrada.png -resize 50% salida.jpg` (paquete `ImageMagick`) |
+
+Para clasificar por contenido (facturas, contratos…), lee el texto con `pdftotext` y agrupa. Si dudas de un archivo, déjalo en una carpeta `Revisar/`.
