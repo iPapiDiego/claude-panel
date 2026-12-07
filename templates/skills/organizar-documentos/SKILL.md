@@ -6,8 +6,8 @@ description: Ordenar carpetas y archivos (Descargas, Documentos, Imágenes) - cl
 # Organizar documentos
 
 ## Flujo obligatorio
-1. **Mirar**: `find <carpeta> -maxdepth 2 -type f | head -200`, `du -sh`, contar por extensión:
-   `find <carpeta> -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn | head`.
+1. **Mirar** (con `-xdev` para no entrar en Google Drive ni otros montajes, salvo que te los pidan): `find <carpeta> -xdev -maxdepth 2 -type f | head -200`, `du -shx`, contar por extensión:
+   `find <carpeta> -xdev -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn | head`.
 2. **Proponer**: muestra el plan (qué carpetas, qué va a dónde, cuántos archivos) y espera el OK.
 3. **Hacer**, con registro para deshacer: anota cada movimiento en
    `~/.local/state/claude-panel/movimientos-$(date +%Y%m%d-%H%M%S).tsv` (`origen<TAB>destino`).
@@ -17,11 +17,12 @@ description: Ordenar carpetas y archivos (Descargas, Documentos, Imágenes) - cl
 - Nunca borres: manda a la papelera con `gio trash <archivo>`.
 - Nunca sobrescribas: `mv -n` y revisa nombres repetidos.
 - No toques carpetas ocultas, proyectos con `.git`, ni `~/.config` y `~/.local`.
+- Ignora `~/GoogleDrive` y cualquier montaje de nube o red, salvo que el usuario pida ordenar justo esa carpeta.
 
 ## Herramientas
 | Tarea | Comando |
 |---|---|
-| Duplicados | `fdupes -r <carpeta>` (paquete `fdupes`) o `find … -type f -exec sha256sum {} + | sort | uniq -w64 -D` |
+| Duplicados | `fdupes -r <carpeta>` (sin montajes de nube) (paquete `fdupes`) o `find … -type f -exec sha256sum {} + | sort | uniq -w64 -D` |
 | Fecha de una foto | `exiftool -DateTimeOriginal <foto>` (paquete `perl-Image-ExifTool`) |
 | Renombrar por fecha | patrón `AAAA-MM-DD descripción.ext` |
 | Texto de un PDF | `pdftotext archivo.pdf - | head` (paquete `poppler-utils`) |

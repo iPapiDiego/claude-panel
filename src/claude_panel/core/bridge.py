@@ -50,7 +50,7 @@ from claude_panel.config import (
 from claude_panel.core.images import image_message
 from claude_panel.core.tools import describe_tool, summarize_tool
 from claude_panel.core.usage import context_gauge, rate_limit_gauges
-from claude_panel.core.workspace import extra_dirs, link_skills
+from claude_panel.core.workspace import extra_dirs, link_skills, read_remote_mounts
 
 
 class ClaudeBridge(QObject):
@@ -152,6 +152,14 @@ class ClaudeBridge(QObject):
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
             link_skills(SESSION_DIR, SKILLS_DIR)
+        ignored = read_remote_mounts()  # Google Drive (rclone), sshfs, NFS…: slow, skipped by default
+        append = SYSTEM_PROMPT_APPEND
+        if ignored:
+            names = ", ".join(str(p) for p in ignored)
+            append += (
+                f" Carpetas de nube o red (muy lentas): {names}. No las recorras ni las incluyas en "
+                f"find, du, df, grep ni ls, salvo que {USER_NAME} te pida trabajar en ellas."
+            )
         return ClaudeAgentOptions(
             cwd=str(SESSION_DIR),
             cli_path=str(CLAUDE_BIN),
@@ -162,7 +170,7 @@ class ClaudeBridge(QObject):
             setting_sources=["project"],
             add_dirs=[str(d) for d in extra_dirs(HOME)],
             skills="all",
-            system_prompt={"type": "preset", "preset": "claude_code", "append": SYSTEM_PROMPT_APPEND},
+            system_prompt={"type": "preset", "preset": "claude_code", "append": append},
             include_partial_messages=True,
             can_use_tool=self._ask_permission,
         )

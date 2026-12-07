@@ -40,3 +40,19 @@ def test_link_keeps_real_folder(tmp_path):
     own.mkdir(parents=True)
     link_skills(session, tmp_path / "repo")
     assert own.is_dir() and not own.is_symlink()
+
+
+MOUNTS = """/dev/nvme0n1p3 / btrfs rw 0 0
+portal /run/user/1000/doc fuse.portal rw 0 0
+GoogleDrive: /home/diego/GoogleDrive fuse.rclone rw 0 0
+srv:/x /mnt/Mis\\040Juegos nfs4 rw 0 0
+"""
+
+
+def test_remote_mounts():
+    from pathlib import Path
+
+    from claude_panel.core.workspace import remote_mounts
+
+    mounts = remote_mounts(MOUNTS)
+    assert mounts == [Path("/home/diego/GoogleDrive"), Path("/mnt/Mis Juegos")]

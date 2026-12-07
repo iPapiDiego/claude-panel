@@ -98,6 +98,9 @@ esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
 
 - `add_dirs`: la carpeta personal y las bibliotecas de Steam fuera de ella
   (`core/workspace.py:extra_dirs`, lee `libraryfolders.vdf`).
+- Montajes de nube o red (Google Drive con rclone, sshfs, NFS, SMB) se detectan en
+  `/proc/self/mounts` (`read_remote_mounts`). El prompt le dice a Claude que los ignore
+  salvo que el usuario los pida: no se bloquean, solo son lentos.
 - `skills="all"`: carga `SESSION/.claude/skills`, un enlace a `templates/skills/` del repo.
 - MCP: la sesión ve los conectores de la cuenta de claude.ai y los añadidos con
   `claude mcp add --scope user`. Ajustes los lista con `get_mcp_status()`.

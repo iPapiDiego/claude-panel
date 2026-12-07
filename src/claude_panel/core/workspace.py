@@ -1,7 +1,42 @@
-"""Folders the assistant can work in, and the skills it loads."""
+"""Folders the assistant can work in, folders it must ignore, and the skills it loads."""
 
 import re
 from pathlib import Path
+
+# Cloud and network filesystems: slow (each stat may hit the network). The assistant
+# ignores them unless the user asks for them explicitly.
+REMOTE_FS_TYPES = {
+    "fuse.rclone",
+    "fuse.sshfs",
+    "sshfs",
+    "nfs",
+    "nfs4",
+    "cifs",
+    "smb3",
+    "fuse.s3fs",
+    "fuse.gvfsd-fuse",
+    "fuse.onedriver",
+}
+MOUNTS_FILE = Path("/proc/self/mounts")
+
+
+def remote_mounts(mounts_text: str) -> list[Path]:
+    """Mount points of cloud/network filesystems, from /proc/self/mounts text."""
+    found = []
+    for line in mounts_text.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] in REMOTE_FS_TYPES:
+            target = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[1]))
+            if target not in found:
+                found.append(target)
+    return found
+
+
+def read_remote_mounts(mounts_file: Path = MOUNTS_FILE) -> list[Path]:
+    try:
+        return remote_mounts(mounts_file.read_text())
+    except OSError:
+        return []
 
 
 def steam_library_dirs(home: Path) -> list[Path]:

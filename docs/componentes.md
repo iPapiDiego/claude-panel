@@ -11,7 +11,7 @@
 | `history.py` | `list_entries`, `load_transcript`, `messages_to_items` (transcripción a `TranscriptItem`). |
 | `markdown.py` | `code_blocks`: extrae los bloques ``` para «Copiar código». |
 | `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
-| `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `link_skills` (enlaza los skills del repo en la sesión). |
+| `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza los skills del repo en la sesión). |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
 
 ## `ui/components/`
