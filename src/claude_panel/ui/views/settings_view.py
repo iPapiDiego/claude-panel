@@ -1,22 +1,38 @@
-"""Settings screen. For now: the Claude account section."""
+"""Settings screen: Claude account and connectors (MCP)."""
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from claude_panel.core.account import AccountStatus
 from claude_panel.theme.fonts import SERIF, pt
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT
+from claude_panel.theme.palette import ACCENT, GREEN, MUTED, YELLOW
+
+_MCP_STATES = {
+    "connected": ("conectado", GREEN),
+    "needs-auth": ("falta autorizar", YELLOW),
+    "pending": ("conectando", YELLOW),
+    "disabled": ("desactivado", MUTED),
+}
 
 
 class SettingsView(QWidget):
     login_requested = Signal()
     logout_requested = Signal()
     refresh_requested = Signal()
+    mcp_refresh_requested = Signal()
 
     def __init__(self):
         super().__init__()
-        lay = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        lay = QVBoxLayout(body)
         lay.setContentsMargins(16, 4, 16, 12)
         lay.setSpacing(12)
         title = QLabel("Ajustes")
@@ -65,6 +81,7 @@ class SettingsView(QWidget):
             buttons.addWidget(b)
         col.addLayout(buttons)
         lay.addWidget(section)
+        lay.addWidget(self._build_mcp())
         lay.addStretch()
         self._confirming = False
 
@@ -87,6 +104,56 @@ class SettingsView(QWidget):
             self._details.setText("Inicia sesión con tu cuenta de Claude (Pro, Max o Team).")
             self._login.setText("Iniciar sesión")
             self._logout.hide()
+
+    def _build_mcp(self) -> QFrame:
+        section = QFrame()
+        section.setObjectName("section")
+        col = QVBoxLayout(section)
+        col.setContentsMargins(14, 12, 14, 12)
+        col.setSpacing(6)
+        head = QHBoxLayout()
+        pic = QLabel()
+        pic.setPixmap(icon("tool", ACCENT, 16).pixmap(16, 16))
+        heading = QLabel("Conectores (MCP)")
+        heading.setObjectName("sectionTitle")
+        refresh = QPushButton("Actualizar")
+        refresh.setObjectName("secondary")
+        refresh.setCursor(Qt.PointingHandCursor)
+        refresh.clicked.connect(self.request_mcp)
+        head.addWidget(pic)
+        head.addWidget(heading, 1)
+        head.addWidget(refresh)
+        col.addLayout(head)
+        self._mcp = QLabel("Pulsa Actualizar para ver los conectores.")
+        self._mcp.setWordWrap(True)
+        self._mcp.setTextFormat(Qt.RichText)
+        col.addWidget(self._mcp)
+        note = QLabel(
+            "Claude usa los conectores de tu cuenta de claude.ai (Ajustes > Conectores en claude.ai) "
+            "y los que agregues en la terminal con «claude mcp add --scope user …». "
+            "Los programas de terminal (gh, git, etc.) los usa directamente."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        col.addWidget(note)
+        return section
+
+    def request_mcp(self) -> None:
+        self._mcp.setText("Consultando…")
+        self.mcp_refresh_requested.emit()
+
+    def show_mcp(self, servers: list[tuple[str, str]] | None) -> None:
+        if servers is None:
+            self._mcp.setText("No pude consultar los conectores (¿Claude está conectado?).")
+            return
+        if not servers:
+            self._mcp.setText("No hay conectores.")
+            return
+        rows = []
+        for name, status in sorted(servers, key=lambda s: (s[1] != "connected", s[0].lower())):
+            text, color = _MCP_STATES.get(status, ("error", "#ff9f8f"))
+            rows.append(f'{name.removeprefix("claude.ai ")} <span style="color:{color}">· {text}</span>')
+        self._mcp.setText("<br>".join(rows))
 
     def _login_clicked(self) -> None:
         self._login.setEnabled(False)

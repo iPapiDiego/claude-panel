@@ -1,9 +1,9 @@
-"""Message composer: attachments, text box, + menu, model/effort and send button."""
+"""Message composer: attachments, text box, + menu, model/effort, permission mode and send button."""
 
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QImage, QKeyEvent, QPixmap, QTextOption
+from PySide6.QtGui import QActionGroup, QImage, QKeyEvent, QPixmap, QTextOption
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from claude_panel.config import EFFORTS, MODELS
+from claude_panel.config import DEFAULT_PERMISSION_MODE, EFFORTS, MODELS, PERMISSION_MODES
 from claude_panel.core.images import PreparedImage, prepare_image
+from claude_panel.theme import fonts
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import TEXT
+from claude_panel.theme.palette import TEXT, mode_color
 from claude_panel.ui.helpers import icon_button, rounded
 
 
@@ -136,10 +137,12 @@ class Composer(QWidget):
     capture_requested = Signal()
     model_changed = Signal(str)
     effort_changed = Signal(str)
+    mode_changed = Signal(str)  # permission mode chosen by the user
 
-    def __init__(self, model: str, effort: str):
+    def __init__(self, model: str, effort: str, mode: str = DEFAULT_PERMISSION_MODE):
         super().__init__()
         self.busy = False
+        self.permission_mode = mode
         outer = QVBoxLayout(self)
         outer.setContentsMargins(12, 4, 12, 12)
         box = QFrame()
@@ -148,6 +151,9 @@ class Composer(QWidget):
         col.setContentsMargins(12, 10, 10, 8)
         col.setSpacing(4)
 
+        self.mode_banner = QLabel()
+        self.mode_banner.setWordWrap(True)
+        col.addWidget(self.mode_banner)
         self.attachments = AttachmentStrip()
         col.addWidget(self.attachments)
         self.input = MessageInput()
@@ -187,6 +193,23 @@ class Composer(QWidget):
         self.model.currentIndexChanged.connect(lambda _i: self.model_changed.emit(self.model.currentData()))
         self.effort.currentIndexChanged.connect(lambda _i: self.effort_changed.emit(self.effort.currentData()))
 
+        self.mode = QToolButton()
+        self.mode.setObjectName("attach")
+        self.mode.setIconSize(QSize(16, 16))
+        self.mode.setCursor(Qt.PointingHandCursor)
+        self.mode.setPopupMode(QToolButton.InstantPopup)
+        mode_menu = QMenu(self.mode)
+        mode_menu.setToolTipsVisible(True)
+        self._mode_actions = QActionGroup(self.mode)
+        for label, value, explanation in PERMISSION_MODES:
+            action = mode_menu.addAction(icon("lock", mode_color(value), 16), label)
+            action.setCheckable(True)
+            action.setData(value)
+            action.setToolTip(explanation)
+            self._mode_actions.addAction(action)
+        self._mode_actions.triggered.connect(self._mode_picked)
+        self.mode.setMenu(mode_menu)
+
         self.send = QToolButton()
         self.send.setObjectName("send")
         self.send.setFixedSize(32, 32)
@@ -198,11 +221,13 @@ class Composer(QWidget):
         controls.addSpacing(2)
         controls.addWidget(self.model)
         controls.addWidget(self.effort)
+        controls.addWidget(self.mode)
         controls.addStretch()
         controls.addWidget(self.send)
         col.addLayout(controls)
         outer.addWidget(box)
         self.set_busy(False)
+        self.set_mode(mode)
         self._fit_height()
 
     # ------------------------------------------------------------ public
@@ -215,6 +240,23 @@ class Composer(QWidget):
         self.send.setToolTip("Detener (Esc)" if busy else "Enviar (Enter) · Shift+Enter = salto de línea")
         self.model.setEnabled(not busy)
         self.effort.setEnabled(not busy)
+        self.mode.setEnabled(not busy)
+
+    def set_mode(self, mode: str) -> None:
+        """Show a permission mode (does not emit `mode_changed`)."""
+        self.permission_mode = mode
+        label, explanation = next(((lbl, exp) for lbl, val, exp in PERMISSION_MODES if val == mode), (mode, ""))
+        for action in self._mode_actions.actions():
+            action.setChecked(action.data() == mode)
+            font = action.font()
+            font.setBold(action.data() == mode)  # the lock icons hide the check mark
+            action.setFont(font)
+        color = mode_color(mode)
+        self.mode.setIcon(icon("lock", color, 16))
+        self.mode.setToolTip(f"Permisos: {label}\n{explanation}")
+        self.mode_banner.setText(f"● Modo {label}: {explanation}")
+        self.mode_banner.setStyleSheet(f"color:{color}; font-size:{fonts.pt(8.5)}pt; padding-bottom:2px;")
+        self.mode_banner.setVisible(mode != DEFAULT_PERMISSION_MODE)
 
     def add_image(self, img: QImage) -> None:
         prepared = prepare_image(img)
@@ -241,6 +283,13 @@ class Composer(QWidget):
         self.input.setFocus()
 
     # ------------------------------------------------------------ private
+    def _mode_picked(self, action) -> None:
+        mode = action.data()
+        previous = self.permission_mode
+        self.set_mode(previous)  # the window confirms and calls set_mode()
+        if mode != previous:
+            self.mode_changed.emit(mode)
+
     def _fit_height(self) -> None:
         """Grow with the text up to 7 lines."""
         doc_h = self.input.document().size().height()

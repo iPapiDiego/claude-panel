@@ -3,7 +3,12 @@
 The SDK is asyncio-based; Qt has its own event loop. The bridge runs an asyncio
 loop in a daemon thread and talks to the UI only through Qt signals (which are
 queued across threads). Permission requests block the SDK on a Future until the
-user clicks Permitir / Denegar in the UI: nothing runs without that click.
+user clicks Permitir / Denegar in the UI.
+
+The permission mode is the user's choice (see config.PERMISSION_MODES). In
+"default" every tool waits for that click. Other modes let the CLI approve some
+or all tools by itself; "bypassPermissions" can only be set when the CLI starts,
+so entering it reconnects (the conversation is kept with `resume`).
 
 To save RAM, the window calls `suspend()` after a while without use: the
 `claude` CLI process (~150 MB) exits but `session_id` is kept, so the next
@@ -23,6 +28,7 @@ from claude_agent_sdk import (
     ClaudeSDKClient,
     PermissionResultAllow,
     PermissionResultDeny,
+    PermissionUpdate,
     RateLimitEvent,
     ResultMessage,
     StreamEvent,
@@ -31,10 +37,20 @@ from claude_agent_sdk import (
 )
 from PySide6.QtCore import QObject, Signal
 
-from claude_panel.config import CLAUDE_BIN, SESSION_DIR, SYSTEM_PROMPT_APPEND, USER_NAME
+from claude_panel.config import (
+    BYPASS_MODE,
+    CLAUDE_BIN,
+    DEFAULT_PERMISSION_MODE,
+    HOME,
+    SESSION_DIR,
+    SKILLS_DIR,
+    SYSTEM_PROMPT_APPEND,
+    USER_NAME,
+)
 from claude_panel.core.images import image_message
 from claude_panel.core.tools import describe_tool, summarize_tool
 from claude_panel.core.usage import context_gauge, rate_limit_gauges
+from claude_panel.core.workspace import extra_dirs, link_skills
 
 
 class ClaudeBridge(QObject):
@@ -48,11 +64,16 @@ class ClaudeBridge(QObject):
     rate_limits = Signal(object, float)  # {key: Gauge}, event time
     warning = Signal(str)
     model_failed = Signal(str)  # message; bridge.model was reverted
+    mode_changed = Signal(str)  # the CLI changed the permission mode (plan approved)
+    mode_failed = Signal(str)  # message; bridge.permission_mode was reverted
+    mcp_status = Signal(object)  # [(name, status)] or None if unknown
 
-    def __init__(self, model: str, effort: str):
+    def __init__(self, model: str, effort: str, permission_mode: str = DEFAULT_PERMISSION_MODE):
         super().__init__()
         self.model = model
         self.effort = effort
+        self.permission_mode = permission_mode
+        self._mode_before_plan = DEFAULT_PERMISSION_MODE if permission_mode == "plan" else permission_mode
         self.session_id: str | None = None
         self._client: ClaudeSDKClient | None = None
         self._pending: dict[str, asyncio.Future] = {}
@@ -82,6 +103,18 @@ class ClaudeBridge(QObject):
         # Effort cannot change live: reconnect and resume the same conversation.
         self.effort = effort
         self._restart()
+
+    def set_permission_mode(self, mode: str) -> None:
+        previous, self.permission_mode = self.permission_mode, mode
+        if mode == "plan" and previous != "plan":
+            self._mode_before_plan = previous
+        if mode == BYPASS_MODE:
+            self._restart()  # the CLI accepts bypass only at launch
+        else:
+            self._submit(self._apply_mode(mode, previous))
+
+    def request_mcp_status(self) -> None:
+        self._submit(self._emit_mcp_status())
 
     def new_session(self) -> None:
         self.session_id = None
@@ -117,14 +150,18 @@ class ClaudeBridge(QObject):
 
     def _options(self) -> ClaudeAgentOptions:
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            link_skills(SESSION_DIR, SKILLS_DIR)
         return ClaudeAgentOptions(
             cwd=str(SESSION_DIR),
             cli_path=str(CLAUDE_BIN),
             model=self.model,
             effort=self.effort,
             resume=self.session_id,
-            permission_mode="default",
+            permission_mode=self.permission_mode,
             setting_sources=["project"],
+            add_dirs=[str(d) for d in extra_dirs(HOME)],
+            skills="all",
             system_prompt={"type": "preset", "preset": "claude_code", "append": SYSTEM_PROMPT_APPEND},
             include_partial_messages=True,
             can_use_tool=self._ask_permission,
@@ -173,12 +210,22 @@ class ClaudeBridge(QObject):
     # ------------------------------------------------------------ permissions
     async def _ask_permission(self, tool_name, tool_input, ctx):
         request_id = ctx.tool_use_id or str(uuid.uuid4())
-        title = ctx.title or f"Claude quiere usar {tool_name}"
+        if tool_name == "ExitPlanMode":
+            title = "Plan listo: ¿lo apruebo y empiezo?"
+        else:
+            title = ctx.title or f"Claude quiere usar {tool_name}"
         fut = self._loop.create_future()
         self._pending[request_id] = fut
         self.permission_requested.emit(request_id, title, describe_tool(tool_name, tool_input))
         allowed = await fut
         self._pending.pop(request_id, None)
+        if allowed and tool_name == "ExitPlanMode":
+            back = self._mode_before_plan  # leave plan mode: back to what the user had
+            self.permission_mode = back
+            self.mode_changed.emit(back)
+            return PermissionResultAllow(
+                updated_permissions=[PermissionUpdate(type="setMode", mode=back, destination="session")]
+            )
         if allowed:
             return PermissionResultAllow()
         return PermissionResultDeny(message=f"{USER_NAME} denegó este permiso.")
@@ -238,6 +285,24 @@ class ClaudeBridge(QObject):
             self.context_usage.emit(context_gauge(await self._client.get_context_usage()))
         except Exception:  # noqa: BLE001 - gauge is optional
             pass
+
+    async def _apply_mode(self, mode: str, previous: str) -> None:
+        try:
+            client = await self._ready_client()
+            if client:
+                await client.set_permission_mode(mode)
+        except Exception as e:  # noqa: BLE001 - shown to the user
+            self.permission_mode = previous
+            self.mode_failed.emit(f"No pude cambiar el modo de permisos: {e}")
+
+    async def _emit_mcp_status(self) -> None:
+        try:
+            client = await self._ready_client()
+            status = await client.get_mcp_status() if client else None
+            servers = (status or {}).get("mcpServers") or []
+            self.mcp_status.emit([(s.get("name", "?"), s.get("status", "?")) for s in servers])
+        except Exception:  # noqa: BLE001 - optional info
+            self.mcp_status.emit(None)
 
     async def _apply_model(self, model: str, previous: str) -> None:
         try:

@@ -2,7 +2,14 @@
 
 Ventanita de chat con Claude para la barra superior de KDE Plasma 6 (Fedora).
 Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso
-(contexto, 5 h, semana), imágenes / captura de zona, historial, permisos con clic.
+(contexto, 5 h, semana), imágenes / captura de zona, historial y modos de permiso
+(Preguntar, Plan, Aceptar ediciones, Auto, Bypass).
+
+El asistente puede trabajar en toda tu carpeta personal y tus bibliotecas de Steam, pedir
+root con `pkexec` (KDE te pide la contraseña en una ventana) y trae habilidades para KDE,
+paquetes de Fedora, juegos, ProtonDB, diagnóstico y organizar documentos
+([`templates/skills/`](templates/skills/)). Usa también tus conectores de claude.ai y los
+MCP que agregues con `claude mcp add --scope user`.
 
 Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC.
 

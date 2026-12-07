@@ -15,10 +15,11 @@ para que un agente las aplique **una por una**.
 ## Reglas que ninguna tarea puede romper
 
 - **Permisos:** las herramientas nuevas pasan por `can_use_tool`, igual que las de
-  Claude Code. Prohibido `bypassPermissions`, `acceptEdits` o meter herramientas
-  propias en `allowed_tools`. `tests/test_bridge_permissions.py` debe seguir pasando.
-- **Sin sudo:** si algo necesita root, la app muestra el comando para que el usuario lo
-  pegue en Konsole. Nunca lo ejecuta ni pide contraseñas.
+  Claude Code. El modo de permisos lo elige el usuario (candado del compositor); la app
+  arranca en `default` y Bypass nunca se guarda. No metas herramientas propias en
+  `allowed_tools`. `tests/test_bridge_permissions.py` debe seguir pasando.
+- **Root con pkexec:** si algo necesita root, se ejecuta con `pkexec` y KDE pide la
+  contraseña en su ventana. Nunca `sudo`, nunca guardar ni pedir contraseñas.
 - **Capas:** `core/` no importa QtWidgets, `ui/` no habla con el SDK y los comandos del
   sistema van en `system/`.
 - **Dos PCs:** laptop Intel (12 GB) y PC de juegos con GPU dedicada. Todo debe funcionar en
@@ -103,7 +104,7 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 - Herramienta de solo lectura `check_updates()`:
   - `dnf check-update --refresh -q` (código 100 = hay actualizaciones);
   - `flatpak remote-ls --updates --columns=application`.
-- La respuesta incluye el comando `sudo dnf upgrade` **para copiar**. No lo ejecuta.
+- Para actualizar, propone `pkexec dnf upgrade --refresh -y` (con la tarjeta de permiso).
 - **Criterios:** tiempo de espera de 120 s y resumen con el número de paquetes.
 
 ### [ ] R5. Modo juego (solo PC con GPU dedicada)

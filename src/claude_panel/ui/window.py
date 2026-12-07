@@ -6,7 +6,7 @@ components' signals, and decides what to show.
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
 
 from claude_panel import config
 from claude_panel.core import history, prefs
@@ -55,6 +55,10 @@ class MainWindow(QWidget):
         self.prefs = prefs.load()
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
+        mode = self.prefs.get("permission_mode", config.DEFAULT_PERMISSION_MODE)
+        if mode == config.BYPASS_MODE or mode not in {m[1] for m in config.PERMISSION_MODES}:
+            mode = config.DEFAULT_PERMISSION_MODE  # bypass never survives a restart
+        self._mode = mode
         self._last_limits_event = 0.0
         self.account: AccountStatus | None = None  # None = not checked yet
         self._login_card: LoginCard | None = None
@@ -120,16 +124,18 @@ class MainWindow(QWidget):
         self.settings = SettingsView()
         self.settings.login_requested.connect(self.auth_login)
         self.settings.logout_requested.connect(self.auth_logout)
+        self.settings.mcp_refresh_requested.connect(lambda: self.bridge.request_mcp_status())
         self.pages.addWidget(self.chat)
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.settings)
 
-        self.composer = Composer(model, effort)
+        self.composer = Composer(model, effort, self._mode)
         self.composer.submitted.connect(self.send)
         self.composer.stop_requested.connect(self.stop)
         self.composer.capture_requested.connect(self.start_capture)
         self.composer.model_changed.connect(self.change_model)
         self.composer.effort_changed.connect(self.change_effort)
+        self.composer.mode_changed.connect(self.change_mode)
 
         for w in (self.header, self.usage, line):
             root.addWidget(w)
@@ -145,7 +151,7 @@ class MainWindow(QWidget):
         if self._bridge is None:
             from claude_panel.core.bridge import ClaudeBridge
 
-            self._bridge = ClaudeBridge(self._model, self._effort)
+            self._bridge = ClaudeBridge(self._model, self._effort, self._mode)
             self._connect_bridge()
         return self._bridge
 
@@ -161,6 +167,9 @@ class MainWindow(QWidget):
         b.rate_limits.connect(self._on_rate_limits)
         b.warning.connect(self.show_error)
         b.model_failed.connect(self._on_model_failed)
+        b.mode_changed.connect(self._on_mode_changed)
+        b.mode_failed.connect(self._on_mode_failed)
+        b.mcp_status.connect(self.settings.show_mcp)
 
     def set_status(self, text: str, color: str) -> None:
         self.header.set_status(text, color)
@@ -246,6 +255,44 @@ class MainWindow(QWidget):
         if not self.chat.is_empty:
             self.chat.add_note(self.composer.effort.currentText(), "check")
 
+    def change_mode(self, mode: str) -> None:
+        if mode == config.BYPASS_MODE and not self._confirm_bypass():
+            return
+        self._mode = mode
+        self.composer.set_mode(mode)
+        if mode != config.BYPASS_MODE:  # bypass is never remembered
+            self._save_pref("permission_mode", mode)
+        if mode == config.BYPASS_MODE or self.bridge.permission_mode == config.BYPASS_MODE:
+            self.set_status("aplicando", YELLOW)
+        self.bridge.set_permission_mode(mode)
+        label = next(m[0] for m in config.PERMISSION_MODES if m[1] == mode)
+        self.chat.add_note(f"Permisos: {label}", "warning" if mode == config.BYPASS_MODE else "check")
+
+    def _confirm_bypass(self) -> bool:
+        answer = QMessageBox.warning(
+            self,
+            "Modo bypass",
+            "Claude ejecutará comandos y editará archivos SIN preguntarte.\n\n"
+            "Si lee una página o archivo con instrucciones maliciosas, podría seguirlas. "
+            "Los comandos de root (pkexec) seguirán pidiendo tu contraseña.\n\n"
+            "Se desactiva al cerrar la app. ¿Activarlo?",
+            QMessageBox.Yes | QMessageBox.Cancel,
+            QMessageBox.Cancel,
+        )
+        return answer == QMessageBox.Yes
+
+    def _on_mode_changed(self, mode: str) -> None:
+        """The CLI changed the mode (a plan was approved)."""
+        self._mode = mode
+        self.composer.set_mode(mode)
+        label = next((m[0] for m in config.PERMISSION_MODES if m[1] == mode), mode)
+        self.chat.add_note(f"Plan aprobado · permisos: {label}", "check")
+
+    def _on_mode_failed(self, message: str) -> None:
+        self.show_error(message)
+        self._mode = self.bridge.permission_mode
+        self.composer.set_mode(self._mode)
+
     def _save_pref(self, key: str, value: str) -> None:
         self.prefs[key] = value
         prefs.save(self.prefs)
@@ -288,6 +335,7 @@ class MainWindow(QWidget):
             self.header.history.setChecked(False)
             self.pages.setCurrentIndex(SETTINGS_PAGE)
             self.auth.check()
+            self.settings.request_mcp()
         elif not self.header.history.isChecked():
             self.pages.setCurrentIndex(CHAT_PAGE)
 

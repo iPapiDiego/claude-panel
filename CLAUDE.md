@@ -29,9 +29,15 @@ PySide6 viene de Fedora (`python3-pyside6`), no del venv.
 
 ## Reglas
 
-- **Permisos:** toda herramienta pasa por `ClaudeBridge._ask_permission`. Nunca uses
-  `permission_mode="bypassPermissions"` ni `acceptEdits`, ni respondas permisos solo.
+- **Permisos:** el modo lo elige el usuario en el botón del candado (`config.PERMISSION_MODES`).
+  La app arranca siempre en `default` (pregunta todo) y Bypass nunca se guarda en preferencias.
+  En `default`, toda herramienta pasa por `ClaudeBridge._ask_permission`: nunca respondas
+  permisos solo ni metas herramientas en `allowed_tools`. Bypass pide confirmación.
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando.
+- **Root:** solo con `pkexec` (ventana de contraseña de KDE). Nunca `sudo`, nunca guardar ni
+  pedir contraseñas en la app.
+- **Skills del asistente:** en `templates/skills/<nombre>/SKILL.md`. La sesión los enlaza
+  (`core/workspace.py:link_skills`), así que `git pull` los actualiza.
 - Identificadores en inglés. Textos que ve el usuario y documentación, en español.
 - Las señales de `ClaudeBridge` se emiten desde el hilo de asyncio: en la UI conéctalas
   normal (Qt las encola). No toques widgets desde corrutinas.

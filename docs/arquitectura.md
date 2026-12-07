@@ -75,11 +75,32 @@ sequenceDiagram
 
 ## Permisos
 
-`ClaudeAgentOptions(permission_mode="default", can_use_tool=...)`. Cada herramienta
+El usuario elige el modo con el candado del compositor (`config.PERMISSION_MODES`):
+
+| Modo | Qué pasa |
+|---|---|
+| Preguntar (`default`) | Todo lo no trivial muestra la tarjeta de permiso. Modo con el que arranca la app. |
+| Plan (`plan`) | Solo lee. Al terminar llama a `ExitPlanMode`; la tarjeta muestra el plan. Al aprobarlo, `_ask_permission` devuelve `setMode` al modo anterior y emite `mode_changed`. |
+| Aceptar ediciones (`acceptEdits`) | Edita archivos sin preguntar; los comandos sí preguntan. |
+| Auto (`auto`) | Un clasificador del CLI aprueba lo seguro y pregunta lo riesgoso. |
+| Bypass (`bypassPermissions`) | Nada pregunta (el CLI ni llama a `can_use_tool`). El CLI solo lo acepta al arrancar: entrar reconecta con `resume`. Pide confirmación y no se guarda. |
+
+Los demás cambios usan `client.set_permission_mode()` en vivo. Root siempre va por
+`pkexec`: aunque esté en Bypass, KDE pide la contraseña.
+
+En modo Preguntar: `ClaudeAgentOptions(permission_mode="default", can_use_tool=...)`. Cada herramienta
 que Claude Code no considera segura (todo menos lecturas como `ls` o `echo`) llama a
 `_ask_permission`. Esa función crea un `Future`, emite `permission_requested` y
 **espera**. Solo `answer_permission` lo resuelve. `_restart()` (nuevo chat, cambio de
 esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
+
+## Acceso, skills y conectores
+
+- `add_dirs`: la carpeta personal y las bibliotecas de Steam fuera de ella
+  (`core/workspace.py:extra_dirs`, lee `libraryfolders.vdf`).
+- `skills="all"`: carga `SESSION/.claude/skills`, un enlace a `templates/skills/` del repo.
+- MCP: la sesión ve los conectores de la cuenta de claude.ai y los añadidos con
+  `claude mcp add --scope user`. Ajustes los lista con `get_mcp_status()`.
 
 ## Datos
 

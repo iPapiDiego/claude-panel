@@ -50,11 +50,26 @@ EFFORTS = [("Bajo", "low"), ("Medio", "medium"), ("Alto", "high"), ("Muy alto", 
 DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "medium"
 
+# Permission modes of the Claude Code CLI: (label, value, explanation).
+# "default" asks before every action; it is what the app starts with.
+PERMISSION_MODES = [
+    ("Preguntar", "default", "Pide tu permiso antes de cada acción."),
+    ("Plan", "plan", "Solo lee e investiga; te muestra un plan y no cambia nada hasta que lo apruebes."),
+    ("Aceptar ediciones", "acceptEdits", "Edita archivos sin preguntar; los comandos sí preguntan."),
+    ("Auto", "auto", "Un clasificador aprueba lo seguro y te pregunta lo riesgoso."),
+    ("Bypass", "bypassPermissions", "Ejecuta todo sin preguntar. Solo root (pkexec) sigue pidiendo contraseña."),
+]
+DEFAULT_PERMISSION_MODE = "default"
+BYPASS_MODE = "bypassPermissions"
+SKILLS_DIR = ROOT / "templates" / "skills"  # linked into SESSION_DIR/.claude/skills
+
 MAX_IMAGE_SIDE = 1568  # px; larger images are scaled down before sending
 THUMBNAIL_SIDE = 160
 
 SYSTEM_PROMPT_APPEND = (
     f"Estás dentro de una ventanita de chat en el escritorio KDE de {USER_NAME}. "
     "La interfaz muestra Markdown sencillo en burbujas estrechas: respuestas cortas, "
-    "sin tablas anchas. Responde en español."
+    "sin tablas anchas. Responde en español. "
+    "Para comandos que necesitan root usa `pkexec <comando>` (KDE pide la contraseña en una ventana); "
+    "nunca uses sudo ni pidas la contraseña en el chat."
 )

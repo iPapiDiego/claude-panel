@@ -47,3 +47,32 @@ def test_restart_denies_pending(bridge):
     fut = ask(bridge, None)
     bridge._restart()  # new chat / effort change
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
+
+
+def test_starts_in_ask_mode(bridge, monkeypatch, tmp_path):
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    opts = bridge._options()
+    assert opts.permission_mode == "default"
+    assert opts.can_use_tool is not None
+
+
+def test_bypass_reconnects(bridge, monkeypatch):
+    restarts = []
+    monkeypatch.setattr(bridge, "_restart", lambda: restarts.append(bridge.permission_mode))
+    bridge.set_permission_mode("bypassPermissions")
+    assert restarts == ["bypassPermissions"]
+
+
+def test_plan_approval_returns_to_previous_mode(bridge, monkeypatch):
+    monkeypatch.setattr(bridge, "_submit", lambda coro: coro.close())  # no CLI
+    bridge.set_permission_mode("acceptEdits")
+    bridge.set_permission_mode("plan")
+    changed = []
+    bridge.mode_changed.connect(changed.append, Qt.DirectConnection)
+    bridge.permission_requested.connect(lambda rid, t, d: bridge.answer_permission(rid, True), Qt.DirectConnection)
+    ctx = NS(tool_use_id="p1", title=None)
+    coro = bridge._ask_permission("ExitPlanMode", {"plan": "1. hacer x"}, ctx)
+    result = asyncio.run_coroutine_threadsafe(coro, bridge._loop).result(timeout=2)
+    assert isinstance(result, PermissionResultAllow)
+    assert result.updated_permissions[0].mode == "acceptEdits"
+    assert bridge.permission_mode == "acceptEdits" and changed == ["acceptEdits"]

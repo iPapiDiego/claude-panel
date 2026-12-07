@@ -11,6 +11,8 @@ _VERBS = {
     "Glob": "Buscando archivos",
     "WebSearch": "Buscando en la web",
     "WebFetch": "Abriendo página",
+    "ExitPlanMode": "Plan",
+    "Skill": "Usando habilidad",
 }
 
 
@@ -24,6 +26,10 @@ def describe_tool(name: str, tool_input: dict) -> str:
         return tool_input.get("url", "")
     if name == "WebSearch":
         return tool_input.get("query", "")
+    if name == "Skill":
+        return tool_input.get("skill", "")
+    if name == "ExitPlanMode":
+        return tool_input.get("plan", "")
     return json.dumps(tool_input, ensure_ascii=False)[:400]
 
 

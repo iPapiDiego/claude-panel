@@ -4,13 +4,14 @@
 
 | Módulo | Qué hace |
 |---|---|
-| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. |
+| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `mode_changed`, `mode_failed`, `mcp_status`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. |
 | `usage.py` | `Gauge(percent, detail)`. `context_gauge`, `rate_limit_gauges` (de `RateLimitEvent`), `read_cache` (de la statusline), `reset_text`. |
 | `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
 | `history.py` | `list_entries`, `load_transcript`, `messages_to_items` (transcripción a `TranscriptItem`). |
 | `markdown.py` | `code_blocks`: extrae los bloques ``` para «Copiar código». |
 | `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
+| `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `link_skills` (enlaza los skills del repo en la sesión). |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
 
 ## `ui/components/`
@@ -19,7 +20,7 @@
 |---|---|---|
 | `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `show_chat()` |
 | `UsageStrip` / `UsageBar` | Medidores Contexto, 5 h y Semana. | `context.set_gauge(g)`, `set_limits({key: g})` |
-| `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `set_busy`, `add_image` |
+| `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo, candado de permisos (con aviso de color si no es «Preguntar») y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `mode_changed`, `set_mode`, `set_busy`, `add_image` |
 | `MessageInput` | `QTextEdit`: Enter envía, Shift+Enter hace salto de línea. Ctrl+V y arrastrar imágenes. | `submit`, `image_added(QImage)` |
 | `AttachmentStrip` | Miniaturas pendientes con ✕. | `add`, `take`, `len()` |
 | `CompactCombo` | Combo del ancho del texto elegido. | `select_data(value, quiet)` |
@@ -35,7 +36,7 @@
 |---|---|
 | `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
 | `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
-| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). | `show_status(status)`, `login_requested`, `logout_requested` |
+| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Conectores (MCP)» con su estado. | `show_status(status)`, `show_mcp(servers)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
 | `Welcome` | Logo y «Buenas tardes, Nombre». |
 
 ## `ui/window.py` · `MainWindow`
