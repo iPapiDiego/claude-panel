@@ -56,6 +56,15 @@ def test_starts_in_ask_mode(bridge, monkeypatch, tmp_path):
     assert opts.can_use_tool is not None
 
 
+def test_no_tool_skips_the_callback(bridge, monkeypatch, tmp_path):
+    # skills="all" makes the SDK add a bare "Skill" to allowed_tools, auto-approving it.
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    opts = bridge._options()
+    assert opts.allowed_tools == []
+    assert opts.skills is None
+    assert "project" in opts.setting_sources  # skills are still found in SESSION/.claude/skills
+
+
 def test_bypass_reconnects(bridge, monkeypatch):
     restarts = []
     monkeypatch.setattr(bridge, "_restart", lambda: restarts.append(bridge.permission_mode))

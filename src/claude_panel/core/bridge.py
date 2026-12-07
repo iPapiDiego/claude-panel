@@ -172,7 +172,6 @@ class ClaudeBridge(QObject):
             permission_mode=self.permission_mode,
             setting_sources=["project"],
             add_dirs=[str(d) for d in extra_dirs(HOME)],
-            skills="all",
             system_prompt={"type": "preset", "preset": "claude_code", "append": append},
             include_partial_messages=True,
             can_use_tool=self._ask_permission,
