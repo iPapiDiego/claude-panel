@@ -40,3 +40,15 @@ def test_fixed_uses_saved_height_within_screen():
 
 def test_unknown_mode_is_fixed():
     assert ws.target_height("nope", chrome=200, content=5000, available=1400) == ws.MIN_HEIGHT
+
+
+def test_custom_width_wins_over_preset():
+    assert ws.card_width("compact", custom=900) == 900
+
+
+def test_custom_width_never_below_minimum():
+    assert ws.card_width("wide", custom=10) == ws.MIN_WIDTH
+
+
+def test_no_custom_width_uses_preset():
+    assert ws.card_width("wide", custom=None) == 640

@@ -13,11 +13,15 @@ HEIGHTS = {
 }
 DEFAULT_WIDTH = "compact"
 DEFAULT_HEIGHT = "fixed"
+MIN_WIDTH = 360  # narrowest card the user can stretch it to
 MIN_HEIGHT = 600  # compact card height when the chat is short
 SCREEN_GAP = 50  # room left for the top panel and the margin below
 
 
-def card_width(key: str) -> int:
+def card_width(key: str, custom: int | None = None) -> int:
+    """Card width: the one the user stretched it to by hand, else the preset."""
+    if custom:
+        return max(MIN_WIDTH, int(custom))
     return WIDTHS.get(key, WIDTHS[DEFAULT_WIDTH])[1]
 
 

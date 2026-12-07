@@ -67,6 +67,7 @@ class MainWindow(QWidget):
         self._width_key = self.prefs.get("window_width", window_size.DEFAULT_WIDTH)
         self._height_mode = self.prefs.get("window_height", window_size.DEFAULT_HEIGHT)
         self._fixed_height = int(self.prefs.get("window_fixed_height", window_size.MIN_HEIGHT))
+        self._custom_width = self.prefs.get("window_custom_width")  # None = use the preset
         self._requested_size = (0, 0)
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
@@ -92,7 +93,7 @@ class MainWindow(QWidget):
         self._save_size_timer = QTimer(self)
         self._save_size_timer.setSingleShot(True)
         self._save_size_timer.setInterval(800)  # save once the drag ends, not every pixel
-        self._save_size_timer.timeout.connect(lambda: self._save_pref("window_fixed_height", self._fixed_height))
+        self._save_size_timer.timeout.connect(self._save_manual_size)
         self.chat.verticalScrollBar().rangeChanged.connect(self._fit_timer.start)
         self.pages.currentChanged.connect(self._fit_timer.start)
         self.settings.set_window_size(self._width_key, self._height_mode)
@@ -496,6 +497,9 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ size
     def _set_window_size(self, width_key: str, height_mode: str) -> None:
+        if width_key != self._width_key:  # a new preset replaces the width set by hand
+            self._custom_width = None
+            self._save_pref("window_custom_width", None)
         self._width_key, self._height_mode = width_key, height_mode
         self._save_pref("window_width", width_key)
         self._save_pref("window_height", height_mode)
@@ -513,21 +517,28 @@ class MainWindow(QWidget):
         screen = self.screen() or QGuiApplication.primaryScreen()
         available = screen.availableGeometry().height()
         height = window_size.target_height(self._height_mode, chrome, content, available, self._fixed_height)
-        size = (window_size.card_width(self._width_key) + 2 * SHADOW, height + 2 * SHADOW)
+        width = window_size.card_width(self._width_key, self._custom_width)
+        size = (width + 2 * SHADOW, height + 2 * SHADOW)
         if size != self._requested_size:  # ask once per change: no fight with KWin
             self._requested_size = size
             self.resize(*size)
 
     def resizeEvent(self, e):
         # A size we did not ask for: the user stretched it by hand (or KWin clamped it).
-        # Keep it instead of snapping back, and in "fixed" mode remember the height.
+        # Keep it instead of snapping back: remember the width, and the height in "fixed" mode.
         size = (self.width(), self.height())
         if self._requested_size != (0, 0) and size != self._requested_size:
-            self._requested_size = size
+            if size[0] != self._requested_size[0]:
+                self._custom_width = self.width() - 2 * SHADOW
             if self._height_mode == "fixed":
                 self._fixed_height = self.height() - 2 * SHADOW
-                self._save_size_timer.start()
+            self._requested_size = size
+            self._save_size_timer.start()
         super().resizeEvent(e)
+
+    def _save_manual_size(self) -> None:
+        self._save_pref("window_custom_width", self._custom_width)
+        self._save_pref("window_fixed_height", self._fixed_height)
 
     # ------------------------------------------------------------ frameless resize
     def _edges(self, pos) -> Qt.Edges:

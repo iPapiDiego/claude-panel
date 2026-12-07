@@ -13,7 +13,7 @@
 | `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
 | `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Lista blanca de programas, subcomandos (`systemctl status`, `dnf list`…) y flags peligrosos. |
 | `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza los skills del repo en la sesión). |
-| `window_size.py` | Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`fixed` por defecto: mantiene el tamaño y recuerda el alto si la estiras; `auto` crece con la conversación; `full` todo el alto) y `target_height(mode, chrome, content, available)`. |
+| `window_size.py` | Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`fixed` por defecto: mantiene el tamaño y recuerda el alto si la estiras; `auto` crece con la conversación; `full` todo el alto) y `target_height(mode, chrome, content, available)`. `card_width(key, custom)`: si estiras la ventana a lo ancho, ese ancho manda (se guarda en `window_custom_width`) hasta que eliges otro ancho en Ajustes. |
 | `animation.py` | Cálculo de animaciones: `reveal_step` (cuántas letras mostrar por cuadro al escribir la respuesta) y `shimmer_weights` (brillo que recorre el texto de actividad). |
 | `scrolling.py` | Cálculo del scroll suave: `wheel_target` (destino de un giro de rueda, acumula giros rápidos) y `at_bottom`. |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
