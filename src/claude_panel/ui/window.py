@@ -10,19 +10,23 @@ from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QStackedWidget,
 
 from claude_panel import config
 from claude_panel.core import history, prefs
+from claude_panel.core.account import AccountStatus
 from claude_panel.core.bridge import ClaudeBridge
 from claude_panel.core.usage import read_cache
 from claude_panel.system.capture import RegionCapture
+from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
-from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, SHADOW, YELLOW
+from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, RED, SHADOW, YELLOW
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
+from claude_panel.ui.components.login_card import LoginCard
 from claude_panel.ui.components.permission_card import PermissionCard
 from claude_panel.ui.components.usage import UsageStrip
 from claude_panel.ui.views.chat_view import ChatView
 from claude_panel.ui.views.history_view import HistoryView
+from claude_panel.ui.views.settings_view import SettingsView
 
-CHAT_PAGE, HISTORY_PAGE = 0, 1
+CHAT_PAGE, HISTORY_PAGE, SETTINGS_PAGE = 0, 1, 2
 _RESIZE_CURSORS = {
     Qt.LeftEdge: Qt.SizeHorCursor,
     Qt.RightEdge: Qt.SizeHorCursor,
@@ -52,12 +56,19 @@ class MainWindow(QWidget):
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
         self._last_limits_event = 0.0
+        self.account: AccountStatus | None = None  # None = not checked yet
+        self._login_card: LoginCard | None = None
+        self._reconnect_after_check = False
 
         self._build(model, effort)
         self.bridge = ClaudeBridge(model, effort)
         self._connect_bridge()
         self.capture = RegionCapture(self)
         self.capture.done.connect(self._capture_done)
+        self.auth = ClaudeAuth(self)
+        self.auth.status_ready.connect(self._on_account)
+        self.auth.login_finished.connect(self._after_login)
+        self.auth.logout_finished.connect(self.auth.check)
 
         self._refresh_limits_from_cache()
         timer = QTimer(self)
@@ -67,6 +78,7 @@ class MainWindow(QWidget):
         self.set_status("conectando", YELLOW)
         self.chat.show_welcome()
         self.composer.focus()
+        self.auth.check()
 
     # ------------------------------------------------------------ layout
     def _build(self, model: str, effort: str) -> None:
@@ -86,6 +98,7 @@ class MainWindow(QWidget):
 
         self.header = Header()
         self.header.history_toggled.connect(self.toggle_history)
+        self.header.settings_toggled.connect(self.toggle_settings)
         self.header.new_chat.connect(self.new_chat)
         self.header.close_requested.connect(self.close)
         self.usage = UsageStrip()
@@ -97,8 +110,12 @@ class MainWindow(QWidget):
         self.chat = ChatView()
         self.history = HistoryView()
         self.history.session_chosen.connect(self.open_session)
+        self.settings = SettingsView()
+        self.settings.login_requested.connect(self.auth_login)
+        self.settings.logout_requested.connect(self.auth_logout)
         self.pages.addWidget(self.chat)
         self.pages.addWidget(self.history)
+        self.pages.addWidget(self.settings)
 
         self.composer = Composer(model, effort)
         self.composer.submitted.connect(self.send)
@@ -131,13 +148,18 @@ class MainWindow(QWidget):
     def set_busy(self, busy: bool) -> None:
         self.composer.set_busy(busy)
         self.header.history.setEnabled(not busy)
+        self.header.settings.setEnabled(not busy)
 
     def show_error(self, text: str) -> None:
         self.chat.add_note(text, "warning", ERROR_TEXT)
 
     # ------------------------------------------------------------ conversation
     def send(self, text: str, images: list) -> None:
-        self.header.history.setChecked(False)
+        if self.account is not None and not self.account.logged_in:
+            self.composer.input.setPlainText(text)  # keep what the user wrote
+            self.show_error("Primero inicia sesión en Claude.")
+            return
+        self.header.show_chat()
         self.chat.hide_welcome()
         self.chat.add_user_message(text, [QPixmap.fromImage(i.thumbnail) for i in images])
         self.set_busy(True)
@@ -175,8 +197,9 @@ class MainWindow(QWidget):
         self._notify("Claude terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
 
     def new_chat(self) -> None:
-        self.header.history.setChecked(False)
+        self.header.show_chat()
         self.chat.clear()
+        self._login_card = None
         self.set_busy(False)
         self.set_status("conectando", YELLOW)
         self.usage.context.clear()
@@ -216,22 +239,67 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------ history
     def toggle_history(self, show: bool) -> None:
         if show:
+            self.header.settings.setChecked(False)
             try:
                 entries, error = history.list_entries(config.SESSION_DIR), ""
             except Exception as e:  # noqa: BLE001 - shown in the list
                 entries, error = [], str(e)
             self.history.show_entries(entries, self.bridge.session_id, error)
-        self.pages.setCurrentIndex(HISTORY_PAGE if show else CHAT_PAGE)
+            self.pages.setCurrentIndex(HISTORY_PAGE)
+        elif not self.header.settings.isChecked():
+            self.pages.setCurrentIndex(CHAT_PAGE)
 
     def open_session(self, session_id: str) -> None:
-        self.header.history.setChecked(False)
+        self.header.show_chat()
         self.chat.clear()
+        self._login_card = None
         try:
             self.chat.load_transcript(history.load_transcript(session_id, config.SESSION_DIR))
         except Exception as e:  # noqa: BLE001 - shown to the user
             self.show_error(f"No pude abrir esa conversación: {e}")
         self.set_status("retomando", YELLOW)
         self.bridge.resume(session_id)
+
+    # ------------------------------------------------------------ account
+    def toggle_settings(self, show: bool) -> None:
+        if show:
+            self.header.history.setChecked(False)
+            self.pages.setCurrentIndex(SETTINGS_PAGE)
+            self.auth.check()
+        elif not self.header.history.isChecked():
+            self.pages.setCurrentIndex(CHAT_PAGE)
+
+    def auth_login(self) -> None:
+        self._reconnect_after_check = True
+        self.set_status("iniciando sesión", YELLOW)
+        self.auth.login()
+
+    def auth_logout(self) -> None:
+        self.auth.logout()
+
+    def _after_login(self) -> None:
+        self.auth.check()
+
+    def _on_account(self, status: AccountStatus) -> None:
+        was_logged_in = self.account.logged_in if self.account else None
+        self.account = status
+        self.settings.show_status(status)
+        if not status.logged_in:
+            self._reconnect_after_check = False
+            self.set_status("sin sesión", RED)
+            if self._login_card is None:
+                self.chat.hide_welcome()
+                self._login_card = LoginCard(status.error)
+                self._login_card.login_requested.connect(self.auth_login)
+                self.chat.add(self._login_card)
+            else:
+                self._login_card.reset(status.error or "Todavía sin sesión. Inténtalo otra vez.")
+            return
+        # Logged in. Reconnect if the account may have changed or we just logged in.
+        if self._reconnect_after_check or was_logged_in is False:
+            self._reconnect_after_check = False
+            self.new_chat()  # new session with the new credentials
+            self.chat.add_note(f"Sesión iniciada: {status.summary}", "check")
 
     # ------------------------------------------------------------ screen capture
     def start_capture(self) -> None:

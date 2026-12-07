@@ -34,6 +34,13 @@ echo "== Entorno de Python (venv)"
 [ -d "$ROOT/venv" ] || "$UV" venv --system-site-packages --quiet "$ROOT/venv"
 "$UV" pip install --quiet --python "$ROOT/venv/bin/python" -e "$ROOT"
 ok "venv listo"
+# The SDK ships its own copy of the claude CLI (~400 MB). The app always uses the
+# installed CLI (config.CLAUDE_BIN), so the bundled copy is never run: remove it.
+BUNDLED=$("$ROOT/venv/bin/python" -c 'import claude_agent_sdk, pathlib; print(pathlib.Path(claude_agent_sdk.__file__).parent / "_bundled")')
+if [ -d "$BUNDLED" ]; then
+  rm -rf "$BUNDLED"
+  ok "copia sin usar del CLI borrada (~400 MB)"
+fi
 
 echo "== Datos de la versión anterior"
 OLD="$ROOT/sesion"

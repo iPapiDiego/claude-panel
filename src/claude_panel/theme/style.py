@@ -49,6 +49,16 @@ QPushButton#allow:hover {{ background: #e08a6c; }}
 QPushButton#deny {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;
     padding: 6px 16px; font-weight: 600; }}
 QPushButton#deny:hover {{ background: #47463f; }}
+QFrame#section {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 14px; }}
+QLabel#sectionTitle {{ font-family: '{SERIF}'; font-size: 12pt; }}
+QLabel#muted {{ color: #a3a199; font-size: 9pt; }}
+QPushButton#secondary {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;
+    padding: 6px 14px; font-weight: 600; }}
+QPushButton#secondary:hover {{ background: #47463f; }}
+QPushButton#danger {{ background: transparent; color: #ff9f8f; border: 1px solid #5c4436; border-radius: 9px;
+    padding: 6px 14px; font-weight: 600; }}
+QPushButton#danger:hover {{ background: #3b2a26; }}
+QPushButton:disabled {{ color: #66655f; }}
 QListWidget {{ background: transparent; border: none; color: {TEXT}; outline: none; padding: 6px 10px; }}
 QListWidget::item {{ padding: 10px 12px; border-radius: 10px; margin: 1px 0; }}
 QListWidget::item:hover {{ background: {FIELD}; }}

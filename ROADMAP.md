@@ -176,6 +176,8 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 - Límite de 3 pestañas: cada bridge lanza un proceso `claude` de unos 200 MB.
 
 ### [ ] R13. Ventana de ajustes
+- **Ya existe** `ui/views/settings_view.py` (botón de ajustes en la cabecera) con la sección
+  «Cuenta de Claude». Añade las demás secciones ahí, no en un diálogo aparte.
 - Diálogo con:
   - modelo y esfuerzo por defecto;
   - ancho;

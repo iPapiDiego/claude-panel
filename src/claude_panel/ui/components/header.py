@@ -11,6 +11,7 @@ from claude_panel.ui.helpers import icon_button
 
 class Header(QFrame):
     history_toggled = Signal(bool)
+    settings_toggled = Signal(bool)
     new_chat = Signal()
     close_requested = Signal()
 
@@ -30,6 +31,9 @@ class Header(QFrame):
         self.history = icon_button("history", "Conversaciones anteriores")
         self.history.setCheckable(True)
         self.history.toggled.connect(self.history_toggled.emit)
+        self.settings = icon_button("settings", "Ajustes y cuenta")
+        self.settings.setCheckable(True)
+        self.settings.toggled.connect(self.settings_toggled.emit)
         new = icon_button("plus", "Nuevo chat")
         new.clicked.connect(self.new_chat.emit)
         close = icon_button("close", "Cerrar (el chat se termina)", "close", 16, MUTED, "#ffffff")
@@ -42,8 +46,14 @@ class Header(QFrame):
         lay.addWidget(self._status)
         lay.addStretch()
         lay.addWidget(self.history)
+        lay.addWidget(self.settings)
         lay.addWidget(new)
         lay.addWidget(close)
+
+    def show_chat(self) -> None:
+        """Uncheck history and settings (back to the conversation)."""
+        self.history.setChecked(False)
+        self.settings.setChecked(False)
 
     def set_status(self, text: str, color: str) -> None:
         self._status.setText(text)

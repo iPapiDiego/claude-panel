@@ -39,7 +39,7 @@ PySide6 viene de Fedora (`python3-pyside6`), no del venv.
 - Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session`,
   preferencias en `~/.config/claude-panel/prefs.json` y caché en `~/.cache/claude-panel`.
 - La sesión vive fuera del repo a propósito: así el asistente no carga este CLAUDE.md.
-- Un commit por cambio lógico, con Conventional Commits.
+- Git: siempre en `main`, sin ramas. Un commit por cambio lógico (Conventional Commits) y push.
 - Antes de commitear: `ruff check`, `ruff format` y `pytest`.
 
 ## Verificar cambios de UI

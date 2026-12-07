@@ -10,13 +10,14 @@
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
 | `history.py` | `list_entries`, `load_transcript`, `messages_to_items` (transcripción a `TranscriptItem`). |
 | `markdown.py` | `code_blocks`: extrae los bloques ``` para «Copiar código». |
+| `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
 
 ## `ui/components/`
 
 | Widget | Qué es | Señales / API |
 |---|---|---|
-| `Header` | Logo, título, estado y botones historial / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)` |
+| `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `show_chat()` |
 | `UsageStrip` / `UsageBar` | Medidores Contexto, 5 h y Semana. | `context.set_gauge(g)`, `set_limits({key: g})` |
 | `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `set_busy`, `add_image` |
 | `MessageInput` | `QTextEdit`: Enter envía, Shift+Enter hace salto de línea. Ctrl+V y arrastrar imágenes. | `submit`, `image_added(QImage)` |
@@ -25,6 +26,7 @@
 | `ClaudeReply` / `ClaudeText` | Respuesta en serif con Markdown. Botones copiar al pasar el ratón. Menú contextual. | `append(delta)`, `finish()`, `raw` |
 | `UserMessage` | Burbuja oscura a la derecha con miniaturas. | `set_max_width` |
 | `Note` | Línea gris con icono (herramienta, aviso, ajuste). | — |
+| `LoginCard` | Aviso en el chat cuando la PC no tiene sesión de Claude Code. Botón «Iniciar sesión». | `login_requested`, `reset(msg)` |
 | `PermissionCard` | Candado, detalle en mono, Denegar / Permitir. Llama al callback una sola vez. | `on_answer(bool)` |
 
 ## `ui/views/`
@@ -33,6 +35,7 @@
 |---|---|
 | `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
 | `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
+| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). | `show_status(status)`, `login_requested`, `logout_requested` |
 | `Welcome` | Logo y «Buenas tardes, Nombre». |
 
 ## `ui/window.py` · `MainWindow`
@@ -50,4 +53,5 @@ redimensionado sin marco.
 ## `system/`
 
 - `notify.py`: `notify(title, body, icon, on_open)` usa `notify-send` con la acción «Abrir».
+- `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `login()` abre `konsole --separate -e claude auth login` y `logout()`. La app nunca ve las credenciales.
 - `capture.py`: `RegionCapture` usa `spectacle -b -n -r`. La señal `done(QImage)` lleva una imagen nula si se cancela.
