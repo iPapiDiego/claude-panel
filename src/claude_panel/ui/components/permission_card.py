@@ -30,6 +30,7 @@ class PermissionCard(QFrame):
         lock = QLabel()
         lock.setPixmap(icon("lock", ACCENT, 16).pixmap(16, 16))
         heading = QLabel(title)
+        heading.setTextFormat(Qt.PlainText)  # text from Claude: never rich text, it could hide part of it
         heading.setWordWrap(True)
         heading.setFont(fonts.ui(10, QFont.DemiBold))
         head.addWidget(lock, 0, Qt.AlignTop)
@@ -38,6 +39,7 @@ class PermissionCard(QFrame):
 
         if detail:
             d = QLabel(soft_breaks(detail))  # long paths wrap instead of widening the chat
+            d.setTextFormat(Qt.PlainText)  # `<a title='…'>` would hide part of the command
             d.setWordWrap(True)
             d.setTextInteractionFlags(Qt.TextSelectableByMouse)
             d.setContextMenuPolicy(Qt.CustomContextMenu)  # copy without the invisible break points

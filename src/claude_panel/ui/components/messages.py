@@ -225,6 +225,7 @@ class Note(QWidget):
         pic.setPixmap(icon(icon_name, color, 13).pixmap(13, 13))
         pic.setFixedWidth(14)
         label = QLabel(soft_breaks(text))
+        label.setTextFormat(Qt.PlainText)  # tool summaries and errors come from Claude
         label.setWordWrap(True)
         label.setStyleSheet(f"color:{color}; font-size:{fonts.pt(9)}pt;")
         lay.addWidget(pic, 0, Qt.AlignTop)

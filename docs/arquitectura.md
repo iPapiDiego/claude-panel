@@ -90,6 +90,13 @@ Comandos de solo lectura: `_ask_permission` aprueba sin tarjeta los `Bash` que
 Es conservador: programas desconocidos, redirecciones a archivo, `$(…)`, `&` o flags como
 `-delete`, `-exec` o `sed -i` siempre preguntan. Se apaga en Ajustes > Permisos.
 
+Lo que también pregunta, porque la shell puede convertirlo en otra cosa: `$'…'`, `${x:-…}`, llaves que
+generan opciones (`{-delete,}`), `xargs` con programas que dependen de sus opciones, y variables o `$(…)`
+usados como argumento de esos programas (`find`, `git`, `sed`, `rpm`…). Los comentarios se leen como
+bash (`#` al inicio de una palabra). `ping`, `dig` y `host` solo pasan solos hacia direcciones locales,
+resolvers públicos conocidos, una lista corta de dominios (`_KNOWN_HOSTS`) o la puerta de enlace sacada
+de `ip`/`nmcli` en el mismo comando: un nombre inventado podría sacar datos por DNS.
+
 Los demás cambios usan `client.set_permission_mode()` en vivo. Root siempre va por
 `pkexec`: aunque esté en Bypass, KDE pide la contraseña.
 
