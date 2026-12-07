@@ -20,6 +20,7 @@ CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")
 # Working directory of the Claude session. Lives outside the repo so the
 # assistant does not load the developer CLAUDE.md of this project.
 SESSION_DIR = STATE_DIR / "session"
+LAST_SESSION_FILE = STATE_DIR / "last_session"  # last chat of this app, reopened on start
 PREFS_FILE = CONFIG_DIR / "prefs.json"
 LEGACY_PREFS_FILE = ROOT / "prefs.json"  # v0.3 location
 

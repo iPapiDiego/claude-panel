@@ -68,3 +68,29 @@ def test_suspend_twice_is_harmless(bridge):
     bridge.suspend()
     assert wait_for(lambda: bridge._client is None)
     assert len(bridge.connects) == 1
+
+
+def test_starts_resuming_the_given_session(monkeypatch, tmp_path):
+    async def no_connect(self):
+        return None
+
+    monkeypatch.setattr(bridge_mod.ClaudeBridge, "_connect", no_connect)
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    b = bridge_mod.ClaudeBridge("haiku", "low", session_id="abc")
+    try:
+        assert b._options().resume == "abc"
+    finally:
+        b._loop.call_soon_threadsafe(b._loop.stop)
+
+
+def test_announces_session_changes(bridge):
+    from PySide6.QtCore import Qt
+
+    seen = []
+    bridge.session_changed.connect(seen.append, Qt.DirectConnection)
+    bridge._set_session("s1")
+    bridge._set_session("s1")  # same id: no repeat
+    bridge._set_session(None)  # unknown: keep the current one
+    bridge._set_session("s2")
+    assert seen == ["s1", "s2"]
+    assert bridge.session_id == "s2"

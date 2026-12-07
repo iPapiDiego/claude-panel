@@ -1,5 +1,29 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh",
+            "timeout": 60,
+            "statusMessage": "Reindexando el grafo de código…"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard-commit.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
@@ -9,6 +33,26 @@
             "command": "codebase-memory-mcp cli --quiet index_repository --repo-path \"$CLAUDE_PROJECT_DIR\" </dev/null >/dev/null 2>&1 || true",
             "timeout": 60,
             "statusMessage": "Reindexando el grafo de código…"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/reindex-if-changed.sh || true",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__codebase-memory-mcp__detect_changes",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/detect-changes-done.sh",
+            "timeout": 10
           }
         ]
       }

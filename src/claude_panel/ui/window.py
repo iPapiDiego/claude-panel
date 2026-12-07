@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from claude_panel import config
-from claude_panel.core import history, prefs, window_size
+from claude_panel.core import history, last_session, prefs, window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.usage import read_cache
 from claude_panel.system.capture import RegionCapture
@@ -84,6 +84,7 @@ class MainWindow(QWidget):
 
         self._model, self._effort = model, effort
         self._bridge = None  # created right after the window shows (see _ensure_bridge)
+        self._resume_id: str | None = None  # chat the bridge resumes when it is created
 
         self._build(model, effort)
         no_window_drag(self)  # move only from the header (header.py), resize from the edges
@@ -126,7 +127,7 @@ class MainWindow(QWidget):
         self.chat.show_welcome()
         self.composer.focus()
         self.auth.check()
-        QTimer.singleShot(150, self._ensure_bridge)  # let the window paint first
+        QTimer.singleShot(150, self._restore_last_chat)  # let the window paint first
         self._idle.start()
 
     # ------------------------------------------------------------ layout
@@ -197,7 +198,7 @@ class MainWindow(QWidget):
         if self._bridge is None:
             from claude_panel.core.bridge import ClaudeBridge
 
-            self._bridge = ClaudeBridge(self._model, self._effort, self._mode)
+            self._bridge = ClaudeBridge(self._model, self._effort, self._mode, session_id=self._resume_id)
             self._bridge.auto_read_only = self.prefs.get("auto_read_only", True)
             self._connect_bridge()
         return self._bridge
@@ -219,6 +220,7 @@ class MainWindow(QWidget):
         b.mode_changed.connect(self._on_mode_changed)
         b.mode_failed.connect(self._on_mode_failed)
         b.mcp_status.connect(self.settings.show_mcp)
+        b.session_changed.connect(last_session.save)
 
     def set_status(self, text: str, color: str) -> None:
         if text != self._status_text:
@@ -327,7 +329,29 @@ class MainWindow(QWidget):
         self.composer.focus()
         self._notify("Claude terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
 
+    def _restore_last_chat(self) -> None:
+        """Reopen the last chat of this app, if it still exists in its session folder.
+
+        Looking it up in SESSION_DIR keeps chats from other Claude CLIs (other folders) out.
+        """
+        session_id = last_session.load()
+        items = []
+        if session_id and self._bridge is None:
+            try:
+                items = history.load_transcript(session_id, config.SESSION_DIR)
+            except Exception:  # noqa: BLE001 - a broken or missing transcript: start a new chat
+                items = []
+        if items:
+            self.chat.clear()
+            self.chat.load_transcript(items)
+            self.set_status("retomando", YELLOW)
+            self._resume_id = session_id
+        elif session_id:
+            last_session.save(None)
+        self._ensure_bridge()
+
     def new_chat(self) -> None:
+        last_session.save(None)
         self.header.show_chat()
         self.chat.clear()
         self._login_card = None
@@ -436,6 +460,7 @@ class MainWindow(QWidget):
         except Exception as e:  # noqa: BLE001 - shown to the user
             self.show_error(f"No pude abrir esa conversación: {e}")
         self.set_status("retomando", YELLOW)
+        last_session.save(session_id)
         self.bridge.resume(session_id)
 
     # ------------------------------------------------------------ account

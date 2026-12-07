@@ -9,9 +9,10 @@
 | `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
 | `history.py` | `list_entries`, `load_transcript`, `messages_to_items` (transcripción a `TranscriptItem`). |
+| `last_session.py` | `load()` / `save(id)`: el último chat de esta app (`~/.local/state/claude-panel/last_session`). Al arrancar, `MainWindow._restore_last_chat` lo reabre solo si su transcripción está en `SESSION_DIR`, así nunca toma chats de otros CLI de Claude. «Nuevo chat» lo borra; `ClaudeBridge.session_changed` lo actualiza. |
 | `markdown.py` | `code_blocks`: extrae los bloques ``` para «Copiar código». |
 | `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
-| `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Lista blanca de programas, subcomandos (`systemctl status`, `dnf list`…) y flags peligrosos. |
+| `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Lista blanca de programas, subcomandos (`systemctl status`, `dnf list`…) y flags peligrosos. Entiende `cd` (lo sigue para resolver rutas), bucles `for`/`while` e `if` (juzga cada comando de dentro) y los scripts de solo lectura de los skills (`_SKILL_SCRIPTS`), solo por ruta absoluta o tras un `cd` absoluto en el mismo comando: Claude Code conserva el directorio entre llamadas. |
 | `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza los skills del repo en la sesión). |
 | `window_size.py` | Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`fixed` por defecto: mantiene el tamaño y recuerda el alto si la estiras; `auto` crece con la conversación; `full` todo el alto) y `target_height(mode, chrome, content, available)`. `card_width(key, custom)`: si estiras la ventana a lo ancho, ese ancho manda (se guarda en `window_custom_width`) hasta que eliges otro ancho en Ajustes. |
 | `animation.py` | Cálculo de animaciones: `reveal_step` (cuántas letras mostrar por cuadro al escribir la respuesta) y `shimmer_weights` (brillo que recorre el texto de actividad). |

@@ -3,6 +3,13 @@
 Ventana de chat con Claude para la barra superior de KDE Plasma 6 (Fedora, Wayland).
 Python 3.12+, PySide6 (Qt 6) y Claude Agent SDK. Documentación en `docs/`. Mejoras pendientes en `ROADMAP.md`.
 
+> **ANTES DE CUALQUIER OTRA COSA: usa el grafo de código (codebase-memory-mcp).**
+> Tu primera acción en cada sesión (y tras compactar) es `list_projects` + `index_status`.
+> Para entender o buscar código: `search_graph`, `search_code`, `get_code_snippet`, no grep, sed ni cat.
+> Antes de editar un símbolo: `trace_path(direction="both")`. Antes de commitear: `detect_changes()`.
+> No es opcional: los hooks de `.claude/hooks/` lo recuerdan al iniciar y **bloquean `git commit`**
+> hasta que llames a `detect_changes()`. Detalle en «Grafo de código», más abajo.
+
 ## Comandos
 
 ```bash
@@ -10,7 +17,7 @@ venv/bin/ruff check src tests          # lint
 venv/bin/ruff format src tests         # formato
 venv/bin/pytest -q                     # pruebas (sin interfaz, offscreen)
 scripts/toggle.sh                      # abrir / ocultar la app instalada
-pkill -f '[c]laude_panel' && scripts/toggle.sh     # reiniciar tras un cambio
+kill "$(cat "$XDG_RUNTIME_DIR/claude-panel.pid")"; scripts/toggle.sh   # reiniciar tras un cambio
 cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
 ```
 
@@ -36,10 +43,12 @@ grep y leer archivos enteros quedan como respaldo.
 - **Cobertura:** cuando tengas los archivos candidatos, llama una vez a `check_index_coverage`.
   Si reporta huecos (parcial, excluido, desactualizado), lee esas zonas con Read o Grep antes
   de fiarte del grafo. No afirmes "no se usa en ningún lado" solo con el grafo.
-- **Reindexar siempre tras cambios:** `.claude/settings.json` tiene un hook que reindexa tras
-  cada Edit/Write (~1 s). Si cambias archivos de otra forma (Bash, `git pull`, mover o borrar
-  archivos), reindexa a mano:
+- **Reindexar siempre tras cambios:** los hooks de `.claude/settings.json` reindexan al iniciar la
+  sesión, tras cada Edit/Write y tras cada Bash que cambie archivos (`.claude/hooks/reindex-if-changed.sh`).
+  Si los hooks no están activos (p. ej. `disableAllHooks`), reindexa a mano tras cada cambio:
   `codebase-memory-mcp cli --quiet index_repository --repo-path "$PWD" </dev/null`
+- **Commit bloqueado sin `detect_changes()`:** `.claude/hooks/guard-commit.sh` deniega `git commit`
+  si no has llamado a `detect_changes()` después del último cambio en el árbol de trabajo.
 - Si las herramientas MCP no están conectadas en la sesión, usa el mismo comando `cli` con
   la herramienta que necesites (`codebase-memory-mcp cli <tool> --help`).
 
@@ -70,7 +79,8 @@ grep y leer archivos enteros quedan como respaldo.
 - Las señales de `ClaudeBridge` se emiten desde el hilo de asyncio: en la UI conéctalas
   normal (Qt las encola). No toques widgets desde corrutinas.
 - Cosas que dependen del sistema van en `system/` o `scripts/`, no en `ui/`.
-- Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session`,
+- Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session` (y el último
+  chat de la app en `…/last_session`),
   preferencias en `~/.config/claude-panel/prefs.json` y caché en `~/.cache/claude-panel`.
 - La sesión vive fuera del repo a propósito: así el asistente no carga este CLAUDE.md.
 - Git: **prohibido hacer commit o push salvo que el usuario lo pida explícitamente.** Deja los

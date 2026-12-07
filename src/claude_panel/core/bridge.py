@@ -69,15 +69,22 @@ class ClaudeBridge(QObject):
     mode_changed = Signal(str)  # the CLI changed the permission mode (plan approved)
     mode_failed = Signal(str)  # message; bridge.permission_mode was reverted
     mcp_status = Signal(object)  # [(name, status)] or None if unknown
+    session_changed = Signal(str)  # the CLI gave the conversation an id (new chat or resumed)
 
-    def __init__(self, model: str, effort: str, permission_mode: str = DEFAULT_PERMISSION_MODE):
+    def __init__(
+        self,
+        model: str,
+        effort: str,
+        permission_mode: str = DEFAULT_PERMISSION_MODE,
+        session_id: str | None = None,  # resume this conversation from the start
+    ):
         super().__init__()
         self.model = model
         self.effort = effort
         self.permission_mode = permission_mode
         self.auto_read_only = True  # run info-only shell commands (free, df, ps…) without asking
         self._mode_before_plan = DEFAULT_PERMISSION_MODE if permission_mode == "plan" else permission_mode
-        self.session_id: str | None = None
+        self.session_id: str | None = session_id
         self._client: ClaudeSDKClient | None = None
         self._pending: dict[str, asyncio.Future] = {}
         self.suspended = False
@@ -126,6 +133,11 @@ class ClaudeBridge(QObject):
     def resume(self, session_id: str) -> None:
         self.session_id = session_id
         self._restart()
+
+    def _set_session(self, session_id: str | None) -> None:
+        if session_id and session_id != self.session_id:
+            self.session_id = session_id
+            self.session_changed.emit(session_id)
 
     def suspend(self) -> None:
         """Stop the CLI process to free memory; the conversation is kept."""
@@ -284,14 +296,14 @@ class ClaudeBridge(QObject):
                 if isinstance(block, ToolUseBlock):
                     self.tool_used.emit(summarize_tool(block.name, block.input))
         elif isinstance(msg, SystemMessage) and msg.subtype == "init":
-            self.session_id = msg.data.get("session_id") or self.session_id
+            self._set_session(msg.data.get("session_id"))
         elif isinstance(msg, RateLimitEvent):
             info = msg.rate_limit_info
             gauges = rate_limit_gauges(info.raw, info.rate_limit_type, info.utilization, info.resets_at)
             if gauges:
                 self.rate_limits.emit(gauges, time.time())
         elif isinstance(msg, ResultMessage):
-            self.session_id = msg.session_id or self.session_id
+            self._set_session(msg.session_id)
             error = ""
             if msg.is_error:
                 error = "; ".join(msg.errors or []) or (msg.result or "Error")

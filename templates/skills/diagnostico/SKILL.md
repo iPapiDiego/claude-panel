@@ -21,8 +21,10 @@ Empieza leyendo, sin cambiar nada. Usa `timeout` en comandos que puedan tardar y
 | Salud del disco | `pkexec smartctl -a /dev/nvme0n1` (paquete `smartmontools`) |
 
 ## RAM por aplicación: cifras exactas
-- Usa siempre `memoria-por-app.py` (está junto a este archivo; su ruta es la carpeta de esta
-  habilidad). Da la **RAM real (PSS)** de cada app sumando todos sus procesos.
+- Usa siempre `memoria-por-app.py` (está junto a este archivo). Llámalo con la **ruta absoluta**
+  de la carpeta de esta habilidad: `cd /ruta/absoluta/diagnostico && python3 memoria-por-app.py`.
+  Así se ejecuta sin pedir permiso; con una ruta relativa la app le pregunta al usuario.
+  Da la **RAM real (PSS)** de cada app sumando todos sus procesos.
 - **No sumes la columna RSS de `ps`** ni digas "aproximado" o "inflado": RSS cuenta varias
   veces las bibliotecas compartidas (Chrome o Steam salen hasta 2-3 veces más grandes).
 - Da las cifras tal cual salen (p. ej. "Chrome: 951 MB"). Si el total no cuadra con `free -h`

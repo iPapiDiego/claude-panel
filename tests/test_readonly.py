@@ -95,19 +95,78 @@ def test_subshells_and_awk_comparisons(cmd, expected):
     assert is_read_only(cmd) is expected
 
 
+SKILL_DIR = "/home/diego/.local/state/claude-panel/session/.claude/skills/diagnostico"
+SCRIPT = f"{SKILL_DIR}/memoria-por-app.py"
+
+
 @pytest.mark.parametrize(
     ("cmd", "expected"),
     [
-        ("python3 .claude/skills/diagnostico/memoria-por-app.py", True),
-        ("python3 .claude/skills/diagnostico/memoria-por-app.py 10", True),
-        ("python3 ./.claude/skills/diagnostico/memoria-por-app.py", True),
-        ("free -h; python3 .claude/skills/diagnostico/memoria-por-app.py", True),
+        # Claude Code keeps the shell's cwd between calls: a relative path is never trusted alone
+        ("python3 .claude/skills/diagnostico/memoria-por-app.py", False),
+        (f"python3 {SCRIPT}", True),
+        (f"python3 {SCRIPT} 10", True),
+        (f"free -h; python3 {SCRIPT}", True),
         ("python3 /tmp/x/.claude/skills/diagnostico/memoria-por-app.py", False),
         ("python3 .claude/skills/diagnostico/memoria-por-app.py; rm -rf x", False),
-        ("python3 .claude/skills/diagnostico/memoria-por-app.py --evil", False),
+        (f"python3 {SCRIPT} --x", False),
         ("python3 -c 'import os'", False),
         ("python3 other.py", False),
     ],
 )
-def test_skill_scripts(cmd, expected):
+def test_skill_scripts(cmd, expected, monkeypatch):
+    from pathlib import Path
+
+    from claude_panel.core import readonly
+
+    monkeypatch.setattr(readonly, "SESSION_DIR", Path("/home/diego/.local/state/claude-panel/session"))
+    assert readonly.is_read_only(cmd) is expected
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        # what the diagnostic skill really sends: cd into its folder, then the script by name
+        (f"cd {SKILL_DIR}; free -h; timeout 20 python3 memoria-por-app.py | head -15", True),
+        (f"cd {SKILL_DIR} && python3 ./memoria-por-app.py 10", True),
+        ("cd .claude/skills/diagnostico; python3 memoria-por-app.py", False),  # relative cd: cwd unknown
+        ("cd /tmp; ls", True),
+        ("cd", True),
+        # the name alone is not enough: it must be the skill's own file
+        ("python3 memoria-por-app.py", False),
+        ("cd /tmp/evil; python3 memoria-por-app.py", False),
+        (f"cd {SKILL_DIR}; cd /tmp; python3 memoria-por-app.py", False),
+        (f"cd {SKILL_DIR}; python3 memoria-por-app.py; rm x", False),
+        ("cd /tmp && rm -rf x", False),
+    ],
+)
+def test_cd_and_skill_scripts(cmd, expected, monkeypatch):
+    from pathlib import Path
+
+    from claude_panel.core import readonly
+
+    monkeypatch.setattr(readonly, "SESSION_DIR", Path("/home/diego/.local/state/claude-panel/session"))
+    assert readonly.is_read_only(cmd) is expected
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        (
+            'for n in /sys/class/nvme/nvme*; do echo "$(basename $n) $(basename $(readlink -f $n/device)) '
+            '$(cat $n/model)"; done; lsblk -o NAME,MODEL,MOUNTPOINTS; echo ---; '
+            "timeout 60 dnf check-update -q 2>/dev/null | grep -c .",
+            True,
+        ),
+        ("for f in ~/.config/*.conf; do wc -l $f; done", True),
+        ("while read l; do echo $l; done < /dev/null", False),  # input redirection: still asks
+        ("ls | while read l; do echo $l; done", True),
+        ("if test -f x; then cat x; else echo no; fi", True),
+        ("for f in *; do rm $f; done", False),
+        ("for c in rm; do $c -rf x; done", False),
+        ("if true; then rm x; fi", False),
+        ("for f in $(rm x); do echo; done", False),
+    ],
+)
+def test_loops_and_conditionals(cmd, expected):
     assert is_read_only(cmd) is expected

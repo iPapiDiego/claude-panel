@@ -4,10 +4,12 @@ Conservative on purpose: anything not clearly read-only (unknown programs, writi
 redirections, command substitution, risky flags) returns False and the user is asked.
 """
 
+import os
 import re
 import shlex
+from pathlib import Path
 
-from claude_panel.config import SESSION_DIR
+from claude_panel.config import SESSION_DIR, SKILLS_DIR
 
 # Programs that only read, whatever their arguments (except the flags in _RISKY_FLAGS).
 SAFE = {
@@ -138,6 +140,8 @@ SAFE = {
     "numfmt",
     "bc",
     "expr",
+    "read",
+    "cd",  # only moves the shell; is_read_only follows it to resolve skill scripts
 }
 # program -> first argument that must be one of these (others ask)
 SUBCOMMANDS = {
@@ -249,25 +253,75 @@ def _segments(command: str) -> list[list[str]] | None:
     return segments
 
 
-# Scripts shipped with the skills that only read (exact paths: relative to the session or absolute).
-_SKILL_SCRIPTS = {".claude/skills/diagnostico/memoria-por-app.py"}
-_READ_ONLY_SCRIPTS = _SKILL_SCRIPTS | {str(SESSION_DIR / p) for p in _SKILL_SCRIPTS}
+# Scripts shipped with the skills that only read, relative to the skills folder.
+_SKILL_SCRIPTS = {"diagnostico/memoria-por-app.py"}
 
 
-def _is_read_only_script(words: list[str]) -> bool:
+def _read_only_scripts() -> set[str]:
+    """Absolute paths: through the session's .claude/skills link and the repo folder it points to."""
+    roots = (SESSION_DIR / ".claude" / "skills", SKILLS_DIR)
+    return {os.path.normpath(root / script) for root in roots for script in _SKILL_SCRIPTS}
+
+
+def _resolve(path: str, cwd: Path | None) -> str | None:
+    """Absolute, normalized path; None if it depends on something we cannot know."""
+    if "$" in path or "*" in path:
+        return None
+    if path == "~" or path.startswith("~/"):
+        return os.path.normpath(Path.home() / path[2:])
+    if path.startswith("/"):
+        return os.path.normpath(path)
+    return None if cwd is None else os.path.normpath(cwd / path)
+
+
+def _cd(words: list[str], cwd: Path | None) -> Path | None:
+    """Where `cd …` leaves the shell. Relative targets keep it unknown: Claude Code keeps the
+    shell's directory between calls, so we never know where a command starts."""
+    args = [a for a in words[1:] if not a.startswith("-")]
+    if not args:
+        return Path.home()
+    target = _resolve(args[-1], cwd)
+    return Path(target) if target else None
+
+
+def _is_read_only_script(words: list[str], cwd: Path | None) -> bool:
     """`python3 <skill script> [N]`: e.g. the exact RAM per app of the diagnostic skill."""
     if words[0].rsplit("/", 1)[-1] not in ("python3", "python") or not 2 <= len(words) <= 3:
         return False
-    path = words[1].removeprefix("./")
-    return path in _READ_ONLY_SCRIPTS and (len(words) == 2 or words[2].isdigit())
+    path = _resolve(words[1], cwd)
+    return path in _read_only_scripts() and (len(words) == 2 or words[2].isdigit())
 
 
-def _is_safe_words(words: list[str]) -> bool:
+# Shell keywords: `for x in …; do …; done`, `while …`, `if …; then …; else …; fi`.
+# The commands inside are judged one by one, like any other.
+_LEADING_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!"}
+_CLOSING_KEYWORDS = {"done", "fi"}
+
+
+def _strip_keywords(words: list[str]) -> list[str]:
+    while words and words[0] in _LEADING_KEYWORDS:
+        words = words[1:]
+    if words and words[0] in _CLOSING_KEYWORDS and len(words) == 1:
+        return []
+    return words
+
+
+def _is_for_header(words: list[str]) -> bool:
+    """`for NAME in WORDS`: the list is only data (substitutions were already checked)."""
+    return (
+        words[0] == "for"
+        and len(words) >= 2
+        and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", words[1]) is not None
+        and (len(words) == 2 or words[2] == "in")
+    )
+
+
+def _is_safe_words(words: list[str], cwd: Path | None = None) -> bool:
     while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
         words = words[1:]  # VAR=value prefix
     if not words:
         return True
-    if _is_read_only_script(words):
+    if _is_read_only_script(words, cwd):
         return True
     prog = words[0].rsplit("/", 1)[-1]
     if prog not in SAFE:
@@ -275,9 +329,9 @@ def _is_safe_words(words: list[str]) -> bool:
     args = words[1:]
     if prog in ("timeout", "xargs"):  # judge the wrapped command
         rest = [a for a in args if not a.startswith("-") and not re.fullmatch(r"\d+[smhd]?", a)]
-        return bool(rest) and _is_safe_words(rest)
+        return bool(rest) and _is_safe_words(rest, cwd)
     if prog == "env" and args:
-        return _is_safe_words([a for a in args if "=" not in a])
+        return _is_safe_words([a for a in args if "=" not in a], cwd)
     if prog in ("awk", "gawk") and not _safe_awk(args):
         return False
     risky = _RISKY_FLAGS.get(prog, set())
@@ -295,4 +349,18 @@ def _is_safe_words(words: list[str]) -> bool:
 
 def is_read_only(command: str) -> bool:
     segments = _segments(command)
-    return bool(segments) and all(_is_safe_words(words) for words in segments)
+    if not segments:
+        return False
+    cwd: Path | None = None  # unknown until an absolute `cd` in this same command
+    for words in segments:
+        words = _strip_keywords(words)
+        if not words:
+            continue
+        if _is_for_header(words):
+            continue
+        if words[0] == "cd":
+            cwd = _cd(words, cwd)
+            continue
+        if not _is_safe_words(words, cwd):
+            return False
+    return True
