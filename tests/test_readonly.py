@@ -58,3 +58,38 @@ def test_unsafe(cmd):
 )
 def test_quotes_and_separators(cmd, expected):
     assert is_read_only(cmd) is expected
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        ("upower -i $(upower -e | grep BAT) 2>/dev/null | grep -E 'state|percentage'", True),
+        ("ls $(rm -rf x)", False),
+        ("echo $(cat $(ls))", True),
+        ("systemctl --user list-units --type=service --no-pager | awk '{print $1}' | head -40", True),
+        ("ps -u diego -o comm= | sort | uniq -c | sort -rn | head -25", True),
+        ("awk 'BEGIN{system(\"rm x\")}'", False),
+        ("awk '{print > \"/tmp/x\"}' f", False),
+        ("awk -f script.awk f", False),
+        ("dmesg | tail", True),
+        ("dmesg -C", False),
+        ("gsettings get org.gnome.desktop.interface gtk-theme", True),
+        ("gsettings set org.gnome.desktop.interface gtk-theme x", False),
+    ],
+)
+def test_substitutions_and_awk(cmd, expected):
+    assert is_read_only(cmd) is expected
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        ("(sensors 2>/dev/null | grep -E 'Package|Core 0' | head -2); cat /sys/class/power_supply/BAT*/capacity", True),
+        ("(rm -rf x)", False),
+        ("ps -eo rss,comm | awk 'NR>1{a[$2]+=$1} END{for(k in a) printf \"%.0f MB %s\\n\", a[k]/1024, k}'", True),
+        ("awk 'NR>1{print $1 > \"out\"}' f", False),
+        ("awk '{print $1 | \"sh\"}' f", False),
+    ],
+)
+def test_subshells_and_awk_comparisons(cmd, expected):
+    assert is_read_only(cmd) is expected

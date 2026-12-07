@@ -116,6 +116,26 @@ SAFE = {
     "git",
     "timeout",
     "xargs",
+    "awk",
+    "gawk",
+    "nl",
+    "fold",
+    "paste",
+    "comm",
+    "od",
+    "hexdump",
+    "strings",
+    "readlink",
+    "getent",
+    "lsof",
+    "dmesg",
+    "gsettings",
+    "xdg-mime",
+    "seq",
+    "sleep",
+    "numfmt",
+    "bc",
+    "expr",
 }
 # program -> first argument that must be one of these (others ask)
 SUBCOMMANDS = {
@@ -146,6 +166,8 @@ SUBCOMMANDS = {
     "flatpak": {"list", "info", "search", "remote-ls", "remotes", "history", "--version"},
     "git": {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame"},
     "plasmashell": {"--version"},
+    "gsettings": {"get", "list-schemas", "list-keys", "list-recursively", "range", "describe"},
+    "xdg-mime": {"query"},
     "nmcli": {"device", "connection", "general", "radio", "-t", "-f", "dev", "con", "g"},
     "ip": {"addr", "a", "link", "route", "r", "-br", "-c", "-4", "-6"},
 }
@@ -159,10 +181,37 @@ _RISKY_FLAGS = {
     "git": {"-d", "-D", "--delete", "-m", "-M"},
     "rpm": {"-i", "-U", "-e", "--install", "--upgrade", "--erase", "-F", "--freshen"},
     "mount": {"-o", "-t", "-a", "--bind"},
+    "dmesg": {"-C", "--clear", "-c", "--read-clear", "-D", "--console-off", "-E", "--console-on", "-n"},
     "timeout": set(),
     "xargs": set(),
 }
 _SAFE_REDIRECT = re.compile(r"\s(?:[12]?>\s*/dev/null|2>&1|[12]>&[12])")
+
+
+_SUBSTITUTION = re.compile(r"\$\(([^()]*)\)")
+
+
+def _flatten_substitutions(command: str) -> str | None:
+    """Replace each $(…) by a plain word if its inner command is read-only; else None."""
+    for _ in range(10):  # nested levels
+        match = _SUBSTITUTION.search(command)
+        if not match:
+            return None if "$(" in command else command
+        if not is_read_only(match.group(1)):
+            return None
+        command = command[: match.start()] + "SUBST" + command[match.end() :]
+    return None
+
+
+def _safe_awk(args: list[str]) -> bool:
+    """awk/gawk only printing: no system(), pipes, redirections, getline or -f script files."""
+    for a in args:
+        if a in ("-f", "--file", "-i", "--include", "-E", "--exec") or a.startswith(("-f", "-i")):
+            return False
+        # comparisons like NR>1 are fine; "print > file", pipes and commands are not
+        if not a.startswith("-") and re.search(r"system|getline|\||printf?\b[^;{}]*>", a):
+            return False
+    return True
 
 
 def _segments(command: str) -> list[list[str]] | None:
@@ -171,10 +220,13 @@ def _segments(command: str) -> list[list[str]] | None:
     None if the command has constructs we do not judge: substitutions, writing
     redirections, heredocs, background jobs or unbalanced quotes.
     """
-    if "`" in command or "$(" in command or "<(" in command or ">(" in command:
+    if "`" in command or "<(" in command or ">(" in command:
+        return None
+    command = _flatten_substitutions(command)
+    if command is None:
         return None
     cleaned = _SAFE_REDIRECT.sub(" ", " " + command.replace("\n", " ; "))
-    lexer = shlex.shlex(cleaned, posix=True, punctuation_chars=";&|<>")
+    lexer = shlex.shlex(cleaned, posix=True, punctuation_chars=";&|<>()")
     lexer.whitespace_split = True
     try:
         tokens = list(lexer)
@@ -182,11 +234,11 @@ def _segments(command: str) -> list[list[str]] | None:
         return None
     segments, current = [], []
     for token in tokens:
-        if token in (";", "&&", "||", "|", ";;"):
+        if token in (";", "&&", "||", "|", ";;", "(", ")", "((", "))", ");", ")|"):
             if current:
                 segments.append(current)
             current = []
-        elif set(token) <= set(";&|<>"):
+        elif set(token) <= set(";&|<>()"):
             return None  # >, >>, <, <<, &, |&…
         else:
             current.append(token)
@@ -209,6 +261,8 @@ def _is_safe_words(words: list[str]) -> bool:
         return bool(rest) and _is_safe_words(rest)
     if prog == "env" and args:
         return _is_safe_words([a for a in args if "=" not in a])
+    if prog in ("awk", "gawk") and not _safe_awk(args):
+        return False
     risky = _RISKY_FLAGS.get(prog, set())
     if any(a in risky or a.split("=", 1)[0] in risky for a in args):
         return False
