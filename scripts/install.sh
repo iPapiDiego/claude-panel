@@ -93,7 +93,7 @@ fi
 
 echo "== Icono y lanzador (Meta+C)"
 mkdir -p "$APPS_DIR" "$ICONS_DIR"
-cp "$ROOT/assets/claude-chat.svg" "$ICONS_DIR/"
+cp "$ROOT/assets/claude-chat.svg" "$ROOT/assets/claude-panel-icon.svg" "$ICONS_DIR/"
 chmod +x "$ROOT/scripts/toggle.sh"
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
@@ -101,7 +101,7 @@ Type=Application
 Name=Claude
 Comment=Chat con Claude (abrir/ocultar)
 Exec=$ROOT/scripts/toggle.sh
-Icon=$ICONS_DIR/claude-chat.svg
+Icon=$ICONS_DIR/claude-panel-icon.svg
 Terminal=false
 Categories=Utility;
 StartupNotify=false
@@ -111,7 +111,7 @@ kwriteconfig6 --file kglobalshortcutsrc --group services --group claude-panel.de
 kbuildsycoca6 >/dev/null 2>&1 || true
 # The panel icon applet keeps its own copy of the .desktop file: keep it in sync.
 for copy in "$HOME/.local/share/plasma_icons"/claude-panel*.desktop; do
-  [ -f "$copy" ] && sed -i -e "s|^Exec=.*|Exec=$ROOT/scripts/toggle.sh|" -e "s|^Icon=.*|Icon=$ICONS_DIR/claude-chat.svg|" "$copy"
+  [ -f "$copy" ] && sed -i -e "s|^Exec=.*|Exec=$ROOT/scripts/toggle.sh|" -e "s|^Icon=.*|Icon=$ICONS_DIR/claude-panel-icon.svg|" "$copy"
 done
 ok "lanzador instalado"
 
