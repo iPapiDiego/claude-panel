@@ -3,6 +3,7 @@
 The app never sees credentials: the CLI keeps them in ~/.claude/.
 """
 
+import shiboken6
 from PySide6.QtCore import QObject, QProcess, Signal
 
 from claude_panel.config import CLAUDE_BIN
@@ -36,6 +37,8 @@ class ClaudeAuth(QObject):
 
         def finished(*_):
             self._procs.discard(proc)
+            if not shiboken6.isValid(proc):  # finished while being destroyed (the app is quitting)
+                return
             on_done(proc)
             proc.deleteLater()
 
