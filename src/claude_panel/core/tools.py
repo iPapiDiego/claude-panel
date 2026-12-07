@@ -33,10 +33,19 @@ def describe_tool(name: str, tool_input: dict) -> str:
     return json.dumps(tool_input, ensure_ascii=False)[:400]
 
 
+def verb(name: str) -> str:
+    """«Ejecutando», «Leyendo»… or the tool name; MCP tools as «Gmail: search»."""
+    if name.startswith("mcp__"):
+        parts = name.split("__")
+        server = parts[1].removeprefix("claude_ai_").replace("_", " ") if len(parts) > 1 else name
+        return f"{server}: {parts[-1]}" if len(parts) > 2 else server
+    return _VERBS.get(name, name)
+
+
 def summarize_tool(name: str, tool_input: dict, width: int = 60) -> str:
     """One short line, e.g. «Ejecutando  ls -la»."""
     detail = describe_tool(name, tool_input)
     detail = detail.splitlines()[0] if detail else ""
     if len(detail) > width:
         detail = detail[: width - 3] + "…"
-    return f"{_VERBS.get(name, name)}  {detail}".strip()
+    return f"{verb(name)}  {detail}".strip()

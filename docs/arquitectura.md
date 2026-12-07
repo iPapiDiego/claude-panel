@@ -128,3 +128,15 @@ esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
   funciona con cualquier resolución y escala.
 - Regla KWin (`~/.config/kwinrulesrc`, wmclass `claude-panel`): siempre encima y fuera de
   la barra de tareas y del paginador.
+
+## Mientras Claude trabaja
+
+- `ClaudeBridge.activity` avisa en cuanto empieza un bloque de razonamiento («Pensando») o una
+  herramienta (`content_block_start`), antes de que llegue texto. La ventana lo muestra en
+  `ActivityIndicator` junto con `tool_used` y las tarjetas de permiso.
+- El compositor no se bloquea: se puede escribir, pegar y adjuntar. Lo que se envía mientras
+  Claude responde queda en `MainWindow._queue` (se ve en `QueueBar`) y, al terminar el turno
+  (o al detenerlo), se manda todo junto como un solo mensaje, como hace Claude Code.
+- Con la caja vacía, el botón de enviar es ⏹ (detener). Modelo, esfuerzo y permisos sí se
+  bloquean, porque cambiarlos reinicia o reconfigura la sesión.
+

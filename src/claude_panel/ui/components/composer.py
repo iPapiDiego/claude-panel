@@ -61,6 +61,8 @@ class MessageInput(QTextEdit):
 class AttachmentStrip(QWidget):
     """Thumbnails of images waiting to be sent, each with an ✕."""
 
+    changed = Signal()
+
     def __init__(self):
         super().__init__()
         self._items: list[tuple[PreparedImage, QWidget]] = []
@@ -95,11 +97,13 @@ class AttachmentStrip(QWidget):
         self._items.append(entry)
         self._lay.insertWidget(self._lay.count() - 1, tile)
         self.show()
+        self.changed.emit()
 
     def _remove(self, entry) -> None:
         self._items.remove(entry)
         entry[1].deleteLater()
         self.setVisible(bool(self._items))
+        self.changed.emit()
 
     def take(self) -> list[PreparedImage]:
         images = [img for img, _ in self._items]
@@ -107,6 +111,7 @@ class AttachmentStrip(QWidget):
             tile.deleteLater()
         self._items.clear()
         self.hide()
+        self.changed.emit()
         return images
 
 
@@ -155,6 +160,7 @@ class Composer(QWidget):
         self.mode_banner.setWordWrap(True)
         col.addWidget(self.mode_banner)
         self.attachments = AttachmentStrip()
+        self.attachments.changed.connect(self._update_send)
         col.addWidget(self.attachments)
         self.input = MessageInput()
         self.input.setObjectName("input")
@@ -164,6 +170,7 @@ class Composer(QWidget):
         self.input.submit.connect(self.submit)
         self.input.image_added.connect(self.add_image)
         self.input.document().contentsChanged.connect(self._fit_height)
+        self.input.textChanged.connect(self._update_send)
         col.addWidget(self.input)
 
         controls = QHBoxLayout()
@@ -215,7 +222,7 @@ class Composer(QWidget):
         self.send.setFixedSize(32, 32)
         self.send.setIconSize(QSize(17, 17))
         self.send.setCursor(Qt.PointingHandCursor)
-        self.send.clicked.connect(lambda: self.stop_requested.emit() if self.busy else self.submit())
+        self.send.clicked.connect(lambda: self.stop_requested.emit() if self._shows_stop() else self.submit())
 
         controls.addWidget(attach)
         controls.addSpacing(2)
@@ -232,12 +239,10 @@ class Composer(QWidget):
 
     # ------------------------------------------------------------ public
     def set_busy(self, busy: bool) -> None:
+        """While Claude works you can still write and attach: messages are queued."""
         self.busy = busy
-        self.send.setIcon(icon("stop", "#ffffff", 17) if busy else icon("send", "#ffffff", 17, 2.4))
-        self.send.setProperty("stop", busy)
-        self.send.style().unpolish(self.send)
-        self.send.style().polish(self.send)
-        self.send.setToolTip("Detener (Esc)" if busy else "Enviar (Enter) · Shift+Enter = salto de línea")
+        self.input.setPlaceholderText("Escribe otro mensaje (se envía al terminar)…" if busy else "Escribe a Claude…")
+        self._update_send()
         self.model.setEnabled(not busy)
         self.effort.setEnabled(not busy)
         self.mode.setEnabled(not busy)
@@ -273,7 +278,7 @@ class Composer(QWidget):
 
     def submit(self) -> None:
         text = self.input.toPlainText().strip()
-        if self.busy or (not text and not len(self.attachments)):
+        if not text and not len(self.attachments):
             return
         images = self.attachments.take()
         self.input.clear()
@@ -283,6 +288,27 @@ class Composer(QWidget):
         self.input.setFocus()
 
     # ------------------------------------------------------------ private
+    def _has_draft(self) -> bool:
+        return bool(self.input.toPlainText().strip()) or bool(len(self.attachments))
+
+    def _shows_stop(self) -> bool:
+        """Busy and nothing written: the button stops Claude. With a draft it queues it."""
+        return self.busy and not self._has_draft()
+
+    def _update_send(self) -> None:
+        stop = self._shows_stop()
+        self.send.setIcon(icon("stop", "#ffffff", 17) if stop else icon("send", "#ffffff", 17, 2.4))
+        self.send.setProperty("stop", stop)
+        self.send.style().unpolish(self.send)
+        self.send.style().polish(self.send)
+        if stop:
+            tip = "Detener (Esc)"
+        elif self.busy:
+            tip = "Poner en cola: se envía cuando Claude termine (Enter)"
+        else:
+            tip = "Enviar (Enter) · Shift+Enter = salto de línea"
+        self.send.setToolTip(tip)
+
     def _mode_picked(self, action) -> None:
         mode = action.data()
         previous = self.permission_mode

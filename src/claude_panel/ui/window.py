@@ -18,6 +18,7 @@ from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
 from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
+from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
@@ -30,11 +31,6 @@ from claude_panel.ui.views.settings_view import SettingsView
 CHAT_PAGE, HISTORY_PAGE, SETTINGS_PAGE = 0, 1, 2
 IDLE_SUSPEND_MS = 5 * 60 * 1000  # stop the claude CLI after 5 min without use
 SHOW_ELAPSED_AFTER_S = 5  # long steps show "trabajando · 42 s" so the app does not look frozen
-
-
-def elapsed_text(seconds: float) -> str:
-    s = int(seconds)
-    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s"
 
 
 _RESIZE_CURSORS = {
@@ -70,6 +66,7 @@ class MainWindow(QWidget):
             mode = config.DEFAULT_PERMISSION_MODE  # bypass never survives a restart
         self._mode = mode
         self._last_limits_event = 0.0
+        self._queue: list[tuple[str, list, list]] = []  # (text, payload, thumbnails) written while busy
         self.account: AccountStatus | None = None  # None = not checked yet
         self._login_card: LoginCard | None = None
         self._reconnect_after_check = False
@@ -143,6 +140,9 @@ class MainWindow(QWidget):
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.settings)
 
+        self.activity = ActivityIndicator()
+        self.queued = QueueBar()
+        self.queued.cancel_requested.connect(self._cancel_queue)
         self.composer = Composer(model, effort, self._mode)
         self.composer.submitted.connect(self.send)
         self.composer.stop_requested.connect(self.stop)
@@ -154,6 +154,8 @@ class MainWindow(QWidget):
         for w in (self.header, self.usage, line):
             root.addWidget(w)
         root.addWidget(self.pages, 1)
+        root.addWidget(self.activity)
+        root.addWidget(self.queued)
         root.addWidget(self.composer)
 
     @property
@@ -174,6 +176,8 @@ class MainWindow(QWidget):
         b.ready.connect(lambda: None if self.composer.busy else self.set_status("listo", GREEN))
         b.turn_started.connect(self.chat.finish_reply)
         b.text_delta.connect(self._on_delta)
+        b.activity.connect(self._on_activity)
+        b.turn_started.connect(lambda: self.activity.show_activity("Pensando") if self.composer.busy else None)
         b.tool_used.connect(self._on_tool)
         b.permission_requested.connect(self._on_permission)
         b.finished.connect(self._on_finished)
@@ -200,6 +204,8 @@ class MainWindow(QWidget):
         self.chat.add_note(summary)
         self._status_text = ""  # restart the clock for each tool
         self.set_status("trabajando", ACCENT)
+        if self.composer.busy:
+            self.activity.show_activity(summary)
 
     def set_busy(self, busy: bool) -> None:
         self.composer.set_busy(busy)
@@ -215,40 +221,76 @@ class MainWindow(QWidget):
             self.composer.input.setPlainText(text)  # keep what the user wrote
             self.show_error("Primero inicia sesión en Claude.")
             return
+        thumbs = [QPixmap.fromImage(i.thumbnail) for i in images]
+        payload = [i.as_payload() for i in images]
+        if self.composer.busy:  # Claude is working: send it when the turn ends
+            self._queue.append((text, payload, thumbs))
+            self.queued.show_queue([t for t, _, _ in self._queue], sum(len(p) for _, p, _ in self._queue))
+            return
         self.header.show_chat()
         self.chat.hide_welcome()
-        self.chat.add_user_message(text, [QPixmap.fromImage(i.thumbnail) for i in images])
+        self.chat.add_user_message(text, thumbs)
+        self._dispatch(text, payload)
+
+    def _dispatch(self, text: str, payload: list) -> None:
         self.set_busy(True)
         self._idle.start()
         self.set_status("pensando", ACCENT)
+        self.activity.show_activity("Pensando")
         self.chat.finish_reply()
-        self.bridge.send(text, [i.as_payload() for i in images])
+        self.bridge.send(text, payload)
+
+    def _send_queued(self) -> bool:
+        """Send everything queued as one message (like Claude Code does)."""
+        if not self._queue:
+            return False
+        for text, _, thumbs in self._queue:
+            self.chat.add_user_message(text, thumbs)
+        texts = [t for t, _, _ in self._queue if t]
+        payload = [img for _, imgs, _ in self._queue for img in imgs]
+        self._cancel_queue()
+        self._dispatch("\n\n".join(texts), payload)
+        return True
+
+    def _cancel_queue(self) -> None:
+        self._queue.clear()
+        self.queued.hide()
 
     def stop(self) -> None:
         if self.composer.busy:
             self.bridge.stop()
             self.set_status("deteniendo", YELLOW)
 
+    def _on_activity(self, text: str) -> None:
+        if self.composer.busy:
+            self.activity.show_activity(text)
+
     def _on_delta(self, text: str) -> None:
+        self.activity.stop()  # the text itself shows progress now
         if self.chat.append_delta(text):
             self.set_status("escribiendo", ACCENT)
 
     def _on_permission(self, request_id: str, title: str, detail: str) -> None:
         self.set_status("esperando tu permiso", YELLOW)
+        self.activity.show_activity("Esperando tu permiso")
         self.chat.finish_reply()
 
         def answer(allowed: bool):
             self.bridge.answer_permission(request_id, allowed)
             self.set_status("trabajando", ACCENT)
+            self.activity.show_activity("Trabajando")
 
         self.chat.add(PermissionCard(title, detail, answer))
         self._notify("Claude necesita tu permiso", title)
 
     def _on_finished(self, error: str) -> None:
         last = self.chat.finish_reply()
+        self.activity.stop()
         if error:
             self.show_error(error)
         self.set_busy(False)
+        if self._send_queued():
+            return
         self._idle.start()
         self.set_status("listo", GREEN)
         self.composer.focus()
@@ -258,6 +300,8 @@ class MainWindow(QWidget):
         self.header.show_chat()
         self.chat.clear()
         self._login_card = None
+        self._cancel_queue()
+        self.activity.stop()
         self.set_busy(False)
         self.set_status("conectando", YELLOW)
         self.usage.context.clear()
@@ -348,6 +392,8 @@ class MainWindow(QWidget):
     def open_session(self, session_id: str) -> None:
         self.header.show_chat()
         self.chat.clear()
+        self._cancel_queue()
+        self.activity.stop()
         self._login_card = None
         try:
             self.chat.load_transcript(history.load_transcript(session_id, config.SESSION_DIR))

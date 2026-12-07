@@ -48,7 +48,7 @@ from claude_panel.config import (
     USER_NAME,
 )
 from claude_panel.core.images import image_message
-from claude_panel.core.tools import describe_tool, summarize_tool
+from claude_panel.core.tools import describe_tool, summarize_tool, verb
 from claude_panel.core.usage import context_gauge, rate_limit_gauges
 from claude_panel.core.workspace import extra_dirs, link_skills, read_remote_mounts
 
@@ -57,6 +57,7 @@ class ClaudeBridge(QObject):
     ready = Signal()
     turn_started = Signal()  # a new assistant message begins
     text_delta = Signal(str)  # streamed text
+    activity = Signal(str)  # what Claude is doing before text arrives ("Pensando", "Preparando Bash")
     tool_used = Signal(str)  # one-line summary
     permission_requested = Signal(str, str, str)  # request id, title, detail
     finished = Signal(str)  # error message or ""
@@ -269,6 +270,12 @@ class ClaudeBridge(QObject):
                     self.text_delta.emit(delta.get("text", ""))
             elif ev.get("type") == "message_start":
                 self.turn_started.emit()
+            elif ev.get("type") == "content_block_start":
+                block = ev.get("content_block", {})
+                if block.get("type") in ("thinking", "redacted_thinking"):
+                    self.activity.emit("Pensando")
+                elif block.get("type") == "tool_use":
+                    self.activity.emit(verb(block.get("name", "")))
         elif isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
             for block in msg.content:
                 if isinstance(block, ToolUseBlock):

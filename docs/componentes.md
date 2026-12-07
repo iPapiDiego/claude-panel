@@ -4,7 +4,7 @@
 
 | Módulo | Qué hace |
 |---|---|
-| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `mode_changed`, `mode_failed`, `mcp_status`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. |
+| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `activity` (pensando / herramienta que empieza), `mode_changed`, `mode_failed`, `mcp_status`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. |
 | `usage.py` | `Gauge(percent, detail)`. `context_gauge`, `rate_limit_gauges` (de `RateLimitEvent`), `read_cache` (de la statusline), `reset_text`. |
 | `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
@@ -28,6 +28,8 @@
 | `UserMessage` | Burbuja oscura a la derecha con miniaturas. | `set_max_width` |
 | `Note` | Línea gris con icono (herramienta, aviso, ajuste). | — |
 | `LoginCard` | Aviso en el chat cuando la PC no tiene sesión de Claude Code. Botón «Iniciar sesión». | `login_requested`, `reset(msg)` |
+| `ActivityIndicator` | Fila con estrella animada sobre el compositor: «Pensando…», «Ejecutando ls…», «Esperando tu permiso…» y los segundos. Se oculta cuando llega texto. | `show_activity(text)`, `stop()` |
+| `QueueBar` | «En cola (n): texto…» con ✕ para cancelar. | `show_queue(texts, images)`, `cancel_requested` |
 | `PermissionCard` | Candado, detalle en mono, Denegar / Permitir. Llama al callback una sola vez. | `on_answer(bool)` |
 
 ## `ui/views/`
