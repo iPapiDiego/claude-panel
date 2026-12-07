@@ -24,10 +24,14 @@ from claude_panel.ui.views.history_view import HistoryView
 
 CHAT_PAGE, HISTORY_PAGE = 0, 1
 _RESIZE_CURSORS = {
-    Qt.LeftEdge: Qt.SizeHorCursor, Qt.RightEdge: Qt.SizeHorCursor,
-    Qt.TopEdge: Qt.SizeVerCursor, Qt.BottomEdge: Qt.SizeVerCursor,
-    Qt.LeftEdge | Qt.TopEdge: Qt.SizeFDiagCursor, Qt.RightEdge | Qt.BottomEdge: Qt.SizeFDiagCursor,
-    Qt.RightEdge | Qt.TopEdge: Qt.SizeBDiagCursor, Qt.LeftEdge | Qt.BottomEdge: Qt.SizeBDiagCursor,
+    Qt.LeftEdge: Qt.SizeHorCursor,
+    Qt.RightEdge: Qt.SizeHorCursor,
+    Qt.TopEdge: Qt.SizeVerCursor,
+    Qt.BottomEdge: Qt.SizeVerCursor,
+    Qt.LeftEdge | Qt.TopEdge: Qt.SizeFDiagCursor,
+    Qt.RightEdge | Qt.BottomEdge: Qt.SizeFDiagCursor,
+    Qt.RightEdge | Qt.TopEdge: Qt.SizeBDiagCursor,
+    Qt.LeftEdge | Qt.BottomEdge: Qt.SizeBDiagCursor,
 }
 
 
@@ -232,7 +236,7 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------ screen capture
     def start_capture(self) -> None:
         self.showMinimized()
-        QTimer.singleShot(350, self.capture.start)       # let the minimize animation finish
+        QTimer.singleShot(350, self.capture.start)  # let the minimize animation finish
 
     def _capture_done(self, img: QImage) -> None:
         self.showNormal()

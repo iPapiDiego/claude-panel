@@ -77,16 +77,18 @@ class AttachmentStrip(QWidget):
         tile.setFixedSize(62, 62)
         pic = QLabel(tile)
         thumb = QPixmap.fromImage(image.thumbnail)
-        pic.setPixmap(rounded(thumb.scaled(56, 56, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-                              .copy(0, 0, 56, 56), 9))
+        pic.setPixmap(
+            rounded(thumb.scaled(56, 56, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, 56, 56), 9)
+        )
         pic.setGeometry(0, 6, 56, 56)
         remove = QToolButton(tile)
         remove.setIcon(icon("close", "#ffffff", 10, 2.6))
         remove.setIconSize(QSize(10, 10))
         remove.setGeometry(44, 0, 18, 18)
         remove.setCursor(Qt.PointingHandCursor)
-        remove.setStyleSheet("QToolButton{background:#55544e;border:none;border-radius:9px;}"
-                             "QToolButton:hover{background:#b3402e;}")
+        remove.setStyleSheet(
+            "QToolButton{background:#55544e;border:none;border-radius:9px;}QToolButton:hover{background:#b3402e;}"
+        )
         entry = (image, tile)
         remove.clicked.connect(lambda: self._remove(entry))
         self._items.append(entry)
@@ -129,7 +131,7 @@ class CompactCombo(QComboBox):
 
 
 class Composer(QWidget):
-    submitted = Signal(str, list)        # text, [PreparedImage]
+    submitted = Signal(str, list)  # text, [PreparedImage]
     stop_requested = Signal()
     capture_requested = Signal()
     model_changed = Signal(str)
@@ -178,8 +180,10 @@ class Composer(QWidget):
         for label, value in EFFORTS:
             self.effort.addItem(f"Esfuerzo {label.lower()}", value)
         self.effort.select_data(effort, quiet=True)
-        self.effort.setToolTip("Esfuerzo: cuánto piensa Claude antes de responder.\n"
-                               "Más esfuerzo = mejores respuestas, pero más lento y gasta más cupo.")
+        self.effort.setToolTip(
+            "Esfuerzo: cuánto piensa Claude antes de responder.\n"
+            "Más esfuerzo = mejores respuestas, pero más lento y gasta más cupo."
+        )
         self.model.currentIndexChanged.connect(lambda _i: self.model_changed.emit(self.model.currentData()))
         self.effort.currentIndexChanged.connect(lambda _i: self.effort_changed.emit(self.effort.currentData()))
 
@@ -219,8 +223,9 @@ class Composer(QWidget):
         self.input.setFocus()
 
     def pick_images(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Adjuntar imágenes", str(Path.home() / "Imágenes"),
-                                                "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp)")
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Adjuntar imágenes", str(Path.home() / "Imágenes"), "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"
+        )
         for p in paths:
             self.add_image(QImage(p))
 

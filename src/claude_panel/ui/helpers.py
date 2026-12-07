@@ -10,8 +10,9 @@ from claude_panel.theme.icons import hover_icon
 from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MONO, MUTED, TEXT
 
 
-def icon_button(name: str, tooltip: str, object_name: str = "icon", size: int = 18,
-                normal: str = MUTED, hover: str = TEXT) -> QToolButton:
+def icon_button(
+    name: str, tooltip: str, object_name: str = "icon", size: int = 18, normal: str = MUTED, hover: str = TEXT
+) -> QToolButton:
     b = QToolButton()
     b.setObjectName(object_name)
     b.setIcon(hover_icon(name, normal, hover, size))
@@ -44,12 +45,15 @@ def markdown_to_html(md: str, color: str = TEXT) -> str:
     doc = QTextDocument()
     doc.setMarkdown(md or "")
     html = doc.toHtml()
-    html = html[html.find("<body"):]
+    html = html[html.find("<body") :]
     html = re.sub(r"<body[^>]*>", "", html).replace("</body></html>", "")
     # QLabel ignores <pre> backgrounds: wrap each block in a one-cell table.
-    html = re.sub(r"(<pre[^>]*>.*?</pre>)",
-                  rf'<table width="100%" cellpadding="8" cellspacing="0" style="background-color:{CODE_BG}; '
-                  r'margin-top:4px; margin-bottom:4px;"><tr><td>\1</td></tr></table>', html, flags=re.S)
-    html = re.sub(r"font-family:'[^']*Mono[^']*';",
-                  f"font-family:'{MONO}'; font-size:9pt; color:{CODE_TEXT};", html)
+    html = re.sub(
+        r"(<pre[^>]*>.*?</pre>)",
+        rf'<table width="100%" cellpadding="8" cellspacing="0" style="background-color:{CODE_BG}; '
+        r'margin-top:4px; margin-bottom:4px;"><tr><td>\1</td></tr></table>',
+        html,
+        flags=re.S,
+    )
+    html = re.sub(r"font-family:'[^']*Mono[^']*';", f"font-family:'{MONO}'; font-size:9pt; color:{CODE_TEXT};", html)
     return f'<div style="color:{color}; line-height:140%;">{html}</div>'

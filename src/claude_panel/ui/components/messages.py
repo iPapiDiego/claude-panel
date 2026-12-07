@@ -64,7 +64,7 @@ class ClaudeReply(QWidget):
         row.addWidget(self.copy_code)
         row.addStretch()
         policy = self.actions.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)         # no layout jump on hover
+        policy.setRetainSizeWhenHidden(True)  # no layout jump on hover
         self.actions.setSizePolicy(policy)
         lay.addWidget(self.actions)
         self.actions.hide()
@@ -125,8 +125,7 @@ class UserMessage(QWidget):
             self.bubble.setTextFormat(Qt.PlainText)
             self.bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
             self.bubble.setFont(QFont(FONT, 10))
-            self.bubble.setStyleSheet(
-                f"background:{USER_BUBBLE}; color:{TEXT}; border-radius:14px; padding:9px 13px;")
+            self.bubble.setStyleSheet(f"background:{USER_BUBBLE}; color:{TEXT}; border-radius:14px; padding:9px 13px;")
             self.bubble.setMaximumWidth(max_width)
             row.addWidget(self.bubble)
             lay.addLayout(row)

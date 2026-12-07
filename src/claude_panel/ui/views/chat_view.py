@@ -23,8 +23,8 @@ class ChatView(QScrollArea):
         self._list.addStretch()
         self.setWidget(content)
         bar = self.verticalScrollBar()
-        bar.rangeChanged.connect(lambda _lo, hi: bar.setValue(hi))     # stick to the bottom
-        self._reply: ClaudeReply | None = None                         # answer being streamed
+        bar.rangeChanged.connect(lambda _lo, hi: bar.setValue(hi))  # stick to the bottom
+        self._reply: ClaudeReply | None = None  # answer being streamed
         self._welcome: Welcome | None = None
         self._user_messages: list[UserMessage] = []
 

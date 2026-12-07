@@ -37,8 +37,9 @@ class UsageBar(QWidget):
         p.drawText(QRectF(0, 1, w, 12), Qt.AlignLeft | Qt.AlignVCenter, self.label)
         p.setPen(QColor(TEXT))
         p.setFont(QFont(FONT, 7.5, QFont.DemiBold))
-        p.drawText(QRectF(0, 1, w, 12), Qt.AlignRight | Qt.AlignVCenter,
-                   "–" if self.value is None else f"{self.value:.0f}%")
+        p.drawText(
+            QRectF(0, 1, w, 12), Qt.AlignRight | Qt.AlignVCenter, "–" if self.value is None else f"{self.value:.0f}%"
+        )
         track = QPainterPath()
         track.addRoundedRect(QRectF(0, 17, w, 4), 2, 2)
         p.fillPath(track, QColor("#3d3c38"))
