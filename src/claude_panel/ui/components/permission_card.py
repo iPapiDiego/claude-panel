@@ -1,0 +1,67 @@
+"""Card that asks the user to allow or deny a tool call."""
+
+from collections.abc import Callable
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+
+from claude_panel.theme.icons import icon
+from claude_panel.theme.palette import ACCENT, CODE_BG, CODE_TEXT, FONT, MONO, MUTED
+
+
+class PermissionCard(QFrame):
+    """Calls `on_answer(True/False)` once; then the buttons are replaced by the result."""
+
+    def __init__(self, title: str, detail: str, on_answer: Callable[[bool], None]):
+        super().__init__()
+        self.setObjectName("permission")
+        self._on_answer = on_answer
+        self.answered = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        lock = QLabel()
+        lock.setPixmap(icon("lock", ACCENT, 16).pixmap(16, 16))
+        heading = QLabel(title)
+        heading.setWordWrap(True)
+        heading.setFont(QFont(FONT, 10, QFont.DemiBold))
+        head.addWidget(lock, 0, Qt.AlignTop)
+        head.addWidget(heading, 1)
+        lay.addLayout(head)
+
+        if detail:
+            d = QLabel(detail)
+            d.setWordWrap(True)
+            d.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            d.setFont(QFont(MONO, 9))
+            d.setStyleSheet(f"background:{CODE_BG}; color:{CODE_TEXT}; border-radius:8px; padding:7px 9px;")
+            lay.addWidget(d)
+
+        row = QHBoxLayout()
+        self.result = QLabel("")
+        self.result.setStyleSheet(f"color:{MUTED}; font-size:9pt;")
+        row.addWidget(self.result)
+        row.addStretch()
+        self.deny = QPushButton("Denegar")
+        self.deny.setObjectName("deny")
+        self.allow = QPushButton("Permitir")
+        self.allow.setObjectName("allow")
+        for b in (self.deny, self.allow):
+            b.setCursor(Qt.PointingHandCursor)
+            row.addWidget(b)
+        lay.addLayout(row)
+        self.allow.clicked.connect(lambda: self._answer(True))
+        self.deny.clicked.connect(lambda: self._answer(False))
+
+    def _answer(self, allowed: bool) -> None:
+        if self.answered:
+            return
+        self.answered = True
+        self.allow.hide()
+        self.deny.hide()
+        self.result.setText("✓ Permitido" if allowed else "✕ Denegado")
+        self._on_answer(allowed)

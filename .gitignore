@@ -1,8 +1,9 @@
 venv/
 __pycache__/
-ui/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+# runtime data from v0.3 (now in ~/.local/state and ~/.config)
+sesion/
 prefs.json
 *.bak*
-sesion/*
-!sesion/CLAUDE.md.plantilla
-alternar-terminal.sh

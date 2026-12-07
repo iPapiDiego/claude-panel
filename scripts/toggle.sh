@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Abre / oculta la ventanita de Claude (icono de la barra o Meta+C).
-DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+# Open / hide the Claude window (panel icon or Meta+C).
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 PIDF="${XDG_RUNTIME_DIR:-/tmp}/claude-panel.pid"
 PID=$(cat "$PIDF" 2>/dev/null)
 
-kwin_js() {  # $1 = nombre del script, stdin = código JS
+kwin_js() {  # $1 = script name, stdin = JS code
   local js id
   js=$(mktemp --suffix=.js)
   cat > "$js"
@@ -24,18 +24,18 @@ for (const w of workspace.windowList()) {
 JSEOF
   qdbus-qt6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript claude-panel-toggle >/dev/null
 else
-  # Script residente: cuando aparece la ventana la pega arriba a la derecha de la
-  # pantalla donde está, a todo lo alto (sirve para cualquier resolución y escala).
-  kwin_js claude-panel-colocar <<'JSEOF'
-function colocar(w) {
+  # Resident KWin script: when the window appears, dock it top-right of its screen,
+  # full height (works for any resolution and scale factor).
+  kwin_js claude-panel-dock <<'JSEOF'
+function dock(w) {
   if (!w || w.resourceClass !== "claude-panel") return;
   const a = workspace.clientArea(KWin.PlacementArea, w);
-  const ancho = Math.max(480, Math.min(640, Math.round(a.width * 0.25)));
-  w.frameGeometry = { x: a.x + a.width - ancho, y: a.y + 4, width: ancho, height: a.height - 8 };
+  const width = Math.max(480, Math.min(640, Math.round(a.width * 0.25)));
+  w.frameGeometry = { x: a.x + a.width - width, y: a.y + 4, width: width, height: a.height - 8 };
 }
-workspace.windowAdded.connect(colocar);
+workspace.windowAdded.connect(dock);
 JSEOF
-  setsid "$DIR/venv/bin/python" "$DIR/chat.py" \
+  setsid "$ROOT/venv/bin/python" -m claude_panel \
     >"${XDG_RUNTIME_DIR:-/tmp}/claude-panel.log" 2>&1 &
   echo $! > "$PIDF"
 fi

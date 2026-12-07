@@ -1,0 +1,60 @@
+"""Paths, constants and per-user values. No Qt imports here."""
+
+import os
+import pwd
+import shutil
+from pathlib import Path
+
+HOME = Path.home()
+ROOT = Path(__file__).resolve().parents[2]  # repository root
+
+
+def _xdg(var: str, default: str) -> Path:
+    return Path(os.environ.get(var) or HOME / default) / "claude-panel"
+
+
+STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")
+CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")
+
+# Working directory of the Claude session. Lives outside the repo so the
+# assistant does not load the developer CLAUDE.md of this project.
+SESSION_DIR = STATE_DIR / "session"
+PREFS_FILE = CONFIG_DIR / "prefs.json"
+LEGACY_PREFS_FILE = ROOT / "prefs.json"  # v0.3 location
+
+APP_ICON = ROOT / "assets" / "claude-chat.svg"
+TOGGLE_SCRIPT = ROOT / "scripts" / "toggle.sh"
+CLAUDE_BIN = Path(shutil.which("claude") or HOME / ".local/bin/claude")
+# Written by ~/.claude/statusline-command.sh (optional, see README).
+USAGE_CACHE = HOME / ".cache" / "claude-uso.json"
+
+APP_ID = "claude-panel"  # Wayland app_id = KWin wmclass
+
+
+def user_first_name() -> str:
+    """First word of the user's full name (GECOS), else the login name."""
+    try:
+        gecos = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].split()
+    except KeyError:
+        gecos = []
+    name = gecos[0] if gecos else (os.environ.get("USER") or "tú")
+    return name.capitalize()
+
+
+USER_NAME = user_first_name()
+
+# (label shown in the UI, value passed to the SDK)
+MODELS = [("Opus 5.5", "opus"), ("Sonnet 5.5", "sonnet"), ("Haiku 5.5", "haiku"), ("Fable 5.2", "fable")]
+EFFORTS = [("Bajo", "low"), ("Medio", "medium"), ("Alto", "high"), ("Muy alto", "xhigh"), ("Máximo", "max")]
+DEFAULT_MODEL = "opus"
+DEFAULT_EFFORT = "medium"
+
+MAX_IMAGE_SIDE = 1568  # px; larger images are scaled down before sending
+THUMBNAIL_SIDE = 160
+
+SYSTEM_PROMPT_APPEND = (
+    f"Estás dentro de una ventanita de chat en el escritorio KDE de {USER_NAME}. "
+    "La interfaz muestra Markdown sencillo en burbujas estrechas: respuestas cortas, "
+    "sin tablas anchas. Responde en español."
+)

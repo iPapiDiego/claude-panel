@@ -1,0 +1,68 @@
+"""Lucide-style line icons drawn from inline SVG (24x24 viewBox)."""
+
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+
+from claude_panel.theme.palette import MUTED, TEXT
+
+# {c} = color, for shapes that are filled.
+PATHS = {
+    "history": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "close": '<path d="M18 6 6 18M6 6l12 12"/>',
+    "camera": '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/>'
+    '<circle cx="12" cy="13" r="3"/>',
+    "copy": '<rect x="9" y="9" width="13" height="13" rx="2"/>'
+    '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    "code": '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+    "check": '<path d="M20 6 9 17l-5-5"/>',
+    "send": '<path d="m5 12 7-7 7 7M12 19V5"/>',
+    "stop": '<rect x="6" y="6" width="12" height="12" rx="2" fill="{c}"/>',
+    "lock": '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "chevron": '<path d="m6 9 6 6 6-6"/>',
+    "image": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/>'
+    '<path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+    "tool": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 '
+    '6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
+    "warning": '<path d="M12 9v4M12 17h.01"/>'
+    '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+}
+
+
+def svg_markup(name: str, color: str, stroke: float = 2) -> str:
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
+        f'stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">'
+        f"{PATHS[name].format(c=color)}</svg>"
+    )
+
+
+def icon(name: str, color: str = MUTED, size: int = 18, stroke: float = 2) -> QIcon:
+    renderer = QSvgRenderer(QByteArray(svg_markup(name, color, stroke).encode()))
+    ratio = 2  # always render at 2x: crisp on HiDPI
+    px = QPixmap(size * ratio, size * ratio)
+    px.fill(Qt.transparent)
+    painter = QPainter(px)
+    renderer.render(painter)
+    painter.end()
+    px.setDevicePixelRatio(ratio)
+    return QIcon(px)
+
+
+def hover_icon(name: str, normal: str = MUTED, hover: str = TEXT, size: int = 18) -> QIcon:
+    """Icon that lights up on hover (QIcon.Active mode)."""
+    out = QIcon()
+    for mode, color in ((QIcon.Normal, normal), (QIcon.Active, hover), (QIcon.Disabled, "#555")):
+        out.addPixmap(icon(name, color, size).pixmap(QSize(size, size), 2.0), mode)
+    return out
+
+
+def write_file_assets(directory: Path) -> dict[str, Path]:
+    """Icons the stylesheet needs as files (QSS `image: url(...)`)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    chevron = directory / "chevron.svg"
+    chevron.write_text(svg_markup("chevron", MUTED, 2.2))
+    return {"chevron": chevron}
