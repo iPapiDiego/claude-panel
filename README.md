@@ -42,7 +42,7 @@ docs/          arquitectura, componentes, cómo agregar funciones y decisiones
 tests/         pruebas (pytest)
 ```
 
-Más detalle en [`docs/`](docs/). Para programar con Claude, mira [`CLAUDE.md`](CLAUDE.md).
+Más detalle en [`docs/`](docs/). Para programar con Claude, mira [`CLAUDE.md`](CLAUDE.md). Mejoras planeadas: [`ROADMAP.md`](ROADMAP.md).
 
 ## Desarrollo
 

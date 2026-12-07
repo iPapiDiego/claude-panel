@@ -1,0 +1,211 @@
+# Roadmap de mejoras
+
+Lista de mejoras planeadas para claude-panel, ordenadas por prioridad. Está pensada
+para que un agente las aplique **una por una**.
+
+## Cómo usar este archivo (agentes)
+
+1. Lee antes `CLAUDE.md`, `docs/arquitectura.md` y `docs/agregar-funcion.md`.
+2. Toma **la primera tarea sin marcar** de la fase actual, salvo que el usuario elija otra.
+3. Cada tarea es un commit (o varios pequeños) con Conventional Commits.
+4. Antes de marcarla como hecha: `ruff check`, `ruff format`, `pytest` en verde, la app
+   reiniciada y una captura de pantalla revisada.
+5. Marca `[x]`, añade la fecha y documenta los componentes nuevos en `docs/componentes.md`.
+
+## Reglas que ninguna tarea puede romper
+
+- **Permisos:** las herramientas nuevas pasan por `can_use_tool`, igual que las de
+  Claude Code. Prohibido `bypassPermissions`, `acceptEdits` o meter herramientas
+  propias en `allowed_tools`. `tests/test_bridge_permissions.py` debe seguir pasando.
+- **Sin sudo:** si algo necesita root, la app muestra el comando para que el usuario lo
+  pegue en Konsole. Nunca lo ejecuta ni pide contraseñas.
+- **Capas:** `core/` no importa QtWidgets, `ui/` no habla con el SDK y los comandos del
+  sistema van en `system/`.
+- **Dos PCs:** laptop Intel (12 GB) y PC de juegos con GPU dedicada. Todo debe funcionar en
+  ambas. Lo específico de una (GPU, modo juego) se detecta y se oculta si no aplica.
+- Código en inglés. Interfaz y documentación en español.
+
+## Base técnica común: herramientas propias (MCP en proceso)
+
+Las fases 1 y 2 usan herramientas propias del SDK (API comprobada en
+`claude-agent-sdk==0.2.190`):
+
+```python
+from claude_agent_sdk import create_sdk_mcp_server, tool
+
+@tool("set_volume", "Cambia el volumen del sistema (0-100)", {"percent": int})
+async def set_volume(args):
+    ...
+    return {"content": [{"type": "text", "text": "Volumen al 40 %"}]}
+
+server = create_sdk_mcp_server("desktop", tools=[set_volume, ...])
+ClaudeAgentOptions(mcp_servers={"desktop": server}, ...)   # en ClaudeBridge._options
+```
+
+- Módulo nuevo `src/claude_panel/system/desktop_tools.py`, con las funciones que
+  ejecutan los comandos (testeables con `subprocess` simulado).
+- Módulo nuevo `src/claude_panel/core/tools_server.py`, que define las herramientas
+  `@tool` y el servidor.
+- Las herramientas aparecen como `mcp__desktop__<nombre>`. Añade sus textos en
+  `core/tools.py` (`_VERBS` y `describe_tool`) para que la tarjeta de permiso y las
+  notas se lean bien.
+
+---
+
+## Fase 1 · Asistente de escritorio (prioridad alta)
+
+### [ ] R1. Acciones rápidas de KDE
+Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
+
+| Herramienta | Comando |
+|---|---|
+| `set_volume(percent)` / `mute(on)` | `wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%` / `wpctl set-mute @DEFAULT_AUDIO_SINK@ 1` |
+| `set_brightness(percent)` | DBus `org.kde.Solid.PowerManagement` `/org/kde/Solid/PowerManagement/Actions/BrightnessControl` (`brightnessMax`, `setBrightness`). `brightnessctl` no está instalado. |
+| `wifi(on)` / `bluetooth(on)` | `nmcli radio wifi on\|off` / `bluetoothctl power on\|off` |
+| `color_scheme(dark)` | `plasma-apply-colorscheme BreezeDark\|BreezeLight` |
+| `do_not_disturb(on)` | DBus `org.freedesktop.Notifications` `Inhibit` / `UnInhibit` (guarda la cookie) |
+| `lock_screen()` | `loginctl lock-session` |
+
+- **Criterios:** cada acción muestra la tarjeta de permiso. Denegar no cambia nada.
+  Hay pruebas de `desktop_tools.py` con `subprocess.run` simulado.
+
+### [ ] R2. Estado del sistema
+- Herramienta de solo lectura `system_status()`, que devuelve JSON con:
+  - CPU %, frecuencia y temperatura (`sensors -j`);
+  - RAM (`/proc/meminfo`);
+  - disco (`shutil.disk_usage("/")`);
+  - batería (`/sys/class/power_supply/BAT*/capacity`, si existe);
+  - GPU, en una función aparte `gpu_status()`:
+    - NVIDIA: `nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits`;
+    - AMD: `/sys/class/drm/card*/device/gpu_busy_percent` y `mem_info_vram_*`;
+    - Intel: solo el nombre (`lspci`).
+- Componente opcional `SystemCard` en `ui/components/`: tarjeta con barras como
+  `UsageBar`, usada por `/estado` (R3).
+- **Criterios:** funciona sin GPU dedicada, sin batería y sin `sensors` (campos `null`).
+  Hay pruebas con archivos de `/sys` falsos (`tmp_path`).
+
+### [ ] R3. Comandos `/` en la caja de escritura
+- Escribir `/` abre una lista que se filtra al teclear. Tab o Enter elige.
+- **Comandos:**
+  - `/estado`: R2, sin gastar turno de Claude si es posible, mostrando `SystemCard` directamente;
+  - `/nuevo`: nuevo chat;
+  - `/captura`: captura de zona;
+  - `/modelo <nombre>`: cambia el modelo;
+  - `/esfuerzo <nivel>`: cambia el esfuerzo;
+  - `/historial`: abre el historial;
+  - `/ayuda`: lista los comandos.
+- Registro en `core/commands.py`: `Command(name, help, run)`. Es puro y testeable.
+- Widget `CommandPopup` en `ui/components/composer.py` o en un archivo propio.
+- **Criterios:** un texto que no empieza por `/` se envía igual que antes. Un comando
+  desconocido muestra una nota de error, no se envía a Claude.
+
+### [ ] R4. Actualizaciones del sistema
+- Herramienta de solo lectura `check_updates()`:
+  - `dnf check-update --refresh -q` (código 100 = hay actualizaciones);
+  - `flatpak remote-ls --updates --columns=application`.
+- La respuesta incluye el comando `sudo dnf upgrade` **para copiar**. No lo ejecuta.
+- **Criterios:** tiempo de espera de 120 s y resumen con el número de paquetes.
+
+### [ ] R5. Modo juego (solo PC con GPU dedicada)
+- `game_mode(on)`:
+  - perfil de energía a rendimiento: DBus `org.freedesktop.UPower.PowerProfiles`
+    `ActiveProfile`, o `tuned-adm profile` si es lo que hay (`powerprofilesctl` no viene
+    instalado);
+  - activa no molestar (R1);
+  - lista las apps que más RAM usan para que el usuario decida qué cerrar. No mata
+    procesos solo.
+- Visible solo si `gpu_status()` detecta una GPU NVIDIA o AMD.
+
+---
+
+## Fase 2 · Chat más cómodo
+
+### [ ] R6. Regenerar y editar
+- Botón «Regenerar» en la última respuesta. `ClaudeBridge.regenerate()` reenvía el
+  último mensaje del usuario, guardado en `send()`.
+- Lápiz sobre tu último mensaje: lo devuelve a la caja para editarlo. Se reenvía como
+  mensaje nuevo, sin reescribir el historial.
+- Icono nuevo `refresh` en `theme/icons.py:PATHS`.
+
+### [ ] R7. Historial: buscar, renombrar y borrar
+- Campo de búsqueda en `HistoryView` que filtra por título y primer mensaje.
+- Menú contextual:
+  - «Renombrar»: guarda en `~/.config/claude-panel/titles.json`, con `{session_id: título}`;
+  - «Borrar»: pide confirmación y mueve el `.jsonl` a la papelera (`gio trash`). No hace `rm`.
+- **Criterios:** borrar la conversación actual equivale a empezar un chat nuevo.
+
+### [ ] R8. Adjuntar archivos de texto y PDF
+- Arrastrar o «Subir archivo…»:
+  - `.txt`, `.md` y código: se añaden como bloque de texto;
+  - `.pdf`: se manda como bloque `document` en base64, si el SDK lo acepta en el mensaje;
+    si no, se convierte con `pdftotext`.
+- Límite de tamaño (por ejemplo 5 MB) con aviso.
+- La tira de adjuntos muestra un icono de archivo y el nombre.
+
+### [ ] R9. Dictado por voz
+- Botón 🎤 en el composer. Graba con `pw-record` (PipeWire) a un WAV temporal.
+- Transcripción **local** con `faster-whisper`, modelo `small` en la laptop y `medium` en
+  la PC de juegos (con CUDA si hay NVIDIA).
+- Dependencia opcional `[project.optional-dependencies] voice = ["faster-whisper"]`. Si no
+  está instalada, el botón se oculta.
+- **Criterios:** ningún audio sale de la PC. La grabación se para con otro clic o con Esc.
+
+---
+
+## Fase 3 · Interfaz
+
+### [ ] R10. Tema claro que siga a KDE
+- Segunda paleta en `theme/palette.py` (o `Palette` como dataclass, con `DARK` y `LIGHT`).
+- Detección: `kreadconfig6 --group General --key ColorScheme`, o la luminancia de
+  `QGuiApplication.palette()`.
+- Cambio en vivo con `QGuiApplication.styleHints().colorSchemeChanged`.
+- **Criterios:** ningún color fijo fuera de `theme/` (búscalos con grep `#[0-9a-f]{6}` en `ui/`).
+
+### [ ] R11. Ventana anclable
+- Opciones en un menú `⋯` de la cabecera:
+  - «Fijar» (sin el modo siempre encima);
+  - «Ancho: normal, ancho, muy ancho»;
+  - «Mover a la otra pantalla».
+- El ancho elegido se guarda en `prefs`. `scripts/toggle.sh` lo lee de
+  `~/.config/claude-panel/prefs.json` (con `jq`) para el script `claude-panel-dock`.
+
+### [ ] R12. Pestañas de conversaciones
+- Barra de pestañas bajo la cabecera.
+- Cada pestaña tiene su `ClaudeBridge` y su `ChatView`. Hay que refactorizar
+  `MainWindow` para que trabaje con una «pestaña activa».
+- Límite de 3 pestañas: cada bridge lanza un proceso `claude` de unos 200 MB.
+
+### [ ] R13. Ventana de ajustes
+- Diálogo con:
+  - modelo y esfuerzo por defecto;
+  - ancho;
+  - tamaño de letra;
+  - notificaciones activadas o no;
+  - atajo de teclado (escribe en `kglobalshortcutsrc`);
+  - voz activada o no.
+- Lo guarda todo en `prefs.json`. `config.py` deja de tener valores que el usuario
+  quiera cambiar.
+
+---
+
+## Fase 4 · Proyecto
+
+### [ ] R14. Plasmoid nativo
+- Applet QML (`plasmoid/`) que sustituye al `org.kde.plasma.icon`:
+  - clic: ejecuta `scripts/toggle.sh`;
+  - tooltip: uso de 5 h y semana, leído de `~/.cache/claude-uso.json`;
+  - punto naranja si Claude está esperando tu permiso. La app escribe el estado en
+    `$XDG_RUNTIME_DIR/claude-panel.state`.
+- Instalación con `kpackagetool6 -t Plasma/Applet -i plasmoid/`, desde `install.sh`.
+
+### [ ] R15. Empaquetado RPM
+- `packaging/claude-panel.spec`, con `Requires: python3-pyside6 qt6-qttools spectacle`.
+- `claude-agent-sdk` va en el venv del usuario o vendorizado: decídelo y documéntalo en
+  `docs/decisiones.md`.
+- Workflow de GitHub Actions que construye el RPM al crear un tag `v*`.
+
+---
+
+## Hechas
+
+(Mueve aquí las tareas terminadas con su fecha y el hash del commit.)

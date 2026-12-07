@@ -1,7 +1,7 @@
 # claude-panel
 
 Ventana de chat con Claude para la barra superior de KDE Plasma 6 (Fedora, Wayland).
-Python 3.12+, PySide6 (Qt 6) y Claude Agent SDK. Documentación en `docs/`.
+Python 3.12+, PySide6 (Qt 6) y Claude Agent SDK. Documentación en `docs/`. Mejoras pendientes en `ROADMAP.md`.
 
 ## Comandos
 
