@@ -136,6 +136,8 @@ class MainWindow(QWidget):
         self.settings.login_requested.connect(self.auth_login)
         self.settings.logout_requested.connect(self.auth_logout)
         self.settings.mcp_refresh_requested.connect(lambda: self.bridge.request_mcp_status())
+        self.settings.auto_read_only.setChecked(self.prefs.get("auto_read_only", True))
+        self.settings.auto_read_only_changed.connect(self._set_auto_read_only)
         self.pages.addWidget(self.chat)
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.settings)
@@ -168,6 +170,7 @@ class MainWindow(QWidget):
             from claude_panel.core.bridge import ClaudeBridge
 
             self._bridge = ClaudeBridge(self._model, self._effort, self._mode)
+            self._bridge.auto_read_only = self.prefs.get("auto_read_only", True)
             self._connect_bridge()
         return self._bridge
 
@@ -266,7 +269,7 @@ class MainWindow(QWidget):
             self.activity.show_activity(text)
 
     def _on_delta(self, text: str) -> None:
-        self.activity.stop()  # the text itself shows progress now
+        self.activity.show_activity("Escribiendo")  # stays visible all turn: no layout jumps
         if self.chat.append_delta(text):
             self.set_status("escribiendo", ACCENT)
 
@@ -364,7 +367,12 @@ class MainWindow(QWidget):
         self._mode = self.bridge.permission_mode
         self.composer.set_mode(self._mode)
 
-    def _save_pref(self, key: str, value: str) -> None:
+    def _set_auto_read_only(self, on: bool) -> None:
+        self._save_pref("auto_read_only", on)
+        if self._bridge is not None:
+            self._bridge.auto_read_only = on
+
+    def _save_pref(self, key: str, value) -> None:
         self.prefs[key] = value
         prefs.save(self.prefs)
 

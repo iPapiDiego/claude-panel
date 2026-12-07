@@ -85,6 +85,11 @@ El usuario elige el modo con el candado del compositor (`config.PERMISSION_MODES
 | Auto (`auto`) | Un clasificador del CLI aprueba lo seguro y pregunta lo riesgoso. |
 | Bypass (`bypassPermissions`) | Nada pregunta (el CLI ni llama a `can_use_tool`). El CLI solo lo acepta al arrancar: entrar reconecta con `resume`. Pide confirmación y no se guarda. |
 
+Comandos de solo lectura: `_ask_permission` aprueba sin tarjeta los `Bash` que
+`core/readonly.py:is_read_only` considera informativos (free, df, ps, journalctl, dnf list…).
+Es conservador: programas desconocidos, redirecciones a archivo, `$(…)`, `&` o flags como
+`-delete`, `-exec` o `sed -i` siempre preguntan. Se apaga en Ajustes > Permisos.
+
 Los demás cambios usan `client.set_permission_mode()` en vivo. Root siempre va por
 `pkexec`: aunque esté en Bypass, KDE pide la contraseña.
 

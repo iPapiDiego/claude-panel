@@ -33,6 +33,8 @@ PySide6 viene de Fedora (`python3-pyside6`), no del venv.
   La app arranca siempre en `default` (pregunta todo) y Bypass nunca se guarda en preferencias.
   En `default`, toda herramienta pasa por `ClaudeBridge._ask_permission`: nunca respondas
   permisos solo ni metas herramientas en `allowed_tools`. Bypass pide confirmación.
+  Excepción: comandos de solo lectura (`core/readonly.py`, desactivable en Ajustes). Ante la
+  duda, `is_read_only` debe devolver False: añade un caso a `tests/test_readonly.py`.
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando.
 - **Root:** solo con `pkexec` (ventana de contraseña de KDE). Nunca `sudo`, nunca guardar ni
   pedir contraseñas en la app.

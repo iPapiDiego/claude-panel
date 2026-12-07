@@ -1,7 +1,7 @@
 """Settings screen: Claude account and connectors (MCP)."""
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from claude_panel.core.account import AccountStatus
 from claude_panel.theme.fonts import SERIF, pt
@@ -21,6 +21,7 @@ class SettingsView(QWidget):
     logout_requested = Signal()
     refresh_requested = Signal()
     mcp_refresh_requested = Signal()
+    auto_read_only_changed = Signal(bool)
 
     def __init__(self):
         super().__init__()
@@ -81,6 +82,7 @@ class SettingsView(QWidget):
             buttons.addWidget(b)
         col.addLayout(buttons)
         lay.addWidget(section)
+        lay.addWidget(self._build_permissions())
         lay.addWidget(self._build_mcp())
         lay.addStretch()
         self._confirming = False
@@ -104,6 +106,34 @@ class SettingsView(QWidget):
             self._details.setText("Inicia sesión con tu cuenta de Claude (Pro, Max o Team).")
             self._login.setText("Iniciar sesión")
             self._logout.hide()
+
+    def _build_permissions(self) -> QFrame:
+        section = QFrame()
+        section.setObjectName("section")
+        col = QVBoxLayout(section)
+        col.setContentsMargins(14, 12, 14, 12)
+        col.setSpacing(6)
+        head = QHBoxLayout()
+        pic = QLabel()
+        pic.setPixmap(icon("lock", ACCENT, 16).pixmap(16, 16))
+        heading = QLabel("Permisos")
+        heading.setObjectName("sectionTitle")
+        head.addWidget(pic)
+        head.addWidget(heading, 1)
+        col.addLayout(head)
+        self.auto_read_only = QCheckBox("Aprobar solos los comandos que solo leen información")
+        self.auto_read_only.setChecked(True)
+        self.auto_read_only.toggled.connect(self.auto_read_only_changed.emit)
+        col.addWidget(self.auto_read_only)
+        note = QLabel(
+            "Por ejemplo free, df, ps, sensors, journalctl o dnf list. Lo que cambia algo "
+            "(instalar, borrar, escribir archivos, reiniciar servicios) sigue pidiendo permiso. "
+            "El modo general se elige con el candado junto a la caja de texto."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        col.addWidget(note)
+        return section
 
     def _build_mcp(self) -> QFrame:
         section = QFrame()

@@ -48,6 +48,7 @@ from claude_panel.config import (
     USER_NAME,
 )
 from claude_panel.core.images import image_message
+from claude_panel.core.readonly import is_read_only
 from claude_panel.core.tools import describe_tool, summarize_tool, verb
 from claude_panel.core.usage import context_gauge, rate_limit_gauges
 from claude_panel.core.workspace import extra_dirs, link_skills, read_remote_mounts
@@ -74,6 +75,7 @@ class ClaudeBridge(QObject):
         self.model = model
         self.effort = effort
         self.permission_mode = permission_mode
+        self.auto_read_only = True  # run info-only shell commands (free, df, ps…) without asking
         self._mode_before_plan = DEFAULT_PERMISSION_MODE if permission_mode == "plan" else permission_mode
         self.session_id: str | None = None
         self._client: ClaudeSDKClient | None = None
@@ -218,6 +220,8 @@ class ClaudeBridge(QObject):
 
     # ------------------------------------------------------------ permissions
     async def _ask_permission(self, tool_name, tool_input, ctx):
+        if self.auto_read_only and tool_name == "Bash" and is_read_only(tool_input.get("command", "")):
+            return PermissionResultAllow()  # only reads information (see core/readonly.py)
         request_id = ctx.tool_use_id or str(uuid.uuid4())
         if tool_name == "ExitPlanMode":
             title = "Plan listo: ¿lo apruebo y empiezo?"

@@ -27,11 +27,15 @@ class ActivityIndicator(QWidget):
         lay.setSpacing(8)
         self._star = QLabel(_FRAMES[0])
         self._star.setStyleSheet(f"color:{ACCENT}; font-size:{fonts.pt(12)}pt;")
+        self._star.setAlignment(Qt.AlignCenter)
+        side = round(20 * fonts.pt(1))
+        self._star.setFixedSize(side, side)  # glyphs differ in size: a fixed box avoids jitter
         self._text = QLabel()
         self._text.setStyleSheet(f"color:{MUTED}; font-size:{fonts.pt(9)}pt;")
         self._text.setTextFormat(Qt.PlainText)
         lay.addWidget(self._star)
         lay.addWidget(self._text, 1)
+        self.setFixedHeight(side + 6)
         self.activity = ""
         self._since = time.monotonic()
         self._frame = 0

@@ -76,3 +76,23 @@ def test_plan_approval_returns_to_previous_mode(bridge, monkeypatch):
     assert isinstance(result, PermissionResultAllow)
     assert result.updated_permissions[0].mode == "acceptEdits"
     assert bridge.permission_mode == "acceptEdits" and changed == ["acceptEdits"]
+
+
+def test_read_only_command_runs_without_card(bridge):
+    requests = []
+    bridge.permission_requested.connect(lambda *a: requests.append(a), Qt.DirectConnection)
+    ctx = NS(tool_use_id="r1", title=None)
+    coro = bridge._ask_permission("Bash", {"command": "free -h; df -h | head"}, ctx)
+    assert isinstance(asyncio.run_coroutine_threadsafe(coro, bridge._loop).result(timeout=2), PermissionResultAllow)
+    assert requests == []
+
+
+def test_read_only_auto_approval_can_be_turned_off(bridge):
+    bridge.auto_read_only = False
+    fut = asyncio.run_coroutine_threadsafe(
+        bridge._ask_permission("Bash", {"command": "free -h"}, NS(tool_use_id="r2", title=None)), bridge._loop
+    )
+    with pytest.raises(TimeoutError):
+        fut.result(timeout=0.3)  # asks the user
+    bridge.answer_permission("r2", False)
+    assert isinstance(fut.result(timeout=2), PermissionResultDeny)
