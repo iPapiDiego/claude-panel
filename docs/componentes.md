@@ -1,0 +1,53 @@
+# Componentes
+
+## `core/`
+
+| Módulo | Qué hace |
+|---|---|
+| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `new_session`, `resume`, `close`. |
+| `usage.py` | `Gauge(percent, detail)`. `context_gauge`, `rate_limit_gauges` (de `RateLimitEvent`), `read_cache` (de la statusline), `reset_text`. |
+| `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
+| `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
+| `history.py` | `list_entries`, `load_transcript`, `messages_to_items` (transcripción a `TranscriptItem`). |
+| `markdown.py` | `code_blocks`: extrae los bloques ``` para «Copiar código». |
+| `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
+
+## `ui/components/`
+
+| Widget | Qué es | Señales / API |
+|---|---|---|
+| `Header` | Logo, título, estado y botones historial / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)` |
+| `UsageStrip` / `UsageBar` | Medidores Contexto, 5 h y Semana. | `context.set_gauge(g)`, `set_limits({key: g})` |
+| `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `set_busy`, `add_image` |
+| `MessageInput` | `QTextEdit`: Enter envía, Shift+Enter hace salto de línea. Ctrl+V y arrastrar imágenes. | `submit`, `image_added(QImage)` |
+| `AttachmentStrip` | Miniaturas pendientes con ✕. | `add`, `take`, `len()` |
+| `CompactCombo` | Combo del ancho del texto elegido. | `select_data(value, quiet)` |
+| `ClaudeReply` / `ClaudeText` | Respuesta en serif con Markdown. Botones copiar al pasar el ratón. Menú contextual. | `append(delta)`, `finish()`, `raw` |
+| `UserMessage` | Burbuja oscura a la derecha con miniaturas. | `set_max_width` |
+| `Note` | Línea gris con icono (herramienta, aviso, ajuste). | — |
+| `PermissionCard` | Candado, detalle en mono, Denegar / Permitir. Llama al callback una sola vez. | `on_answer(bool)` |
+
+## `ui/views/`
+
+| Vista | Qué es |
+|---|---|
+| `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
+| `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
+| `Welcome` | Logo y «Buenas tardes, Nombre». |
+
+## `ui/window.py` · `MainWindow`
+
+Monta todo y conecta señales. Gestiona el estado (ocupado, texto de estado), las
+preferencias, las notificaciones, la captura (minimiza, Spectacle, restaura) y el
+redimensionado sin marco.
+
+## `theme/`
+
+- `palette.py`: fuentes (`Inter Variable`, `Noto Serif`, `JetBrains Mono`), colores, `SHADOW`, `RADIUS` y `level_color`.
+- `icons.py`: iconos de línea estilo Lucide en `PATHS`. `icon()`, `hover_icon()` y `write_file_assets()`.
+- `style.py`: `stylesheet()`. Las reglas usan `objectName` (`#composer`, `#send`, `#permission`…).
+
+## `system/`
+
+- `notify.py`: `notify(title, body, icon, on_open)` usa `notify-send` con la acción «Abrir».
+- `capture.py`: `RegionCapture` usa `spectacle -b -n -r`. La señal `done(QImage)` lleva una imagen nula si se cancela.

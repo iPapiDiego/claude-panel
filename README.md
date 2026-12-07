@@ -14,25 +14,42 @@ sudo dnf install python3-pyside6 qt6-qttools spectacle uv
 curl -fsSL https://claude.ai/install.sh | bash   # Claude Code
 claude    # dentro: /login  con tu cuenta, luego /exit
 
-# la app
-git clone https://github.com/iPapiDiego/claude-panel ~/.local/share/claude-panel
+# la app (repo privado: antes, gh auth login)
+gh repo clone iPapiDiego/claude-panel ~/.local/share/claude-panel
 cd ~/.local/share/claude-panel
-./instalar.sh
+scripts/install.sh
 ```
 
 Se abre con el icono de la barra o con **Meta+C**.
 
-## Archivos
+## Actualizar
 
-| Archivo | Qué es |
-|---|---|
-| `chat.py` | La ventana (Python + PySide6/Qt 6 + Claude Agent SDK) |
-| `alternar.sh` | Abre/oculta la ventana; KWin la pega arriba a la derecha, a todo lo alto |
-| `instalar.sh` | Crea el venv, lanzador, atajo, regla de KWin e icono de la barra |
-| `sesion/CLAUDE.md.plantilla` | Notas para Claude; el instalador genera `sesion/CLAUDE.md` |
-| `extras/claude-chat.svg` | Icono |
+```bash
+cd ~/.local/share/claude-panel && git pull && scripts/install.sh
+pkill -f '[c]laude_panel'     # se vuelve a abrir con Meta+C
+```
 
-No se suben: `venv/` (se crea al instalar), `prefs.json`, historial de chats.
+## Estructura
+
+```
+src/claude_panel/
+  core/        lógica: puente con el SDK, uso, imágenes, historial (sin widgets)
+  ui/          components/ (piezas), views/ (pantallas), window.py (las une)
+  theme/       colores, iconos y estilo
+  system/      notificaciones y captura
+scripts/       toggle.sh (abrir/ocultar con KWin), install.sh
+docs/          arquitectura, componentes, cómo agregar funciones y decisiones
+tests/         pruebas (pytest)
+```
+
+Más detalle en [`docs/`](docs/). Para programar con Claude, mira [`CLAUDE.md`](CLAUDE.md).
+
+## Desarrollo
+
+```bash
+~/.local/bin/uv pip install --python venv/bin/python -e . ruff pytest
+venv/bin/ruff check src tests && venv/bin/pytest -q
+```
 
 ## Opcional: medidores 5 h / semana al abrir
 

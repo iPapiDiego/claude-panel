@@ -1,0 +1,13 @@
+# Decisiones
+
+| Decisión | Por qué | Alternativas descartadas |
+|---|---|---|
+| **Claude Agent SDK** (y no la API directa) | Usa el `claude` instalado con la suscripción del usuario: sin clave de API ni costo aparte. Trae herramientas, permisos, historial y `resume`. | Messages API (requiere clave y reimplementar herramientas). |
+| **PySide6 desde Fedora** | Ya está en el sistema y combina con Plasma. El venv `--system-site-packages` pesa menos. | PyPI PySide6 (unos 600 MB más); Electron (RAM). |
+| **Ventana Qt aparte** y no un plasmoid | Se itera más rápido y es Python puro. Un plasmoid QML no puede usar el SDK de Python directamente. | Plasmoid QML con backend aparte (pendiente, ver ideas). |
+| **asyncio en un hilo + señales Qt** | Es lo mínimo para unir los dos bucles sin dependencias. | qasync (otra dependencia). |
+| **KWin JS para colocar la ventana** | Wayland no permite que una app se posicione. Un script KWin sí, y se adapta a cada pantalla. | Regla KWin con posición fija (se rompía al cambiar de resolución). |
+| **Sesión fuera del repo** (`~/.local/state`) | El CLI carga los `CLAUDE.md` de los directorios padres: dentro del repo, el asistente leería las notas de desarrollo. | Carpeta `sesion/` en el repo (v0.3). |
+| **Esfuerzo = reconectar con `resume`** | El SDK no permite cambiarlo en vivo. Con `resume` se conserva la conversación. | — |
+| **`permission_mode="default"` + tarjeta** | Nada se ejecuta sin un clic. Protegido por pruebas. | `acceptEdits` / `bypassPermissions`: prohibidos. |
+| **Código en inglés, interfaz y docs en español** | Es lo habitual para crecer o colaborar. El usuario final habla español. | Todo en español (v0.3). |
