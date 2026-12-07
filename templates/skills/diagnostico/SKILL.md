@@ -5,14 +5,14 @@ description: Diagnosticar el sistema - lentitud, RAM, CPU, temperaturas, disco l
 
 # Diagnóstico del sistema
 
-Empieza leyendo, sin cambiar nada. Resume en pocas líneas qué encontraste y qué recomiendas.
+Empieza leyendo, sin cambiar nada. Usa `timeout` en comandos que puedan tardar y no recorras discos de red ni montajes de nube (Google Drive con rclone, etc.): son lentos. Resume en pocas líneas qué encontraste y qué recomiendas.
 
 | Qué | Comando |
 |---|---|
 | RAM y swap | `free -h`, `ps aux --sort=-%mem | head -12` |
 | CPU | `uptime`, `ps aux --sort=-%cpu | head -12` |
 | Temperaturas | `sensors` (paquete `lm_sensors`) |
-| Disco | `df -h -x tmpfs -x devtmpfs`, `du -sh ~/.cache ~/.local/share/* 2>/dev/null | sort -h | tail` |
+| Disco | `timeout 10 df -h -x tmpfs -x devtmpfs -x efivarfs -x fuse.rclone -x fuse.portal -x fuse.sshfs -x nfs -x nfs4 -x cifs`, `timeout 30 du -sh ~/.cache ~/.local/share/* 2>/dev/null | sort -h | tail` |
 | Errores del arranque actual | `journalctl -b -p err --no-pager | tail -40` |
 | Servicios caídos | `systemctl --failed`, `systemctl --user --failed` |
 | Arranque lento | `systemd-analyze`, `systemd-analyze blame | head` |

@@ -4,6 +4,8 @@ It owns no business logic: it reacts to ClaudeBridge signals and to the
 components' signals, and decides what to show.
 """
 
+import time
+
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
@@ -27,6 +29,14 @@ from claude_panel.ui.views.settings_view import SettingsView
 
 CHAT_PAGE, HISTORY_PAGE, SETTINGS_PAGE = 0, 1, 2
 IDLE_SUSPEND_MS = 5 * 60 * 1000  # stop the claude CLI after 5 min without use
+SHOW_ELAPSED_AFTER_S = 5  # long steps show "trabajando · 42 s" so the app does not look frozen
+
+
+def elapsed_text(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s"
+
+
 _RESIZE_CURSORS = {
     Qt.LeftEdge: Qt.SizeHorCursor,
     Qt.RightEdge: Qt.SizeHorCursor,
@@ -84,6 +94,10 @@ class MainWindow(QWidget):
         timer.timeout.connect(self._refresh_limits_from_cache)
         timer.start(60_000)
 
+        self._status_text, self._status_color, self._status_since = "", MUTED, time.monotonic()
+        self._clock = QTimer(self)
+        self._clock.timeout.connect(self._tick_status)
+        self._clock.start(1000)
         self.set_status("conectando", YELLOW)
         self.chat.show_welcome()
         self.composer.focus()
@@ -160,7 +174,7 @@ class MainWindow(QWidget):
         b.ready.connect(lambda: None if self.composer.busy else self.set_status("listo", GREEN))
         b.turn_started.connect(self.chat.finish_reply)
         b.text_delta.connect(self._on_delta)
-        b.tool_used.connect(self.chat.add_note)
+        b.tool_used.connect(self._on_tool)
         b.permission_requested.connect(self._on_permission)
         b.finished.connect(self._on_finished)
         b.context_usage.connect(self.usage.context.set_gauge)
@@ -172,7 +186,20 @@ class MainWindow(QWidget):
         b.mcp_status.connect(self.settings.show_mcp)
 
     def set_status(self, text: str, color: str) -> None:
+        if text != self._status_text:
+            self._status_since = time.monotonic()
+        self._status_text, self._status_color = text, color
         self.header.set_status(text, color)
+
+    def _tick_status(self) -> None:
+        elapsed = time.monotonic() - self._status_since
+        if self.composer.busy and elapsed >= SHOW_ELAPSED_AFTER_S:
+            self.header.set_status(f"{self._status_text} · {elapsed_text(elapsed)}", self._status_color)
+
+    def _on_tool(self, summary: str) -> None:
+        self.chat.add_note(summary)
+        self._status_text = ""  # restart the clock for each tool
+        self.set_status("trabajando", ACCENT)
 
     def set_busy(self, busy: bool) -> None:
         self.composer.set_busy(busy)
