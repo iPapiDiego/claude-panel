@@ -20,6 +20,7 @@ class ClaudeText(QLabel):
         self.setWordWrap(True)
         self.setTextFormat(Qt.RichText)
         self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
+        self.setCursor(Qt.ArrowCursor)  # still selectable, but the pointer stays an arrow
         self.setOpenExternalLinks(True)
         self.setFont(fonts.serif(10))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
@@ -128,8 +129,42 @@ class UserMessage(QWidget):
             self.bubble.setFont(fonts.ui(10))
             self.bubble.setStyleSheet(f"background:{USER_BUBBLE}; color:{TEXT}; border-radius:14px; padding:9px 13px;")
             self.bubble.setMaximumWidth(max_width)
+            self.bubble.setCursor(Qt.ArrowCursor)
+            self.bubble.setContextMenuPolicy(Qt.CustomContextMenu)
+            self.bubble.customContextMenuRequested.connect(self._menu)
             row.addWidget(self.bubble)
             lay.addLayout(row)
+
+        # Copy button under the bubble, shown on hover (like Claude's answers).
+        self.text = text
+        self.actions = QWidget()
+        actions = QHBoxLayout(self.actions)
+        actions.setContentsMargins(0, 0, 4, 0)
+        actions.addStretch()
+        self.copy = icon_button("copy", "Copiar mensaje", "mini", 15)
+        self.copy.clicked.connect(lambda: ClaudeReply._copy(self.text, self.copy, "copy"))
+        actions.addWidget(self.copy)
+        policy = self.actions.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # no layout jump on hover
+        self.actions.setSizePolicy(policy)
+        lay.addWidget(self.actions)
+        self.actions.hide()
+
+    def enterEvent(self, e):
+        if self.text:
+            self.actions.show()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.actions.hide()
+        super().leaveEvent(e)
+
+    def _menu(self, pos):
+        menu = QMenu(self)
+        if self.bubble.hasSelectedText():
+            menu.addAction(icon("copy"), "Copiar selección", lambda: copy_text(self.bubble.selectedText()))
+        menu.addAction(icon("copy"), "Copiar mensaje", lambda: copy_text(self.text))
+        menu.exec(self.bubble.mapToGlobal(pos))
 
     def set_max_width(self, width: int) -> None:
         if self.bubble:

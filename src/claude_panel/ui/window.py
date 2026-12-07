@@ -130,6 +130,7 @@ class MainWindow(QWidget):
         shadow.setColor(QColor(0, 0, 0, 150))
         card.setGraphicsEffect(shadow)
         outer.addWidget(card)
+        card.installEventFilter(self)  # drop the resize cursor when the pointer enters the card
         root = QVBoxLayout(card)
         root.setContentsMargins(1, 1, 1, 1)
         root.setSpacing(0)
@@ -529,6 +530,16 @@ class MainWindow(QWidget):
         else:
             self.unsetCursor()
         super().mouseMoveEvent(e)
+
+    def eventFilter(self, obj, e):
+        # Children inherit the window's cursor: once inside the card, go back to the arrow.
+        if obj is self._card and e.type() == QEvent.Enter:
+            self.unsetCursor()
+        return super().eventFilter(obj, e)
+
+    def leaveEvent(self, e):
+        self.unsetCursor()
+        super().leaveEvent(e)
 
     def mousePressEvent(self, e):
         edges = self._edges(e.position().toPoint())
