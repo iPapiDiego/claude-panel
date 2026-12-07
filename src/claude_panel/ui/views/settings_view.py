@@ -19,6 +19,7 @@ from claude_panel.core.account import AccountStatus
 from claude_panel.theme.fonts import SERIF, pt
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import ACCENT, GREEN, MUTED, YELLOW
+from claude_panel.ui.components.smooth_scroll import SmoothScroll
 
 _MCP_STATES = {
     "connected": ("conectado", GREEN),
@@ -44,6 +45,7 @@ class SettingsView(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # content wraps to the width
+        self._smooth = SmoothScroll(scroll)
         body = QWidget()
         scroll.setWidget(body)
         outer.addWidget(scroll)

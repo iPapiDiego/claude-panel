@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QVBoxLayout,
 
 from claude_panel.core.history import SessionEntry
 from claude_panel.theme.fonts import SERIF, pt
+from claude_panel.ui.components.smooth_scroll import SmoothScroll
 
 
 class HistoryView(QWidget):
@@ -17,6 +18,8 @@ class HistoryView(QWidget):
         title = QLabel("Conversaciones")
         title.setStyleSheet(f"font-family:'{SERIF}'; font-size:{pt(12)}pt; padding: 4px 22px;")
         self._list = QListWidget()
+        self._list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self._smooth = SmoothScroll(self._list)
         self._list.setWordWrap(True)
         self._list.itemClicked.connect(self._clicked)
         lay.addWidget(title)

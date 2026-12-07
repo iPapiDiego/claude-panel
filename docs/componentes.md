@@ -14,6 +14,8 @@
 | `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Lista blanca de programas, subcomandos (`systemctl status`, `dnf list`…) y flags peligrosos. |
 | `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza los skills del repo en la sesión). |
 | `window_size.py` | Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`fixed` por defecto: mantiene el tamaño y recuerda el alto si la estiras; `auto` crece con la conversación; `full` todo el alto) y `target_height(mode, chrome, content, available)`. |
+| `animation.py` | Cálculo de animaciones: `reveal_step` (cuántas letras mostrar por cuadro al escribir la respuesta) y `shimmer_weights` (brillo que recorre el texto de actividad). |
+| `scrolling.py` | Cálculo del scroll suave: `wheel_target` (destino de un giro de rueda, acumula giros rápidos) y `at_bottom`. |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
 
 ## `ui/components/`
@@ -33,6 +35,10 @@
 | `ActivityIndicator` | Fila con estrella animada sobre el compositor: «Pensando…», «Ejecutando ls…», «Esperando tu permiso…» y los segundos. Se oculta cuando llega texto. | `show_activity(text)`, `stop()` |
 | `QueueBar` | «En cola (n): texto…» con ✕ para cancelar. | `show_queue(texts, images)`, `cancel_requested` |
 | `PermissionCard` | Candado, detalle en mono, Denegar / Permitir. Llama al callback una sola vez. | `on_answer(bool)` |
+
+Animaciones: `ui/components/animations.py` · `fade_in(widget)` (aparece y sube unos px; lo usa `ChatView.add`, salvo al cargar el historial). `ClaudeReply` escribe la respuesta letra a letra con un cursor ▍ que parpadea; `raw` siempre tiene el texto completo. `ActivityIndicator` tiene un brillo que recorre el texto.
+
+Scroll suave: `ui/components/smooth_scroll.py` · `SmoothScroll(area)` anima la rueda del mouse (OutCubic, 260 ms) en chat, historial y ajustes; el touchpad usa su scroll nativo. El chat solo sigue el texto nuevo si estás abajo.
 
 ## `ui/views/`
 

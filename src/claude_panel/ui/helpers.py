@@ -61,3 +61,15 @@ def markdown_to_html(md: str, color: str = TEXT) -> str:
     fixed = re.escape(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family())
     html = re.sub(rf"font-family:'(?:{fixed}|[^']*mono[^']*)';", code_style, html, flags=re.I)
     return f'<div style="color:{color}; line-height:140%;">{html}</div>'
+
+
+_BLOCK_END = re.compile(r"</(?:p|li|pre|h[1-6]|td)>")
+
+
+def with_caret(html: str, caret: str) -> str:
+    """Put `caret` (inline HTML) at the end of the last text block, not on a new line."""
+    ends = list(_BLOCK_END.finditer(html))
+    if not ends:
+        return html + caret
+    i = ends[-1].start()
+    return html[:i] + caret + html[i:]

@@ -1,15 +1,18 @@
 """Rows above the composer: what Claude is doing, and messages queued while it works."""
 
+import html
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
+from claude_panel.core import animation
 from claude_panel.theme import fonts
-from claude_panel.theme.palette import ACCENT, MUTED
+from claude_panel.theme.palette import ACCENT, MUTED, TEXT
 from claude_panel.ui.helpers import icon_button
 
 _FRAMES = ["✻", "✼", "✽", "✾", "✽", "✼"]  # pulsing star, like Claude's logo
+_STAR_EVERY = 4  # star frame every 4 shimmer ticks (~240 ms)
 
 
 def elapsed_text(seconds: float) -> str:
@@ -32,7 +35,7 @@ class ActivityIndicator(QWidget):
         self._star.setFixedSize(side, side)  # glyphs differ in size: a fixed box avoids jitter
         self._text = QLabel()
         self._text.setStyleSheet(f"color:{MUTED}; font-size:{fonts.pt(9)}pt;")
-        self._text.setTextFormat(Qt.PlainText)
+        self._text.setTextFormat(Qt.RichText)  # per-letter colors for the shimmer
         lay.addWidget(self._star)
         lay.addWidget(self._text, 1)
         self.setFixedHeight(side + 6)
@@ -40,7 +43,7 @@ class ActivityIndicator(QWidget):
         self._since = time.monotonic()
         self._frame = 0
         self._timer = QTimer(self)
-        self._timer.setInterval(250)
+        self._timer.setInterval(animation.SHIMMER_TICK_MS)
         self._timer.timeout.connect(self._tick)
         self.hide()
 
@@ -58,15 +61,28 @@ class ActivityIndicator(QWidget):
         self.hide()
 
     def _tick(self) -> None:
-        self._frame = (self._frame + 1) % len(_FRAMES)
-        self._star.setText(_FRAMES[self._frame])
+        self._frame += 1
+        if self._frame % _STAR_EVERY == 0:
+            self._star.setText(_FRAMES[(self._frame // _STAR_EVERY) % len(_FRAMES)])
         self._render()
 
     def _render(self) -> None:
-        dots = "." * (1 + self._frame % 3)
+        # A soft glow sweeps over the text (like Claude Code), then the elapsed time in gray.
+        weights = animation.shimmer_weights(len(self.activity), self._frame)
+        letters = "".join(
+            f'<span style="color:{_blend(MUTED, TEXT, w)}">{html.escape(ch)}</span>'
+            for ch, w in zip(self.activity, weights, strict=True)
+        )
         elapsed = time.monotonic() - self._since
         suffix = f"  · {elapsed_text(elapsed)}" if elapsed >= 3 else ""
-        self._text.setText(f"{self.activity}{dots}{suffix}")
+        self._text.setText(f"{letters}…{html.escape(suffix)}")
+
+
+def _blend(a: str, b: str, t: float) -> str:
+    """Color between hex `a` (t=0) and `b` (t=1)."""
+    ca = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
+    cb = [int(b[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ca, cb, strict=True))
 
 
 class QueueBar(QWidget):

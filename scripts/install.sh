@@ -76,6 +76,11 @@ if [ ! -f "$SESSION/CLAUDE.md" ]; then
   sed -e "s|{NAME}|$USER_NAME|g" -e "s|{SYSTEM}|$SYSTEM_SED|" "$ROOT/templates/session-CLAUDE.md" > "$SESSION/CLAUDE.md"
   ok "creado"
 else ok "ya existía, no se toca"; fi
+# Rules added after v0.4: append them to existing notes (once).
+if ! grep -q "memoria-por-app" "$SESSION/CLAUDE.md"; then
+  grep "memoria-por-app" "$ROOT/templates/session-CLAUDE.md" >> "$SESSION/CLAUDE.md"
+  ok "regla de RAM exacta agregada a las notas"
+fi
 
 echo "== Habilidades (skills) y root"
 mkdir -p "$SESSION/.claude"

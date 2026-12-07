@@ -93,3 +93,21 @@ def test_substitutions_and_awk(cmd, expected):
 )
 def test_subshells_and_awk_comparisons(cmd, expected):
     assert is_read_only(cmd) is expected
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        ("python3 .claude/skills/diagnostico/memoria-por-app.py", True),
+        ("python3 .claude/skills/diagnostico/memoria-por-app.py 10", True),
+        ("python3 ./.claude/skills/diagnostico/memoria-por-app.py", True),
+        ("free -h; python3 .claude/skills/diagnostico/memoria-por-app.py", True),
+        ("python3 /tmp/x/.claude/skills/diagnostico/memoria-por-app.py", False),
+        ("python3 .claude/skills/diagnostico/memoria-por-app.py; rm -rf x", False),
+        ("python3 .claude/skills/diagnostico/memoria-por-app.py --evil", False),
+        ("python3 -c 'import os'", False),
+        ("python3 other.py", False),
+    ],
+)
+def test_skill_scripts(cmd, expected):
+    assert is_read_only(cmd) is expected

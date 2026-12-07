@@ -9,7 +9,7 @@ Empieza leyendo, sin cambiar nada. Usa `timeout` en comandos que puedan tardar y
 
 | Qué | Comando |
 |---|---|
-| RAM y swap | `free -h`, `ps aux --sort=-%mem | head -12` |
+| RAM y swap | `free -h`, y por aplicación: `python3 memoria-por-app.py` (en la carpeta de esta habilidad) |
 | CPU | `uptime`, `ps aux --sort=-%cpu | head -12` |
 | Temperaturas | `sensors` (paquete `lm_sensors`) |
 | Disco | `timeout 10 df -h -x tmpfs -x devtmpfs -x efivarfs -x fuse.rclone -x fuse.portal -x fuse.sshfs -x nfs -x nfs4 -x cifs`, `timeout 30 du -shx ~/.cache ~/.local/share/* 2>/dev/null | sort -h | tail` |
@@ -19,6 +19,15 @@ Empieza leyendo, sin cambiar nada. Usa `timeout` en comandos que puedan tardar y
 | Hardware | `inxi -Fz` (si está instalado), `lspci -k`, `lsusb` |
 | Batería | `upower -i $(upower -e | grep BAT)` |
 | Salud del disco | `pkexec smartctl -a /dev/nvme0n1` (paquete `smartmontools`) |
+
+## RAM por aplicación: cifras exactas
+- Usa siempre `memoria-por-app.py` (está junto a este archivo; su ruta es la carpeta de esta
+  habilidad). Da la **RAM real (PSS)** de cada app sumando todos sus procesos.
+- **No sumes la columna RSS de `ps`** ni digas "aproximado" o "inflado": RSS cuenta varias
+  veces las bibliotecas compartidas (Chrome o Steam salen hasta 2-3 veces más grandes).
+- Da las cifras tal cual salen (p. ej. "Chrome: 951 MB"). Si el total no cuadra con `free -h`
+  ("used"), dilo.
+- El panel de Claude (esta ventana) y Claude Code en la terminal salen por separado.
 
 ## Limpieza segura (pide confirmación)
 - Caché de paquetes: `pkexec dnf clean all`.

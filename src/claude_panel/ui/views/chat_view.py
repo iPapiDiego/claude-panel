@@ -5,9 +5,12 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
 from claude_panel.core.history import TranscriptItem
+from claude_panel.core.scrolling import at_bottom
 from claude_panel.core.tools import summarize_tool
 from claude_panel.theme.palette import MUTED
+from claude_panel.ui.components.animations import fade_in
 from claude_panel.ui.components.messages import ClaudeReply, Note, UserMessage
+from claude_panel.ui.components.smooth_scroll import SmoothScroll
 from claude_panel.ui.views.welcome import Welcome
 
 
@@ -22,15 +25,21 @@ class ChatView(QScrollArea):
         self._list.setSpacing(14)
         self._list.addStretch()
         self.setWidget(content)
+        # Follow new text only while the user is at the bottom: scrolling up to read stays put.
+        self._stick = True
         bar = self.verticalScrollBar()
-        bar.rangeChanged.connect(lambda _lo, hi: bar.setValue(hi))  # stick to the bottom
+        bar.valueChanged.connect(lambda v: setattr(self, "_stick", at_bottom(v, bar.maximum())))
+        bar.rangeChanged.connect(lambda _lo, hi: self._stick and bar.setValue(hi))
+        self._smooth = SmoothScroll(self)
         self._reply: ClaudeReply | None = None  # answer being streamed
         self._welcome: Welcome | None = None
         self._user_messages: list[UserMessage] = []
 
     # ------------------------------------------------------------ building blocks
-    def add(self, widget: QWidget) -> None:
+    def add(self, widget: QWidget, animate: bool = True) -> None:
         self._list.insertWidget(self._list.count() - 1, widget)
+        if animate:
+            fade_in(widget)
 
     def clear(self) -> None:
         while self._list.count() > 1:
@@ -55,10 +64,11 @@ class ChatView(QScrollArea):
             self._welcome = None
 
     # ------------------------------------------------------------ messages
-    def add_user_message(self, text: str, thumbnails: list[QPixmap] | None = None) -> None:
+    def add_user_message(self, text: str, thumbnails: list[QPixmap] | None = None, animate: bool = True) -> None:
+        self._stick = True  # sending a message always jumps back to the conversation's end
         msg = UserMessage(text, thumbnails or [], self._bubble_width())
         self._user_messages.append(msg)
-        self.add(msg)
+        self.add(msg, animate)
 
     def add_note(self, text: str, icon_name: str = "tool", color: str = MUTED) -> None:
         self.finish_reply()
@@ -83,13 +93,13 @@ class ChatView(QScrollArea):
         return text
 
     def load_transcript(self, items: list[TranscriptItem]) -> None:
-        for item in items:
+        for item in items:  # an old conversation appears at once, without animations
             if item.kind == "user":
-                self.add_user_message(item.text)
+                self.add_user_message(item.text, animate=False)
             elif item.kind == "assistant":
-                self.add(ClaudeReply(item.text))
+                self.add(ClaudeReply(item.text), animate=False)
             else:
-                self.add(Note(summarize_tool(item.tool_name, item.tool_input or {})))
+                self.add(Note(summarize_tool(item.tool_name, item.tool_input or {})), animate=False)
 
     # ------------------------------------------------------------ layout
     def _bubble_width(self) -> int:

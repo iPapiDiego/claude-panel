@@ -4,11 +4,12 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
+from claude_panel.core import animation
 from claude_panel.core.markdown import code_blocks
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import hover_icon, icon
-from claude_panel.theme.palette import GREEN, MUTED, TEXT, USER_BUBBLE
-from claude_panel.ui.helpers import copy_text, icon_button, markdown_to_html, rounded
+from claude_panel.theme.palette import ACCENT, BG, GREEN, MUTED, TEXT, USER_BUBBLE
+from claude_panel.ui.helpers import copy_text, icon_button, markdown_to_html, rounded, with_caret
 
 
 class ClaudeText(QLabel):
@@ -28,9 +29,14 @@ class ClaudeText(QLabel):
         self.customContextMenuRequested.connect(self._menu)
         self.set_markdown(text)
 
-    def set_markdown(self, text: str) -> None:
+    def set_markdown(self, text: str, caret: bool | None = None) -> None:
+        """caret: None = no cursor; True / False = typing cursor visible / hidden (blink)."""
         self.raw = text
-        self.setText(markdown_to_html(text) if text else f'<span style="color:{MUTED}">…</span>')
+        if caret is None:
+            self.setText(markdown_to_html(text) if text else f'<span style="color:{MUTED}">…</span>')
+            return
+        mark = f'<span style="color:{ACCENT if caret else BG};">▍</span>'  # hidden = same as the background
+        self.setText(with_caret(markdown_to_html(text), mark) if text else mark)
 
     def _menu(self, pos):
         menu = QMenu(self)
@@ -72,19 +78,54 @@ class ClaudeReply(QWidget):
         self.actions.hide()
         self.copy_code.hide()
         self.complete = False
-        if text:
+        # Typing effect: text arrives in chunks and is revealed a few characters per frame.
+        self._target = text
+        self._shown = len(text)
+        self._ticks = 0
+        self._typing = QTimer(self)
+        self._typing.setInterval(animation.TYPE_TICK_MS)
+        self._typing.timeout.connect(self._type)
+        if text:  # from history: show at once
             self.finish()
+        else:
+            self.text.set_markdown("", caret=True)
+            self._typing.start()
 
     @property
     def raw(self) -> str:
-        return self.text.raw
+        return self._target  # everything received, even if not typed on screen yet
+
+    @property
+    def typing(self) -> bool:
+        return self._typing.isActive()
 
     def append(self, delta: str) -> None:
-        self.text.set_markdown(self.raw + delta)
+        self._target += delta
+        if not self._typing.isActive():
+            self._typing.start()
 
     def finish(self) -> None:
         self.complete = True
-        self.copy_code.setVisible(bool(code_blocks(self.raw)))
+        if self._shown >= len(self._target):
+            self._done()
+
+    def _type(self) -> None:
+        self._ticks += 1
+        step = animation.reveal_step(len(self._target) - self._shown)
+        if step:
+            self._shown += step
+            self.text.set_markdown(self._target[: self._shown], caret=True)
+        elif self.complete:
+            self._done()
+        elif self._ticks % animation.CARET_BLINK_TICKS == 0:  # waiting for more text: blink
+            blink_on = (self._ticks // animation.CARET_BLINK_TICKS) % 2 == 0
+            self.text.set_markdown(self._target, caret=blink_on)
+
+    def _done(self) -> None:
+        self._typing.stop()
+        self._shown = len(self._target)
+        self.text.set_markdown(self._target)
+        self.copy_code.setVisible(bool(code_blocks(self._target)))
 
     def enterEvent(self, e):
         if self.complete:

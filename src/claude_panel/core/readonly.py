@@ -7,6 +7,8 @@ redirections, command substitution, risky flags) returns False and the user is a
 import re
 import shlex
 
+from claude_panel.config import SESSION_DIR
+
 # Programs that only read, whatever their arguments (except the flags in _RISKY_FLAGS).
 SAFE = {
     "cat",
@@ -247,10 +249,25 @@ def _segments(command: str) -> list[list[str]] | None:
     return segments
 
 
+# Scripts shipped with the skills that only read (exact paths: relative to the session or absolute).
+_SKILL_SCRIPTS = {".claude/skills/diagnostico/memoria-por-app.py"}
+_READ_ONLY_SCRIPTS = _SKILL_SCRIPTS | {str(SESSION_DIR / p) for p in _SKILL_SCRIPTS}
+
+
+def _is_read_only_script(words: list[str]) -> bool:
+    """`python3 <skill script> [N]`: e.g. the exact RAM per app of the diagnostic skill."""
+    if words[0].rsplit("/", 1)[-1] not in ("python3", "python") or not 2 <= len(words) <= 3:
+        return False
+    path = words[1].removeprefix("./")
+    return path in _READ_ONLY_SCRIPTS and (len(words) == 2 or words[2].isdigit())
+
+
 def _is_safe_words(words: list[str]) -> bool:
     while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
         words = words[1:]  # VAR=value prefix
     if not words:
+        return True
+    if _is_read_only_script(words):
         return True
     prog = words[0].rsplit("/", 1)[-1]
     if prog not in SAFE:
