@@ -1,6 +1,10 @@
 from claude_panel.core import window_size as ws
 
 
+def test_default_is_fixed():
+    assert ws.DEFAULT_HEIGHT == "fixed"
+
+
 def test_auto_starts_compact():
     assert ws.target_height("auto", chrome=200, content=150, available=1400) == ws.MIN_HEIGHT
 
@@ -23,3 +27,16 @@ def test_small_screen_keeps_minimum():
 
 def test_unknown_width_falls_back():
     assert ws.card_width("nope") == ws.card_width(ws.DEFAULT_WIDTH)
+
+
+def test_fixed_keeps_size_whatever_the_content():
+    assert ws.target_height("fixed", chrome=200, content=5000, available=1400) == ws.MIN_HEIGHT
+
+
+def test_fixed_uses_saved_height_within_screen():
+    assert ws.target_height("fixed", chrome=200, content=10, available=1400, saved=900) == 900
+    assert ws.target_height("fixed", chrome=200, content=10, available=1400, saved=5000) == 1400 - ws.SCREEN_GAP
+
+
+def test_unknown_mode_is_fixed():
+    assert ws.target_height("nope", chrome=200, content=5000, available=1400) == ws.MIN_HEIGHT
