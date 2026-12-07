@@ -31,6 +31,7 @@ from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
 from claude_panel.ui.components.permission_card import PermissionCard
 from claude_panel.ui.components.usage import UsageStrip
+from claude_panel.ui.helpers import no_window_drag
 from claude_panel.ui.views.chat_view import ChatView
 from claude_panel.ui.views.history_view import HistoryView
 from claude_panel.ui.views.settings_view import SettingsView
@@ -83,6 +84,7 @@ class MainWindow(QWidget):
         self._bridge = None  # created right after the window shows (see _ensure_bridge)
 
         self._build(model, effort)
+        no_window_drag(self)  # move only from the header (header.py), resize from the edges
         self._fit_timer = QTimer(self)
         self._fit_timer.setSingleShot(True)
         self._fit_timer.setInterval(30)  # many messages at once: resize only once

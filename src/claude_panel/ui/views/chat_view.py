@@ -11,6 +11,7 @@ from claude_panel.theme.palette import MUTED
 from claude_panel.ui.components.animations import fade_in
 from claude_panel.ui.components.messages import ClaudeReply, Note, UserMessage
 from claude_panel.ui.components.smooth_scroll import SmoothScroll
+from claude_panel.ui.helpers import no_window_drag
 from claude_panel.ui.views.welcome import Welcome
 
 
@@ -38,6 +39,7 @@ class ChatView(QScrollArea):
     # ------------------------------------------------------------ building blocks
     def add(self, widget: QWidget, animate: bool = True) -> None:
         self._list.insertWidget(self._list.count() - 1, widget)
+        no_window_drag(widget)  # new messages too: dragging them must not move the window
         if animate:
             fade_in(widget)
 

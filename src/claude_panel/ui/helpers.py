@@ -73,3 +73,12 @@ def with_caret(html: str, caret: str) -> str:
         return html + caret
     i = ends[-1].start()
     return html[:i] + caret + html[i:]
+
+
+def no_window_drag(widget) -> None:
+    """Styles like Kvantum (x11drag=all) or Breeze move the window when you drag any empty
+    spot. The panel moves only from its header: opt out with the standard KDE property."""
+    from PySide6.QtWidgets import QWidget
+
+    for w in (widget, *widget.findChildren(QWidget)):
+        w.setProperty("_kde_no_window_grab", True)

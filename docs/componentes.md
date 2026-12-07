@@ -58,7 +58,9 @@ el alto al que la dejaste estirándola (`resizeEvent` lo guarda); en modo autom�
 600 px y crece con la conversación hasta el alto de la pantalla. Historial y Ajustes mantienen el tamaño
 y hacen scroll.
 `scripts/toggle.sh` (KWin) solo la coloca arriba a la derecha y mantiene el borde derecho fijo
-cuando la app cambia su ancho.
+cuando la app cambia su ancho. La ventana solo se mueve desde el encabezado: `no_window_drag`
+(`ui/helpers.py`) marca todos los widgets con `_kde_no_window_grab` para que Kvantum/Breeze no la
+arrastren desde cualquier hueco; los bordes sirven para estirarla.
 
 ## `theme/`
 
