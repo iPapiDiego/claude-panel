@@ -83,6 +83,10 @@ X-KDE-Shortcuts=Meta+C
 EOF
 kwriteconfig6 --file kglobalshortcutsrc --group services --group claude-panel.desktop --key _launch "Meta+C"
 kbuildsycoca6 >/dev/null 2>&1 || true
+# The panel icon applet keeps its own copy of the .desktop file: keep it in sync.
+for copy in "$HOME/.local/share/plasma_icons"/claude-panel*.desktop; do
+  [ -f "$copy" ] && sed -i -e "s|^Exec=.*|Exec=$ROOT/scripts/toggle.sh|" -e "s|^Icon=.*|Icon=$ICONS_DIR/claude-chat.svg|" "$copy"
+done
 ok "lanzador instalado"
 
 echo "== Regla de ventana de KWin (encima, sin barra de tareas)"
