@@ -4,9 +4,14 @@ The SDK is asyncio-based; Qt has its own event loop. The bridge runs an asyncio
 loop in a daemon thread and talks to the UI only through Qt signals (which are
 queued across threads). Permission requests block the SDK on a Future until the
 user clicks Permitir / Denegar in the UI: nothing runs without that click.
+
+To save RAM, the window calls `suspend()` after a while without use: the
+`claude` CLI process (~150 MB) exits but `session_id` is kept, so the next
+`wake()` or `send()` reconnects with `resume` and the conversation goes on.
 """
 
 import asyncio
+import contextlib
 import threading
 import time
 import uuid
@@ -51,6 +56,7 @@ class ClaudeBridge(QObject):
         self.session_id: str | None = None
         self._client: ClaudeSDKClient | None = None
         self._pending: dict[str, asyncio.Future] = {}
+        self.suspended = False
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
         self._connection: Future = self._submit(self._connect())
@@ -85,6 +91,19 @@ class ClaudeBridge(QObject):
         self.session_id = session_id
         self._restart()
 
+    def suspend(self) -> None:
+        """Stop the CLI process to free memory; the conversation is kept."""
+        if self._client is None or self.suspended:
+            return
+        self.suspended = True
+        self._submit(self._suspend())
+
+    def wake(self) -> None:
+        """Reconnect in the background after `suspend()` (e.g. when the window shows)."""
+        if self.suspended:
+            self.suspended = False
+            self._connection = self._submit(self._connect())
+
     def close(self) -> None:
         if self._client:
             try:
@@ -112,6 +131,7 @@ class ClaudeBridge(QObject):
         )
 
     async def _connect(self) -> None:
+        self.suspended = False
         try:
             client = ClaudeSDKClient(options=self._options())
             await client.connect()
@@ -130,6 +150,12 @@ class ClaudeBridge(QObject):
                 pass
             self._client = None
         await self._connect()
+
+    async def _suspend(self) -> None:
+        client, self._client = self._client, None  # a turn started meanwhile reconnects
+        if client:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
 
     def _restart(self) -> None:
         for fut in list(self._pending.values()):  # deny anything still waiting

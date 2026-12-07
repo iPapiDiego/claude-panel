@@ -5,8 +5,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from claude_agent_sdk import get_session_messages, list_sessions
-
 
 @dataclass(frozen=True)
 class SessionEntry:
@@ -23,7 +21,13 @@ class TranscriptItem:
     tool_input: dict | None = None
 
 
+# The SDK is imported inside the functions: importing it costs ~0.5 s and ~75 MB,
+# and this module is imported by the UI at startup.
+
+
 def list_entries(directory: Path, limit: int = 40) -> list[SessionEntry]:
+    from claude_agent_sdk import list_sessions
+
     out = []
     for s in list_sessions(directory=str(directory), limit=limit):
         title = (s.custom_title or s.summary or s.first_prompt or "(sin título)").strip()
@@ -32,6 +36,8 @@ def list_entries(directory: Path, limit: int = 40) -> list[SessionEntry]:
 
 
 def load_transcript(session_id: str, directory: Path) -> list[TranscriptItem]:
+    from claude_agent_sdk import get_session_messages
+
     return messages_to_items(get_session_messages(session_id, directory=str(directory)))
 
 

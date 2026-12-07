@@ -4,19 +4,18 @@ It owns no business logic: it reacts to ClaudeBridge signals and to the
 components' signals, and decides what to show.
 """
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QStackedWidget, QVBoxLayout, QWidget
 
 from claude_panel import config
 from claude_panel.core import history, prefs
 from claude_panel.core.account import AccountStatus
-from claude_panel.core.bridge import ClaudeBridge
 from claude_panel.core.usage import read_cache
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
-from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, RED, SHADOW, YELLOW
+from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
@@ -27,6 +26,7 @@ from claude_panel.ui.views.history_view import HistoryView
 from claude_panel.ui.views.settings_view import SettingsView
 
 CHAT_PAGE, HISTORY_PAGE, SETTINGS_PAGE = 0, 1, 2
+IDLE_SUSPEND_MS = 5 * 60 * 1000  # stop the claude CLI after 5 min without use
 _RESIZE_CURSORS = {
     Qt.LeftEdge: Qt.SizeHorCursor,
     Qt.RightEdge: Qt.SizeHorCursor,
@@ -60,9 +60,14 @@ class MainWindow(QWidget):
         self._login_card: LoginCard | None = None
         self._reconnect_after_check = False
 
+        self._model, self._effort = model, effort
+        self._bridge = None  # created right after the window shows (see _ensure_bridge)
+
         self._build(model, effort)
-        self.bridge = ClaudeBridge(model, effort)
-        self._connect_bridge()
+        self._idle = QTimer(self)
+        self._idle.setSingleShot(True)
+        self._idle.setInterval(IDLE_SUSPEND_MS)
+        self._idle.timeout.connect(self._on_idle)
         self.capture = RegionCapture(self)
         self.capture.done.connect(self._capture_done)
         self.auth = ClaudeAuth(self)
@@ -79,6 +84,8 @@ class MainWindow(QWidget):
         self.chat.show_welcome()
         self.composer.focus()
         self.auth.check()
+        QTimer.singleShot(150, self._ensure_bridge)  # let the window paint first
+        self._idle.start()
 
     # ------------------------------------------------------------ layout
     def _build(self, model: str, effort: str) -> None:
@@ -129,8 +136,21 @@ class MainWindow(QWidget):
         root.addWidget(self.pages, 1)
         root.addWidget(self.composer)
 
+    @property
+    def bridge(self):
+        return self._ensure_bridge()
+
+    def _ensure_bridge(self):
+        """Import the SDK and start the CLI lazily: the window appears ~0.5 s sooner."""
+        if self._bridge is None:
+            from claude_panel.core.bridge import ClaudeBridge
+
+            self._bridge = ClaudeBridge(self._model, self._effort)
+            self._connect_bridge()
+        return self._bridge
+
     def _connect_bridge(self) -> None:
-        b = self.bridge
+        b = self._bridge
         b.ready.connect(lambda: None if self.composer.busy else self.set_status("listo", GREEN))
         b.turn_started.connect(self.chat.finish_reply)
         b.text_delta.connect(self._on_delta)
@@ -163,6 +183,7 @@ class MainWindow(QWidget):
         self.chat.hide_welcome()
         self.chat.add_user_message(text, [QPixmap.fromImage(i.thumbnail) for i in images])
         self.set_busy(True)
+        self._idle.start()
         self.set_status("pensando", ACCENT)
         self.chat.finish_reply()
         self.bridge.send(text, [i.as_payload() for i in images])
@@ -192,6 +213,7 @@ class MainWindow(QWidget):
         if error:
             self.show_error(error)
         self.set_busy(False)
+        self._idle.start()
         self.set_status("listo", GREEN)
         self.composer.focus()
         self._notify("Claude terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
@@ -354,6 +376,24 @@ class MainWindow(QWidget):
         else:
             super().keyPressEvent(e)
 
+    # ------------------------------------------------------------ idle: free the CLI's memory
+    def _on_idle(self) -> None:
+        if self.composer.busy or self._bridge is None:
+            self._idle.start()
+            return
+        self._bridge.suspend()
+        self.set_status("en reposo", MUTED)
+
+    def changeEvent(self, e):
+        # Window shown or focused again: reconnect in the background while the user types.
+        if e.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self._idle.start()
+            if self._bridge is not None and self._bridge.suspended:
+                self.set_status("conectando", YELLOW)
+                self._bridge.wake()
+        super().changeEvent(e)
+
     def closeEvent(self, e):
-        self.bridge.close()
+        if self._bridge is not None:
+            self._bridge.close()
         super().closeEvent(e)

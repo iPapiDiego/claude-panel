@@ -61,6 +61,18 @@ sequenceDiagram
     B-->>W: context_usage, finished("")
 ```
 
+## Memoria: reposo y carga diferida
+
+- **Carga diferida:** el SDK de Claude cuesta ~75 MB y ~0,5 s al importarse. `ui/` no lo
+  importa al arrancar: `MainWindow._ensure_bridge()` lo carga 150 ms después de mostrar la
+  ventana, y `core/history.py` lo importa dentro de sus funciones.
+- **Reposo:** tras `IDLE_SUSPEND_MS` (5 min) sin enviar ni activar la ventana,
+  `ClaudeBridge.suspend()` cierra el proceso `claude` (~150 MB) y guarda el `session_id`.
+  Al activarse la ventana, `wake()` reconecta en segundo plano con `resume`. Si se envía
+  algo antes, `send()` reconecta solo. El estado muestra «en reposo».
+- La parte de Python (Qt + SDK, ~130 MB) sigue viva mientras la ventana existe. Con ✕ se
+  libera todo.
+
 ## Permisos
 
 `ClaudeAgentOptions(permission_mode="default", can_use_tool=...)`. Cada herramienta

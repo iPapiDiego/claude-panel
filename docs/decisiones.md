@@ -11,3 +11,5 @@
 | **Esfuerzo = reconectar con `resume`** | El SDK no permite cambiarlo en vivo. Con `resume` se conserva la conversación. | — |
 | **`permission_mode="default"` + tarjeta** | Nada se ejecuta sin un clic. Protegido por pruebas. | `acceptEdits` / `bypassPermissions`: prohibidos. |
 | **Código en inglés, interfaz y docs en español** | Es lo habitual para crecer o colaborar. El usuario final habla español. | Todo en español (v0.3). |
+| **Seguir en Python** (no Rust ni TypeScript) | El CLI de `claude` (~150 MB) se queda en cualquier lenguaje. Rust no tiene SDK oficial (habría que reimplementar el protocolo y los permisos) y ahorraría unos 50–90 MB. TypeScript necesita Electron o Tauri más Node (más RAM, aspecto web). | Rust, TypeScript + Electron/Tauri. |
+| **Apagar el CLI en reposo** | Ahorra ~150 MB mientras no se usa, más que cambiar de lenguaje. Costo: ~1–2 s al reconectar, en segundo plano al activar la ventana. | Mantener el CLI siempre vivo (v0.4). |

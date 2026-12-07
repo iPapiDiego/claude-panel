@@ -4,7 +4,7 @@
 
 | Módulo | Qué hace |
 |---|---|
-| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `new_session`, `resume`, `close`. |
+| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. |
 | `usage.py` | `Gauge(percent, detail)`. `context_gauge`, `rate_limit_gauges` (de `RateLimitEvent`), `read_cache` (de la statusline), `reset_text`. |
 | `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
@@ -40,7 +40,7 @@
 
 ## `ui/window.py` · `MainWindow`
 
-Monta todo y conecta señales. Gestiona el estado (ocupado, texto de estado), las
+Monta todo y conecta señales. Crea el `ClaudeBridge` de forma diferida (150 ms después de mostrarse) y a los 5 min sin uso lo suspende (`IDLE_SUSPEND_MS`); al volver a activarse la ventana lo despierta. Gestiona el estado (ocupado, texto de estado), las
 preferencias, las notificaciones, la captura (minimiza, Spectacle, restaura) y el
 redimensionado sin marco.
 
