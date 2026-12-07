@@ -1,12 +1,13 @@
 """Chat items: Claude's answer, the user's message and gray notes."""
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont, QPixmap
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from claude_panel.core.markdown import code_blocks
+from claude_panel.theme import fonts
 from claude_panel.theme.icons import hover_icon, icon
-from claude_panel.theme.palette import FONT, GREEN, MUTED, SERIF, TEXT, USER_BUBBLE
+from claude_panel.theme.palette import GREEN, MUTED, TEXT, USER_BUBBLE
 from claude_panel.ui.helpers import copy_text, icon_button, markdown_to_html, rounded
 
 
@@ -20,7 +21,7 @@ class ClaudeText(QLabel):
         self.setTextFormat(Qt.RichText)
         self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
         self.setOpenExternalLinks(True)
-        self.setFont(QFont(SERIF, 10))
+        self.setFont(fonts.serif(10))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
@@ -124,7 +125,7 @@ class UserMessage(QWidget):
             self.bubble.setWordWrap(True)
             self.bubble.setTextFormat(Qt.PlainText)
             self.bubble.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.bubble.setFont(QFont(FONT, 10))
+            self.bubble.setFont(fonts.ui(10))
             self.bubble.setStyleSheet(f"background:{USER_BUBBLE}; color:{TEXT}; border-radius:14px; padding:9px 13px;")
             self.bubble.setMaximumWidth(max_width)
             row.addWidget(self.bubble)
@@ -148,6 +149,6 @@ class Note(QWidget):
         pic.setFixedWidth(14)
         label = QLabel(text)
         label.setWordWrap(True)
-        label.setStyleSheet(f"color:{color}; font-size:9pt;")
+        label.setStyleSheet(f"color:{color}; font-size:{fonts.pt(9)}pt;")
         lay.addWidget(pic, 0, Qt.AlignTop)
         lay.addWidget(label, 1)

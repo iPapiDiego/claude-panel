@@ -4,8 +4,9 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from claude_panel.core.account import AccountStatus
+from claude_panel.theme.fonts import SERIF, pt
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT, SERIF
+from claude_panel.theme.palette import ACCENT
 
 
 class SettingsView(QWidget):
@@ -19,7 +20,7 @@ class SettingsView(QWidget):
         lay.setContentsMargins(16, 4, 16, 12)
         lay.setSpacing(12)
         title = QLabel("Ajustes")
-        title.setStyleSheet(f"font-family:'{SERIF}'; font-size:12pt; padding: 4px 6px;")
+        title.setStyleSheet(f"font-family:'{SERIF}'; font-size:{pt(12)}pt; padding: 4px 6px;")
         lay.addWidget(title)
 
         section = QFrame()

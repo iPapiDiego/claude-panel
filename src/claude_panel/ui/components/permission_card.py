@@ -6,8 +6,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+from claude_panel.theme import fonts
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT, CODE_BG, CODE_TEXT, FONT, MONO, MUTED
+from claude_panel.theme.palette import ACCENT, CODE_BG, CODE_TEXT, MUTED
 
 
 class PermissionCard(QFrame):
@@ -28,7 +29,7 @@ class PermissionCard(QFrame):
         lock.setPixmap(icon("lock", ACCENT, 16).pixmap(16, 16))
         heading = QLabel(title)
         heading.setWordWrap(True)
-        heading.setFont(QFont(FONT, 10, QFont.DemiBold))
+        heading.setFont(fonts.ui(10, QFont.DemiBold))
         head.addWidget(lock, 0, Qt.AlignTop)
         head.addWidget(heading, 1)
         lay.addLayout(head)
@@ -37,13 +38,13 @@ class PermissionCard(QFrame):
             d = QLabel(detail)
             d.setWordWrap(True)
             d.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            d.setFont(QFont(MONO, 9))
+            d.setFont(fonts.mono(9))
             d.setStyleSheet(f"background:{CODE_BG}; color:{CODE_TEXT}; border-radius:8px; padding:7px 9px;")
             lay.addWidget(d)
 
         row = QHBoxLayout()
         self.result = QLabel("")
-        self.result.setStyleSheet(f"color:{MUTED}; font-size:9pt;")
+        self.result.setStyleSheet(f"color:{MUTED}; font-size:{fonts.pt(9)}pt;")
         row.addWidget(self.result)
         row.addStretch()
         self.deny = QPushButton("Denegar")

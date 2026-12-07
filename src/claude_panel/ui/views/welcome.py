@@ -7,7 +7,8 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from claude_panel.config import APP_ICON, USER_NAME
-from claude_panel.theme.palette import MUTED, SERIF, TEXT
+from claude_panel.theme.fonts import SERIF, pt
+from claude_panel.theme.palette import MUTED, TEXT
 
 
 def greeting(hour: int) -> str:
@@ -25,9 +26,11 @@ class Welcome(QWidget):
         logo.setAlignment(Qt.AlignCenter)
         hello = QLabel(f"{greeting(datetime.now().hour)}, {USER_NAME}")
         hello.setAlignment(Qt.AlignCenter)
-        hello.setStyleSheet(f"font-family:'{SERIF}'; font-size:19pt; color:{TEXT};")
-        hint = QLabel("Pregúntame lo que quieras, pídeme cambios en tu sistema\no mándame una captura de pantalla.")
+        hello.setWordWrap(True)
+        hello.setStyleSheet(f"font-family:'{SERIF}'; font-size:{pt(19)}pt; color:{TEXT};")
+        hint = QLabel("Pregúntame lo que quieras, pídeme cambios en tu sistema o mándame una captura de pantalla.")
         hint.setAlignment(Qt.AlignCenter)
-        hint.setStyleSheet(f"color:{MUTED}; font-size:9.5pt;")
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"color:{MUTED}; font-size:{pt(9.5)}pt;")
         for w in (logo, hello, hint):
             lay.addWidget(w)

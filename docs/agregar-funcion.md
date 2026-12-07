@@ -8,7 +8,7 @@
 3. **Widget** en `ui/components/` (o una vista en `ui/views/` si es una pantalla).
    Recibe datos y emite señales. No llama al bridge.
 4. **Conectar** en `ui/window.py`.
-5. **Estilo**: colores en `theme/palette.py` y reglas QSS en `theme/style.py` con un
+5. **Estilo**: colores en `theme/palette.py`, fuentes y tamaños con `theme/fonts.py` (nunca pt fijos) y reglas QSS en `theme/style.py` con un
    `objectName`. Los iconos nuevos van en `theme/icons.py:PATHS` (trazo 24×24).
 6. `ruff check`, `ruff format`, `pytest`, reiniciar la app y tomar una captura.
 7. Documentarlo en `docs/componentes.md`.

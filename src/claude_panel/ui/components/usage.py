@@ -5,7 +5,8 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
 from claude_panel.core.usage import FIVE_HOUR, SEVEN_DAY, Gauge
-from claude_panel.theme.palette import FONT, MUTED, TEXT, level_color
+from claude_panel.theme import fonts
+from claude_panel.theme.palette import MUTED, TEXT, level_color
 
 
 class UsageBar(QWidget):
@@ -14,7 +15,8 @@ class UsageBar(QWidget):
         self.label = label
         self.value: float | None = None
         self.setMinimumWidth(90)
-        self.setFixedHeight(26)
+        self._text_h = round(12 * fonts.pt(1))  # label row grows with the system font
+        self.setFixedHeight(self._text_h + 14)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setToolTip(f"{label}: sin datos todavía")
 
@@ -32,20 +34,19 @@ class UsageBar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w = self.width()
-        p.setFont(QFont(FONT, 7.5))
+        p.setFont(fonts.ui(7.5))
         p.setPen(QColor(MUTED))
-        p.drawText(QRectF(0, 1, w, 12), Qt.AlignLeft | Qt.AlignVCenter, self.label)
+        p.drawText(QRectF(0, 1, w, self._text_h), Qt.AlignLeft | Qt.AlignVCenter, self.label)
         p.setPen(QColor(TEXT))
-        p.setFont(QFont(FONT, 7.5, QFont.DemiBold))
-        p.drawText(
-            QRectF(0, 1, w, 12), Qt.AlignRight | Qt.AlignVCenter, "–" if self.value is None else f"{self.value:.0f}%"
-        )
+        p.setFont(fonts.ui(7.5, QFont.DemiBold))
+        value = "–" if self.value is None else f"{self.value:.0f}%"
+        p.drawText(QRectF(0, 1, w, self._text_h), Qt.AlignRight | Qt.AlignVCenter, value)
         track = QPainterPath()
-        track.addRoundedRect(QRectF(0, 17, w, 4), 2, 2)
+        track.addRoundedRect(QRectF(0, self._text_h + 5, w, 4), 2, 2)
         p.fillPath(track, QColor("#3d3c38"))
         if self.value:
             bar = QPainterPath()
-            bar.addRoundedRect(QRectF(0, 17, max(4.0, w * self.value / 100), 4), 2, 2)
+            bar.addRoundedRect(QRectF(0, self._text_h + 5, max(4.0, w * self.value / 100), 4), 2, 2)
             p.fillPath(bar, QColor(level_color(self.value)))
         p.end()
 

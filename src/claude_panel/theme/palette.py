@@ -1,8 +1,4 @@
-"""Fonts, colors and sizes (dark theme in the style of the Claude app)."""
-
-FONT = "Inter Variable"
-MONO = "JetBrains Mono"
-SERIF = "Noto Serif"
+"""Colors and sizes (dark theme in the style of the Claude app)."""
 
 BG = "#262624"  # window card
 FIELD = "#30302e"  # composer box, menus

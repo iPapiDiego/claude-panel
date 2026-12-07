@@ -2,12 +2,13 @@
 
 from pathlib import Path
 
-from claude_panel.theme.palette import ACCENT, BG, BORDER, FIELD, FONT, RADIUS, SERIF, TEXT
+from claude_panel.theme.fonts import SERIF, pt, ui_family
+from claude_panel.theme.palette import ACCENT, BG, BORDER, FIELD, RADIUS, TEXT
 
 
 def stylesheet(chevron: Path) -> str:
     return f"""
-* {{ font-family: '{FONT}'; }}
+* {{ font-family: '{ui_family()}'; }}
 QFrame#card {{ background: {BG}; border: 1px solid #3b3a36; border-radius: {RADIUS}px; }}
 QFrame#header {{ background: transparent; border: none; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
@@ -16,14 +17,14 @@ QScrollBar::handle:vertical {{ background: #4a4944; border-radius: 3px; min-heig
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
     height: 0; background: none; }}
 QLabel {{ color: {TEXT}; background: transparent; }}
-QLabel#title {{ font-family: '{SERIF}'; font-size: 12pt; font-weight: 500; }}
-QLabel#status {{ color: #a3a199; font-size: 9pt; }}
+QLabel#title {{ font-family: '{SERIF}'; font-size: {pt(12)}pt; font-weight: 500; }}
+QLabel#status {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QToolButton#icon {{ background: transparent; border: none; border-radius: 8px; padding: 5px; }}
 QToolButton#icon:hover, QToolButton#icon:checked {{ background: #393935; }}
 QToolButton#close {{ background: transparent; border: none; border-radius: 8px; padding: 5px; }}
 QToolButton#close:hover {{ background: #b3402e; }}
 QComboBox {{ background: transparent; color: #a3a199; border: none; border-radius: 8px;
-    padding: 4px 22px 4px 8px; font-size: 9pt; min-height: 18px; }}
+    padding: 4px 22px 4px 8px; font-size: {pt(9)}pt; min-height: 18px; }}
 QComboBox:hover {{ background: #3a3a37; color: {TEXT}; }}
 QComboBox:disabled {{ color: #66655f; }}
 QComboBox::drop-down {{ border: none; width: 18px; subcontrol-position: center right; }}
@@ -31,7 +32,7 @@ QComboBox::down-arrow {{ image: url({chevron.as_posix()}); width: 11px; height: 
 QComboBox QAbstractItemView {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER};
     selection-background-color: #45443f; outline: none; padding: 4px; }}
 QFrame#composer {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 18px; }}
-QTextEdit#input {{ background: transparent; border: none; color: {TEXT}; font-size: 10.5pt;
+QTextEdit#input {{ background: transparent; border: none; color: {TEXT}; font-size: {pt(10.5)}pt;
     selection-background-color: #5a4636; }}
 QToolButton#send {{ background: {ACCENT}; border: none; border-radius: 9px; }}
 QToolButton#send:hover {{ background: #e08a6c; }}
@@ -50,8 +51,8 @@ QPushButton#deny {{ background: #3a3a37; color: {TEXT}; border: none; border-rad
     padding: 6px 16px; font-weight: 600; }}
 QPushButton#deny:hover {{ background: #47463f; }}
 QFrame#section {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 14px; }}
-QLabel#sectionTitle {{ font-family: '{SERIF}'; font-size: 12pt; }}
-QLabel#muted {{ color: #a3a199; font-size: 9pt; }}
+QLabel#sectionTitle {{ font-family: '{SERIF}'; font-size: {pt(12)}pt; }}
+QLabel#muted {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QPushButton#secondary {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;
     padding: 6px 14px; font-weight: 600; }}
 QPushButton#secondary:hover {{ background: #47463f; }}

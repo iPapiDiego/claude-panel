@@ -46,7 +46,10 @@ redimensionado sin marco.
 
 ## `theme/`
 
-- `palette.py`: fuentes (`Inter Variable`, `Noto Serif`, `JetBrains Mono`), colores, `SHADOW`, `RADIUS` y `level_color`.
+- `palette.py`: colores, `SHADOW`, `RADIUS` y `level_color`.
+- `fonts.py`: fuentes del sistema. `load()` lee la fuente general y la monoespaciada de Plasma
+  (Preferencias del sistema > Fuentes). Los tamaños del código están pensados para una base de 10 pt
+  y se escalan con `pt()`, `ui()`, `mono()` y `serif()`. Los títulos y respuestas usan `SERIF` (Noto Serif) por diseño.
 - `icons.py`: iconos de línea estilo Lucide en `PATHS`. `icon()`, `hover_icon()` y `write_file_assets()`.
 - `style.py`: `stylesheet()`. Las reglas usan `objectName` (`#composer`, `#send`, `#permission`…).
 

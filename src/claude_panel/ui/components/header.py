@@ -5,6 +5,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
 from claude_panel.config import APP_ICON
+from claude_panel.theme import fonts
 from claude_panel.theme.palette import MUTED
 from claude_panel.ui.helpers import icon_button
 
@@ -57,7 +58,7 @@ class Header(QFrame):
 
     def set_status(self, text: str, color: str) -> None:
         self._status.setText(text)
-        self._dot.setStyleSheet(f"color:{color}; font-size:8pt;")
+        self._dot.setStyleSheet(f"color:{color}; font-size:{fonts.pt(8)}pt;")
 
     def mousePressEvent(self, e):
         handle = self.window().windowHandle()

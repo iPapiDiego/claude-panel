@@ -3,11 +3,12 @@
 import re
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QGuiApplication, QPainter, QPainterPath, QPixmap, QTextDocument
+from PySide6.QtGui import QFontDatabase, QGuiApplication, QPainter, QPainterPath, QPixmap, QTextDocument
 from PySide6.QtWidgets import QToolButton
 
+from claude_panel.theme import fonts
 from claude_panel.theme.icons import hover_icon
-from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MONO, MUTED, TEXT
+from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MUTED, TEXT
 
 
 def icon_button(
@@ -55,5 +56,8 @@ def markdown_to_html(md: str, color: str = TEXT) -> str:
         html,
         flags=re.S,
     )
-    html = re.sub(r"font-family:'[^']*Mono[^']*';", f"font-family:'{MONO}'; font-size:9pt; color:{CODE_TEXT};", html)
+    code_style = f"font-family:'{fonts.mono_family()}'; font-size:{fonts.pt(9)}pt; color:{CODE_TEXT};"
+    # Qt marks code with the system fixed font; older/other setups use a "*Mono*" family.
+    fixed = re.escape(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family())
+    html = re.sub(rf"font-family:'(?:{fixed}|[^']*mono[^']*)';", code_style, html, flags=re.I)
     return f'<div style="color:{color}; line-height:140%;">{html}</div>'

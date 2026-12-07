@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from claude_panel.core.history import SessionEntry
-from claude_panel.theme.palette import SERIF
+from claude_panel.theme.fonts import SERIF, pt
 
 
 class HistoryView(QWidget):
@@ -15,7 +15,7 @@ class HistoryView(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
         title = QLabel("Conversaciones")
-        title.setStyleSheet(f"font-family:'{SERIF}'; font-size:12pt; padding: 4px 22px;")
+        title.setStyleSheet(f"font-family:'{SERIF}'; font-size:{pt(12)}pt; padding: 4px 22px;")
         self._list = QListWidget()
         self._list.setWordWrap(True)
         self._list.itemClicked.connect(self._clicked)
