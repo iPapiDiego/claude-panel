@@ -8,10 +8,17 @@ import time
 
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QMessageBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from claude_panel import config
-from claude_panel.core import history, prefs
+from claude_panel.core import history, prefs, window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.usage import read_cache
 from claude_panel.system.capture import RegionCapture
@@ -54,11 +61,11 @@ class MainWindow(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
         self.setMinimumSize(380, 460)
-        # Initial size from the screen; scripts/toggle.sh (KWin) then docks it top-right.
-        area = QGuiApplication.primaryScreen().availableGeometry()
-        self.resize(480, max(600, area.height() - 50))
-
         self.prefs = prefs.load()
+        # The app picks its size (Ajustes > Ventana); scripts/toggle.sh (KWin) docks it top-right.
+        self._width_key = self.prefs.get("window_width", window_size.DEFAULT_WIDTH)
+        self._height_mode = self.prefs.get("window_height", window_size.DEFAULT_HEIGHT)
+        self._requested_size = (0, 0)
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
         mode = self.prefs.get("permission_mode", config.DEFAULT_PERMISSION_MODE)
@@ -75,6 +82,15 @@ class MainWindow(QWidget):
         self._bridge = None  # created right after the window shows (see _ensure_bridge)
 
         self._build(model, effort)
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.setInterval(30)  # many messages at once: resize only once
+        self._fit_timer.timeout.connect(self._fit_size)
+        self.chat.verticalScrollBar().rangeChanged.connect(self._fit_timer.start)
+        self.pages.currentChanged.connect(self._fit_timer.start)
+        self.settings.set_window_size(self._width_key, self._height_mode)
+        self.settings.window_size_changed.connect(self._set_window_size)
+        self._fit_size()
         self._idle = QTimer(self)
         self._idle.setSingleShot(True)
         self._idle.setInterval(IDLE_SUSPEND_MS)
@@ -106,7 +122,7 @@ class MainWindow(QWidget):
     def _build(self, model: str, effort: str) -> None:
         outer = QVBoxLayout(self)
         outer.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
-        card = QFrame()
+        card = self._card = QFrame()
         card.setObjectName("card")
         shadow = QGraphicsDropShadowEffect(card)
         shadow.setBlurRadius(SHADOW * 2)
@@ -469,6 +485,29 @@ class MainWindow(QWidget):
         if self.isActiveWindow() and not self.isMinimized():
             return
         notify(title, body, config.APP_ICON, on_open=config.TOGGLE_SCRIPT)
+
+    # ------------------------------------------------------------ size
+    def _set_window_size(self, width_key: str, height_mode: str) -> None:
+        self._width_key, self._height_mode = width_key, height_mode
+        self._save_pref("window_width", width_key)
+        self._save_pref("window_height", height_mode)
+        self._fit_size()
+
+    def _fit_size(self) -> None:
+        """Size the window for the chat: compact, growing as it fills up.
+
+        History and settings keep the current size and scroll.
+        """
+        if self.pages.currentWidget() is not self.chat:
+            return
+        content = self.chat.widget().sizeHint().height()
+        chrome = max(0, self._card.height() - self.pages.height()) or self._card.sizeHint().height()
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        height = window_size.target_height(self._height_mode, chrome, content, screen.availableGeometry().height())
+        size = (window_size.card_width(self._width_key) + 2 * SHADOW, height + 2 * SHADOW)
+        if size != self._requested_size:  # ask once per change: no fight with KWin
+            self._requested_size = size
+            self.resize(*size)
 
     # ------------------------------------------------------------ frameless resize
     def _edges(self, pos) -> Qt.Edges:

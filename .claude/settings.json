@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "codebase-memory-mcp cli --quiet index_repository --repo-path \"$CLAUDE_PROJECT_DIR\" </dev/null >/dev/null 2>&1 || true",
+            "timeout": 60,
+            "statusMessage": "Reindexando el grafo de código…"
+          }
+        ]
+      }
+    ]
+  }
+}

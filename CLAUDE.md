@@ -17,6 +17,32 @@ cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
 Venv: `uv venv --system-site-packages venv`, luego `uv pip install -e . ruff pytest`.
 PySide6 viene de Fedora (`python3-pyside6`), no del venv.
 
+## Grafo de código (codebase-memory) — obligatorio
+
+Este repo está indexado con **codebase-memory-mcp**. Úsalo primero para todo lo estructural;
+grep y leer archivos enteros quedan como respaldo.
+
+- **Al empezar** (o tras compactar): `list_projects` y elige el proyecto cuyo `root_path` es
+  este repo; luego `index_status`. Si no está indexado o está desactualizado, reindexa.
+- **Buscar:** `search_graph(name_pattern=...)` para clases, funciones y métodos;
+  `search_code` para texto. Lee solo lo necesario con `get_code_snippet`, no el archivo entero.
+- **Antes de modificar algo:** `trace_path(direction="both")` sobre lo que vas a tocar para ver
+  quién lo llama y qué llama. Si cambias una firma, una señal o un método público, revisa todos
+  los que llegan a él.
+- **Arquitectura y calidad:** `get_architecture` para la vista general; código muerto con
+  `search_graph(max_degree=0, exclude_entry_points=true)`.
+- **Antes de commitear:** `detect_changes()` para ver qué símbolos afecta el diff y comprobar
+  que las pruebas cubren esa zona.
+- **Cobertura:** cuando tengas los archivos candidatos, llama una vez a `check_index_coverage`.
+  Si reporta huecos (parcial, excluido, desactualizado), lee esas zonas con Read o Grep antes
+  de fiarte del grafo. No afirmes "no se usa en ningún lado" solo con el grafo.
+- **Reindexar siempre tras cambios:** `.claude/settings.json` tiene un hook que reindexa tras
+  cada Edit/Write (~1 s). Si cambias archivos de otra forma (Bash, `git pull`, mover o borrar
+  archivos), reindexa a mano:
+  `codebase-memory-mcp cli --quiet index_repository --repo-path "$PWD" </dev/null`
+- Si las herramientas MCP no están conectadas en la sesión, usa el mismo comando `cli` con
+  la herramienta que necesites (`codebase-memory-mcp cli <tool> --help`).
+
 ## Arquitectura (resumen)
 
 - `src/claude_panel/core/`: lógica. **Nunca importa QtWidgets.** `bridge.py` es el único

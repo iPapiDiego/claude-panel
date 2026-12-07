@@ -24,14 +24,31 @@ for (const w of workspace.windowList()) {
 JSEOF
   qdbus-qt6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript claude-panel-toggle >/dev/null
 else
-  # Resident KWin script: when the window appears, dock it top-right of its screen,
-  # full height (works for any resolution and scale factor).
+  # Resident KWin script: dock the window top-right of its screen. The app picks its own
+  # size (Ajustes > Ventana) and grows with the chat; when it resizes itself, keep its
+  # top-right corner in place (not while the user drags or resizes it by hand).
   kwin_js claude-panel-dock <<'JSEOF'
 function dock(w) {
   if (!w || w.resourceClass !== "claude-panel") return;
   const a = workspace.clientArea(KWin.PlacementArea, w);
-  const width = Math.max(480, Math.min(640, Math.round(a.width * 0.25)));
-  w.frameGeometry = { x: a.x + a.width - width, y: a.y + 4, width: width, height: a.height - 8 };
+  const g = w.frameGeometry;
+  w.frameGeometry = { x: a.x + a.width - g.width, y: a.y + 4, width: g.width,
+                      height: Math.min(g.height, a.height - 8) };
+  let last = w.frameGeometry;
+  w.frameGeometryChanged.connect(function () {
+    const now = w.frameGeometry;
+    if (w.move || w.resize) { last = now; return; }  // the user is in control
+    const sizeChanged = now.width !== last.width || now.height !== last.height;
+    const right = last.x + last.width;
+    if (sizeChanged && (now.x !== right - now.width || now.y !== last.y)) {
+      const area = workspace.clientArea(KWin.PlacementArea, w);
+      const height = Math.min(now.height, area.y + area.height - last.y - 4);
+      last = { x: right - now.width, y: last.y, width: now.width, height: height };
+      w.frameGeometry = last;
+      return;
+    }
+    last = now;
+  });
 }
 workspace.windowAdded.connect(dock);
 JSEOF

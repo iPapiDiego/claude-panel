@@ -31,6 +31,7 @@ QComboBox::drop-down {{ border: none; width: 18px; subcontrol-position: center r
 QComboBox::down-arrow {{ image: url({chevron.as_posix()}); width: 11px; height: 11px; }}
 QComboBox QAbstractItemView {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER};
     selection-background-color: #45443f; outline: none; padding: 4px; }}
+QComboBox#setting {{ border: 1px solid {BORDER}; color: {TEXT}; }}
 QFrame#composer {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 18px; }}
 QTextEdit#input {{ background: transparent; border: none; color: {TEXT}; font-size: {pt(10.5)}pt;
     selection-background-color: #5a4636; }}

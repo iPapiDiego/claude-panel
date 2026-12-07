@@ -1,8 +1,20 @@
 """Settings screen: Claude account and connectors (MCP)."""
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
+from claude_panel.core import window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.theme.fonts import SERIF, pt
 from claude_panel.theme.icons import icon
@@ -22,6 +34,7 @@ class SettingsView(QWidget):
     refresh_requested = Signal()
     mcp_refresh_requested = Signal()
     auto_read_only_changed = Signal(bool)
+    window_size_changed = Signal(str, str)  # (width key, height mode)
 
     def __init__(self):
         super().__init__()
@@ -30,6 +43,7 @@ class SettingsView(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # content wraps to the width
         body = QWidget()
         scroll.setWidget(body)
         outer.addWidget(scroll)
@@ -82,6 +96,7 @@ class SettingsView(QWidget):
             buttons.addWidget(b)
         col.addLayout(buttons)
         lay.addWidget(section)
+        lay.addWidget(self._build_window())
         lay.addWidget(self._build_permissions())
         lay.addWidget(self._build_mcp())
         lay.addStretch()
@@ -107,6 +122,52 @@ class SettingsView(QWidget):
             self._login.setText("Iniciar sesión")
             self._logout.hide()
 
+    def _build_window(self) -> QFrame:
+        section = QFrame()
+        section.setObjectName("section")
+        col = QVBoxLayout(section)
+        col.setContentsMargins(14, 12, 14, 12)
+        col.setSpacing(6)
+        head = QHBoxLayout()
+        pic = QLabel()
+        pic.setPixmap(icon("window", ACCENT, 16).pixmap(16, 16))
+        heading = QLabel("Ventana")
+        heading.setObjectName("sectionTitle")
+        head.addWidget(pic)
+        head.addWidget(heading, 1)
+        col.addLayout(head)
+        form = QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        self.width_combo = QComboBox()
+        for key, (label, px) in window_size.WIDTHS.items():
+            self.width_combo.addItem(f"{label} ({px} px)", key)
+        self.height_combo = QComboBox()
+        for key, label in window_size.HEIGHTS.items():
+            self.height_combo.addItem(label, key)
+        for combo in (self.width_combo, self.height_combo):
+            combo.setObjectName("setting")
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(8)  # long labels must not widen the page
+            combo.setCursor(Qt.PointingHandCursor)
+            combo.currentIndexChanged.connect(self._window_size_changed)
+        form.addRow("Ancho", self.width_combo)
+        form.addRow("Alto", self.height_combo)
+        col.addLayout(form)
+        note = QLabel("También puedes estirarla con el mouse desde los bordes.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        col.addWidget(note)
+        return section
+
+    def set_window_size(self, width: str, height: str) -> None:
+        for combo, value in ((self.width_combo, width), (self.height_combo, height)):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(value)))
+            combo.blockSignals(False)
+
+    def _window_size_changed(self) -> None:
+        self.window_size_changed.emit(self.width_combo.currentData(), self.height_combo.currentData())
+
     def _build_permissions(self) -> QFrame:
         section = QFrame()
         section.setObjectName("section")
@@ -121,7 +182,7 @@ class SettingsView(QWidget):
         head.addWidget(pic)
         head.addWidget(heading, 1)
         col.addLayout(head)
-        self.auto_read_only = QCheckBox("Aprobar solos los comandos que solo leen información")
+        self.auto_read_only = QCheckBox("Aprobar solos los comandos de solo lectura")
         self.auto_read_only.setChecked(True)
         self.auto_read_only.toggled.connect(self.auto_read_only_changed.emit)
         col.addWidget(self.auto_read_only)

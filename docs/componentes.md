@@ -13,6 +13,7 @@
 | `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
 | `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Lista blanca de programas, subcomandos (`systemctl status`, `dnf list`…) y flags peligrosos. |
 | `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza los skills del repo en la sesión). |
+| `window_size.py` | Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`auto` crece con la conversación, `full` todo el alto) y `target_height(mode, chrome, content, available)`. |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
 
 ## `ui/components/`
@@ -39,14 +40,18 @@
 |---|---|
 | `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
 | `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
-| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Conectores (MCP)» con su estado. | `show_status(status)`, `show_mcp(servers)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
+| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Conectores (MCP)» con su estado. | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
 | `Welcome` | Logo y «Buenas tardes, Nombre». |
 
 ## `ui/window.py` · `MainWindow`
 
 Monta todo y conecta señales. Crea el `ClaudeBridge` de forma diferida (150 ms después de mostrarse) y a los 5 min sin uso lo suspende (`IDLE_SUSPEND_MS`); al volver a activarse la ventana lo despierta. Gestiona el estado (ocupado, texto de estado), las
 preferencias, las notificaciones, la captura (minimiza, Spectacle, restaura) y el
-redimensionado sin marco.
+redimensionado sin marco. `_fit_size` elige el tamaño según Ajustes > Ventana: en modo automático
+empieza en 600 px de alto y crece con la conversación hasta el alto de la pantalla. Historial y Ajustes mantienen el tamaño
+y hacen scroll.
+`scripts/toggle.sh` (KWin) solo la coloca arriba a la derecha y mantiene el borde derecho fijo
+cuando la app cambia su ancho.
 
 ## `theme/`
 
