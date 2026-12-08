@@ -43,7 +43,7 @@ jobs:
       - name: Install
         # On macOS PySide6 is a dependency in pyproject.toml.
         run: |
-          uv venv
+          uv venv --managed-python  # as the installer: a framework Python is another app
           uv pip install -e . pytest
       - name: PySide6 (from the system on Fedora, from PyPI here)
         if: runner.os == 'Linux'

@@ -5,6 +5,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import uuid
 
 import pytest
@@ -437,6 +438,9 @@ def test_linux_has_no_icon_and_closes_as_before(make_window):
 
 
 @pytest.mark.skipif(shutil.which("osascript") is None, reason="needs the Objective-C runtime (macOS)")
+@pytest.mark.skipif(
+    bool(sysconfig.get_config_var("PYTHONFRAMEWORK")), reason="a framework Python runs inside Python.app"
+)
 def test_a_python_process_outside_an_app_cannot_post_notifications():
     from claude_panel.system import macos
 

@@ -10,6 +10,7 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,10 @@ spec.loader.exec_module(mac_setup)
 
 TEMPLATE = config.ROOT / "templates" / "session-CLAUDE.macos.md"
 LABEL = "io.github.claudepanel"
+# A python.org (framework) Python is another app to macOS: the installer rightly rebuilds a venv made from it.
+framework_python = pytest.mark.skipif(
+    bool(sysconfig.get_config_var("PYTHONFRAMEWORK")), reason="the tests' Python is a framework build"
+)
 
 
 # ------------------------------------------------------------ what is generated
@@ -183,6 +188,8 @@ def machine(tmp_path):
 def test_a_missing_tool_installs_nothing(machine, missing, hint):
     if any((Path(d) / missing).exists() for d in ("/opt/homebrew/bin", "/usr/local/bin")):
         pytest.skip(f"{missing} is installed system-wide")
+    if missing == "uv" and any((Path(d) / "brew").exists() for d in ("/opt/homebrew/bin", "/usr/local/bin")):
+        hint = "brew install uv"  # with Homebrew it offers that instead
     (machine.bin / missing).unlink()
     out = machine.run("install.sh")
     assert out.returncode == 1 and hint in out.stdout, out.stdout + out.stderr
@@ -215,6 +222,7 @@ def test_install(machine):
 
 @mac_only
 @pytest.mark.slow
+@framework_python
 def test_running_it_again_updates_without_touching_the_notes(machine):
     assert machine.run("install.sh").returncode == 0
     (machine.session / "CLAUDE.md").write_text("mis notas")
