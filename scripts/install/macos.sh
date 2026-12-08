@@ -1,9 +1,9 @@
 #!/bin/bash
 # Install the Claude chat window on macOS (menu bar icon). No sudo, and it installs no tools
 # by itself: it says what is missing. Run it again to update. Works with the bash 3.2 of macOS.
-# Usage: scripts/install-mac.sh [--no-autostart | --autostart]
+# Usage: scripts/install.sh [--no-autostart | --autostart]   (it detects the system and runs this)
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 SESSION="${XDG_STATE_HOME:-$HOME/.local/state}/claude-panel/session"
 APP="$HOME/Applications/Claude Panel.app"
 LABEL="io.github.claudepanel"
@@ -13,7 +13,7 @@ LOG="$HOME/Library/Logs/claude-panel.log"
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 fail() { printf '  \033[31m✗\033[0m %s\n' "$*"; }
 usage() {
-  echo "Uso: scripts/install-mac.sh [--no-autostart | --autostart]"
+  echo "Uso: scripts/install.sh [--no-autostart | --autostart]"
   echo "  --no-autostart  no abrir la app al iniciar sesión (se recuerda al actualizar)"
   echo "  --autostart     volver a abrirla al iniciar sesión"
 }
@@ -40,7 +40,7 @@ if [ -z "$AUTOSTART" ]; then  # an update keeps what was chosen
 fi
 
 if [ "$(uname -s)" != Darwin ]; then
-  fail "Este instalador es para macOS. En Fedora usa scripts/install.sh"
+  fail "Este instalador es para macOS. Usa scripts/install.sh, que detecta tu sistema."
   exit 1
 fi
 
@@ -101,9 +101,9 @@ DOMAIN="gui/$(id -u)"
 launchctl bootout "$DOMAIN/$LABEL" >/dev/null 2>&1 || true  # stop it before replacing the app
 
 if [ "$AUTOSTART" = yes ]; then
-  "$VPY" "$ROOT/scripts/mac_setup.py" --root "$ROOT" --app "$APP" --session "$SESSION" --agent "$AGENT" --log "$LOG"
+  "$VPY" "$ROOT/scripts/install/mac_setup.py" --root "$ROOT" --app "$APP" --session "$SESSION" --agent "$AGENT" --log "$LOG"
 else
-  "$VPY" "$ROOT/scripts/mac_setup.py" --root "$ROOT" --app "$APP" --session "$SESSION"
+  "$VPY" "$ROOT/scripts/install/mac_setup.py" --root "$ROOT" --app "$APP" --session "$SESSION"
 fi
 
 echo "== Abrir al iniciar sesión"
@@ -119,7 +119,7 @@ if [ "$AUTOSTART" = yes ]; then
   fi
 else
   rm -f "$AGENT"
-  ok "desactivado (para activarlo: scripts/install-mac.sh --autostart)"
+  ok "desactivado (para activarlo: scripts/install.sh --autostart)"
 fi
 
 echo

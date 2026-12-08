@@ -1,0 +1,47 @@
+name: Release
+
+# Pushing a tag vX.Y.Z publishes that version: the .dmg for Apple silicon and its checksum
+# (see docs/publicar-version.md). The apps already installed offer it by themselves.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write  # create the release
+
+jobs:
+  dmg:
+    runs-on: macos-latest  # Apple silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: La etiqueta coincide con la versión de pyproject.toml
+        run: |
+          version=$(uv run --no-project python -c \
+            'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con la versión $version de pyproject.toml"
+            exit 1
+          fi
+      - name: Pruebas
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          uv venv
+          uv pip install -e . pytest
+          uv run --no-sync pytest -q -m ""
+      - name: Construir el .dmg
+        run: scripts/build-dmg.sh
+      - name: Arrancar la app empaquetada
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: '"build/dist/Claude Panel.app/Contents/MacOS/claude-panel" --self-test'
+      - name: Publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Claude Panel ${GITHUB_REF_NAME#v}" \
+            dist/claude-panel-*-arm64.dmg dist/claude-panel-*-arm64.dmg.sha256

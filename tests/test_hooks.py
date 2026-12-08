@@ -13,7 +13,10 @@ from conftest import program
 HOOKS = config.ROOT / ".claude" / "hooks"
 TOOLS = ("bash", "cat", "git", "grep", "jq", "rm", "sort", "tail", "touch", "xargs")
 
-pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="the hooks need jq")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("jq") is None, reason="the hooks need jq"),
+    pytest.mark.slow,  # every test runs the real hook scripts and git: CI, and `pytest -m ""` when they change
+]
 
 # a `stat` that understands only one of the two syntaxes, whatever this machine has (`date -r` is in both)
 STAT = """[ "$1" = "{option}" ] || exit 1

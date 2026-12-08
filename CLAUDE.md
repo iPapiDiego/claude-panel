@@ -17,9 +17,11 @@ Python 3.12+, PySide6 (Qt 6) y Claude Agent SDK. Documentación en `docs/`. Mejo
 venv/bin/ruff check src tests scripts  # lint
 venv/bin/ruff format src tests scripts # formato
 venv/bin/pytest -q                     # pruebas rápidas (sin interfaz, offscreen)
-venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores); es lo que corre CI
+venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores, hooks, self-test); es lo que corre CI
+scripts/build-dmg.sh                   # solo macOS (arm64): dist/claude-panel-X.Y.Z-arm64.dmg y .sha256
 
 # Linux
+scripts/install.sh                     # instalar o actualizar (detecta el sistema)
 scripts/toggle.sh                      # abrir / ocultar la app instalada
 kill "$(cat "$XDG_RUNTIME_DIR/claude-panel.pid")"; scripts/toggle.sh   # reiniciar tras un cambio
 cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
@@ -31,12 +33,16 @@ PySide6 viene de Fedora (`python3-pyside6`), no del venv.
 En macOS:
 
 ```bash
-scripts/install-mac.sh                 # crea el venv (PySide6 de pip) y el .app; repetirlo actualiza
+scripts/install.sh                     # crea el venv (PySide6 de pip) y el .app; repetirlo actualiza
 uv pip install --python venv/bin/python ruff pytest
 pkill -f 'Claude Panel.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Claude Panel.app"   # reiniciar
 cat ~/Library/Logs/claude-panel.log    # solo si la abrió el arranque automático; si no, ciérrala
 venv/bin/python -m claude_panel        # y lánzala desde la terminal para ver los errores
+"build/dist/Claude Panel.app/Contents/MacOS/claude-panel" --self-test   # probar la app empaquetada (tras build-dmg.sh)
 ```
+
+La app de macOS también se reparte como `.dmg` sin firma de Apple y se actualiza sola: sacar una versión
+(`git tag vX.Y.Z`) está en `docs/publicar-version.md`; cómo funciona, en `docs/arquitectura.md` («App empaquetada»).
 
 ## Grafo de código (codebase-memory) — obligatorio
 
@@ -76,8 +82,12 @@ grep y leer archivos enteros quedan como respaldo.
 - `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
   cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
   (Objective-C con `ctypes`) y `single_instance.py`.
-- `scripts/`: en Linux, `toggle.sh` (KWin JS: abrir/ocultar y colocar la ventana) e `install.sh`. En macOS,
-  `install-mac.sh`, `uninstall-mac.sh` y `mac_setup.py` (notas, `.app` y LaunchAgent).
+- Empaquetada (`config.FROZEN`): `config.ROOT` es la carpeta de recursos dentro del `.app`; nunca asumas que `ROOT` es el repo
+  ni que hay `.git`. `config.APP_BUNDLE` y `config.VERSION` (de `pyproject.toml`, única fuente). Lo que solo existe en la app
+  empaquetada (primer arranque, actualizaciones) cuelga de `if config.APP_BUNDLE`.
+- `scripts/`: `build-dmg.sh` y `claude-panel.spec` construyen el `.dmg`. `install.sh` y `uninstall.sh` solo detectan el sistema (con `dispatch.sh`, en bash 3.2) y
+  ejecutan `install/{linux,macos}.sh` o `uninstall/{linux,macos}.sh`. `install/mac_setup.py` escribe las
+  notas, el `.app` y el LaunchAgent. `toggle.sh` (solo Linux, KWin JS) abre, oculta y coloca la ventana.
 
 ## Reglas
 
@@ -109,7 +119,7 @@ grep y leer archivos enteros quedan como respaldo.
   cambios sin commitear y avisa de qué quedó listo. Cuando lo pida: siempre en `main`, sin
   ramas, un commit por cambio lógico (Conventional Commits).
 - Antes de dar un cambio por terminado (y antes de commitear, si lo pide): `ruff check`,
-  `ruff format` y `pytest` (`pytest -m ""` antes de commitear o si tocaste `scripts/`).
+  `ruff format` y `pytest` (`pytest -m ""` antes de commitear o si tocaste `scripts/` o `.claude/hooks/`).
 
 ## Verificar cambios de UI
 

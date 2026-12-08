@@ -15,43 +15,92 @@ Usa también tus conectores de claude.ai y los MCP que agregues con `claude mcp 
 
 Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC.
 
-## Instalar en Fedora (KDE)
+## Instalar en macOS
+
+Lo normal en macOS es la app en un `.dmg`: no hace falta Python, `uv` ni clonar nada.
+Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
+
+1. Instala [Claude Code](https://claude.ai/code) e inicia sesión (una vez):
+
+   ```bash
+   curl -fsSL https://claude.ai/install.sh | bash
+   claude    # dentro: /login, luego /exit
+   ```
+
+2. Descarga `claude-panel-X.Y.Z-arm64.dmg` de [Releases](https://github.com/iPapiDiego/claude-panel/releases/latest),
+   ábrelo y **arrastra Claude Panel a Aplicaciones**. Ábrela desde ahí, no desde el `.dmg`.
+3. **El primer arranque:** la app no tiene firma de desarrollador de Apple (ni notarización), así que macOS la
+   bloquea la primera vez. Abre *Ajustes del Sistema > Privacidad y seguridad*, baja hasta el aviso de
+   «Claude Panel» y pulsa **Abrir igualmente**. O, desde la terminal, antes de abrirla:
+   `xattr -dr com.apple.quarantine "/Applications/Claude Panel.app"`.
+   Es solo esa vez: las actualizaciones que ella misma instala no vuelven a pedirlo.
+4. Aparece el icono en la barra de menús. En el primer arranque la app prepara sus notas y skills, y se pone
+   para **abrirse al iniciar sesión** (oculta: solo el icono). Se quita en *Ajustes > Aplicación*.
+
+El uso (abrir, atajo de teclado, permisos de macOS, registro) es el de [«En macOS»](#en-macos), más abajo.
+
+### Actualizar la app del `.dmg`
+
+En *Ajustes > Aplicación* la app avisa de una versión nueva (un punto en el icono de Ajustes, y «Versión X
+disponible» con sus notas) y la instala con **Actualizar**: la descarga, comprueba su SHA-256, reemplaza la app y
+se vuelve a abrir. Busca una vez al día; **Buscar actualizaciones** lo hace al momento. Solo se baja de los
+Releases de este repositorio. Si la app está en una carpeta donde no puede reemplazarse, abre la página del
+Release para que la bajes tú. Si Claude está respondiendo, espera a que termine.
+
+Si la abres desde el `.dmg` montado (o macOS la ejecuta aislada tras descargarla), avisa «Mueve Claude Panel a
+Aplicaciones» y no se actualiza ni se abre al iniciar sesión hasta entonces.
+
+### Desinstalar la app del `.dmg`
+
+Desactiva «Abrir al iniciar sesión» en Ajustes, elige «Salir» en su menú y arrastra Claude Panel a la
+papelera. Tus notas, preferencias y caché quedan en `~/.local/state/claude-panel`, `~/.config/claude-panel` y
+`~/.cache/claude-panel`; bórralos a mano si no los quieres. El historial lo guarda Claude Code en `~/.claude`.
+Si antes la instalaste con el script, corre primero `scripts/uninstall.sh`: así no quedan dos apps iguales.
+
+## Instalar con el script (Fedora; en macOS, para desarrollar)
+
+Un solo comando para Fedora (KDE Plasma 6) y macOS: `scripts/install.sh` detecta el sistema.
+Primero, los requisitos de tu sistema (una vez).
+
+En Fedora:
 
 ```bash
-# requisitos (una vez)
 sudo dnf install python3-pyside6 qt6-qttools spectacle uv
 curl -fsSL https://claude.ai/install.sh | bash   # Claude Code
 claude    # dentro: /login  con tu cuenta, luego /exit
+```
 
-# la app (repo privado: antes, gh auth login)
+En macOS necesitas [Claude Code](https://claude.ai/code) con la sesión iniciada y [uv](https://docs.astral.sh/uv/).
+No usa `sudo` ni Homebrew.
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash     # Claude Code
+claude                                             # dentro: /login, luego /exit
+curl -LsSf https://astral.sh/uv/install.sh | sh    # uv (o: brew install uv)
+uv python install 3.12                             # el Python que usará la app
+```
+
+Luego, la app (igual en los dos):
+
+```bash
 gh repo clone iPapiDiego/claude-panel ~/.local/share/claude-panel
 cd ~/.local/share/claude-panel
 scripts/install.sh
 ```
 
+En otro Linux, o sin KDE Plasma, el instalador no toca nada (`--force` lo intenta igualmente).
+`scripts/install.sh --help` muestra todas las opciones.
+
+### En Fedora
+
 Se abre con el icono de la barra o con **Meta+C**.
 
-## Instalar en macOS
+### En macOS
 
-Necesitas [Claude Code](https://claude.ai/code) con la sesión iniciada y [uv](https://docs.astral.sh/uv/).
-No usa `sudo` ni Homebrew.
-
-```bash
-# requisitos (una vez)
-curl -fsSL https://claude.ai/install.sh | bash     # Claude Code
-claude                                             # dentro: /login, luego /exit
-curl -LsSf https://astral.sh/uv/install.sh | sh    # uv (o: brew install uv)
-uv python install 3.12                             # el Python que usará la app
-
-# la app (repo privado: antes, gh auth login)
-gh repo clone iPapiDiego/claude-panel ~/.local/share/claude-panel
-cd ~/.local/share/claude-panel
-scripts/install-mac.sh
-```
-
-El instalador crea el `venv`, la app `~/Applications/Claude Panel.app` y un arranque al iniciar sesión
-(oculta: solo el icono en la barra de menús). Para no arrancarla sola: `scripts/install-mac.sh --no-autostart`.
-Clónalo fuera de Documentos, Escritorio y Descargas; si no, macOS pedirá permiso para leer esa carpeta.
+El script es para **desarrollar** en el repositorio (la app del `.dmg` ya trae todo). El instalador crea el `venv`, la app `~/Applications/Claude Panel.app` y un arranque al iniciar sesión
+(oculta: solo el icono en la barra de menús). Para no arrancarla sola: `scripts/install.sh --no-autostart`
+(`--autostart` la vuelve a activar). Clónalo fuera de Documentos, Escritorio y Descargas; si no, macOS
+pedirá permiso para leer esa carpeta.
 
 - **Abrir:** clic en el icono de la barra de menús, o «Claude Panel» en Spotlight. Clic derecho: Abrir, Nuevo chat, Salir.
   Al ocultarla vuelves a la app en la que estabas.
@@ -60,24 +109,27 @@ Clónalo fuera de Documentos, Escritorio y Descargas; si no, macOS pedirá permi
 - **Permisos de macOS:** pulsa «Permitir» cuando pregunte por las notificaciones (hasta entonces los avisos
   salen a nombre de «Editor de Scripts»). La captura necesita «Grabación de pantalla».
 - **Registro:** `~/Library/Logs/claude-panel.log` (cuando arranca al iniciar sesión).
-- **Desinstalar:** `scripts/uninstall-mac.sh` conserva tus notas y preferencias; con `--purge-data` también las borra.
 
 ## Actualizar
 
-En Fedora:
+La app del `.dmg` se actualiza sola (arriba). Con el script, en los dos sistemas, el instalador se vuelve a correr (respeta tus notas y, en macOS, tu elección de arranque):
 
 ```bash
 cd ~/.local/share/claude-panel && git pull && scripts/install.sh
-pkill -f '[c]laude_panel'     # se vuelve a abrir con Meta+C
 ```
 
-En macOS, el instalador se vuelve a correr (respeta tus notas y tu elección de arranque):
+Luego reinicia la app: en Fedora, `pkill -f '[c]laude_panel'` y ábrela con Meta+C; en macOS, si la habías
+abierto a mano, ciérrala con «Salir» y ábrela otra vez.
+
+## Desinstalar (script)
 
 ```bash
-cd ~/.local/share/claude-panel && git pull && scripts/install-mac.sh
+cd ~/.local/share/claude-panel && scripts/uninstall.sh
 ```
 
-Si la habías abierto a mano, ciérrala con «Salir» y ábrela otra vez.
+Conserva tus notas, preferencias y caché; con `--purge-data` también las borra. El historial de chats lo guarda
+Claude Code en `~/.claude` y no se toca. En Fedora, el icono de la barra se quita a mano (clic derecho en el
+panel → «Entrar en modo de edición» → «Quitar» sobre el icono de Claude).
 
 ## Estructura
 
@@ -87,12 +139,13 @@ src/claude_panel/
   ui/          components/ (piezas), views/ (pantallas), window.py (las une)
   theme/       colores, iconos y estilo
   system/      notificaciones y captura
-scripts/       toggle.sh (abrir/ocultar con KWin), install.sh; macOS: install-mac.sh, uninstall-mac.sh
+scripts/       install.sh y uninstall.sh (detectan el sistema; lo de cada uno en install/ y uninstall/),
+               toggle.sh (abrir/ocultar con KWin), build-dmg.sh y claude-panel.spec (el .dmg de macOS)
 docs/          arquitectura, componentes, cómo agregar funciones y decisiones
 tests/         pruebas (pytest)
 ```
 
-Más detalle en [`docs/`](docs/). Para programar con Claude, mira [`CLAUDE.md`](CLAUDE.md). Mejoras planeadas: [`ROADMAP.md`](ROADMAP.md).
+Más detalle en [`docs/`](docs/); cómo sacar una versión: [`docs/publicar-version.md`](docs/publicar-version.md). Para programar con Claude, mira [`CLAUDE.md`](CLAUDE.md). Mejoras planeadas: [`ROADMAP.md`](ROADMAP.md).
 
 ## Desarrollo
 
@@ -100,6 +153,7 @@ Más detalle en [`docs/`](docs/). Para programar con Claude, mira [`CLAUDE.md`](
 uv pip install --python venv/bin/python -e . ruff pytest
 venv/bin/ruff check src tests scripts && venv/bin/pytest -q    # rápidas
 venv/bin/pytest -q -m ""                                       # todas, como en CI (Linux y macOS)
+scripts/build-dmg.sh                                           # solo macOS: dist/claude-panel-X.Y.Z-arm64.dmg
 ```
 
 ## Opcional: medidores 5 h / semana al abrir

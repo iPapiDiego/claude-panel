@@ -103,7 +103,12 @@ class SettingsView(QWidget):
         lay.addWidget(self._build_permissions())
         lay.addWidget(self._build_mcp())
         lay.addStretch()
+        self._sections = lay
         self._confirming = False
+
+    def add_section(self, section: QWidget) -> None:
+        """Below the others (the packaged app adds its own)."""
+        self._sections.insertWidget(self._sections.count() - 1, section)  # before the stretch
 
     def show_status(self, status: AccountStatus) -> None:
         self._confirming = False

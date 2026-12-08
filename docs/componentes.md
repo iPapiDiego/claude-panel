@@ -18,12 +18,15 @@
 | `animation.py` | Cálculo de animaciones: `reveal_step` (cuántas letras mostrar por cuadro al escribir la respuesta) y `shimmer_weights` (brillo que recorre el texto de actividad). |
 | `scrolling.py` | Cálculo del scroll suave: `wheel_target` (destino de un giro de rueda, acumula giros rápidos) y `at_bottom`. |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
+| `version.py` | `read_version(root, app)`: la versión, del `Info.plist` de la app empaquetada o de `pyproject.toml`; `0.0.0` si no puede. |
+| `updates.py` | Qué Release instalar, sin red: `source(env)` (GitHub, o localhost con `CLAUDE_PANEL_UPDATE_URL`), `newer_release(json, actual, source)` → `Release` o `None` (ignora borradores, prereleases y sin `.dmg` + `.sha256`; solo URLs del repositorio), `is_newer`, `allowed_redirect`, `parse_sha256`, `is_due` (una vez al día). |
 
 ## `ui/components/`
 
 | Widget | Qué es | Señales / API |
 |---|---|---|
-| `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `set_close_hint(text)`, `show_chat()` |
+| `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `set_close_hint(text)`, `set_update_badge(bool)` (punto de «hay versión nueva» en el icono de Ajustes), `show_chat()` |
+| `AppSection` (solo la app empaquetada) | Ajustes > Aplicación: «Abrir al iniciar sesión», versión, «Buscar actualizaciones», aviso «Versión X disponible» con sus notas (texto plano) y «Actualizar». | `login_toggled(bool)`, `check_requested`, `install_requested`, `set_start_at_login(bool)` (no emite), `show_available`, `show_up_to_date`, `show_status`, `disable(reason)` |
 | `Tray` (solo macOS) | Icono de la barra de menús y su menú («Abrir», «Nuevo chat», «Salir»); muestra notificaciones. Recibe de fuera cómo saber si el clic fue derecho y cómo activar la app. | `toggle_requested`, `open_requested`, `new_chat_requested`, `quit_requested`, `message_clicked`, `show_message(title, body)`, `available()` |
 | `UsageStrip` / `UsageBar` | Medidores Contexto, 5 h y Semana. | `context.set_gauge(g)`, `set_limits({key: g})` |
 | `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo, candado de permisos (con aviso de color si no es «Preguntar») y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `mode_changed`, `set_mode`, `set_busy`, `add_image` |
@@ -48,8 +51,12 @@ Scroll suave: `ui/components/smooth_scroll.py` · `SmoothScroll(area)` anima la 
 |---|---|
 | `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
 | `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
-| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Conectores (MCP)» con su estado. | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
+| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Conectores (MCP)» con su estado. `add_section(widget)` añade al final una sección (la app empaquetada pone `AppSection`). | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
 | `Welcome` | Logo y «Buenas tardes, Nombre». |
+
+## `ui/app_updates.py` · `UpdateFlow`
+
+Une el `Updater` con `AppSection` y el punto del encabezado: cuándo buscar (`check_if_due`, cada hora se mira si toca; la búsqueda es diaria), qué mostrar, la descarga y el reinicio. Si Claude está respondiendo, deja la app lista y espera al siguiente clic en «Actualizar». Recibe todo (preferencias, `is_busy`, `quit_app`…) por el constructor para poder probarse sin red.
 
 ## `ui/window.py` · `MainWindow`
 
@@ -87,4 +94,9 @@ sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, 
 - `single_instance.py` (solo macOS): `send_toggle(name)` avisa a la app abierta; `is_running(name)` solo pregunta (arranque `--hidden`); `InstanceServer` emite `toggle_requested`.
 - `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`.
 - `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`).
+- `bundle.py`: `BUNDLE_ID`, `APP_NAME`, `EXECUTABLE`; `info(app)` (su `Info.plist`), `is_misplaced(app)` (desde el `.dmg` o con App Translocation) e `is_writable(app)`.
+- `session_notes.py` (macOS): `write_session_notes` (crea `SESSION/CLAUDE.md` solo si falta) y `system_summary`; los usan el script de instalación y `first_run`.
+- `login_item.py` (macOS): `launch_agent(app, log)` y `set_enabled(enabled, app)`, que escribe o quita el LaunchAgent con `--hidden`.
+- `first_run.py` (macOS, app empaquetada): `setup(app, misplaced)` en cada arranque, antes de la ventana: notas si faltan y LaunchAgent la primera vez.
+- `updater.py` (macOS, app empaquetada): `Updater` (`check`, `install`, `apply`; señales `checked`, `staged`, `failed`), `stage(dmg, app, version)`, `write_swap_script`. Ver [arquitectura](arquitectura.md#actualizaciones-solo-la-app-empaquetada).
 - `capture.py`: `RegionCapture` usa `spectacle -b -n -r`; en macOS, `screencapture -i -x`. La señal `done(QImage)` lleva una imagen nula si se cancela.

@@ -96,6 +96,21 @@ Programa un agente (Sonnet) y revisa otro; cada tarea se marca `[x]` al aprobars
 ### [x] M6. CI, hooks y documentación (2026-12-07, revisada)
 - CI también en `macos-latest`; hooks de `.claude/` portables (`stat` de BSD); docs actualizados.
 
+### [x] M7. Un solo instalador que detecta el sistema (2026-12-07, revisada)
+- `scripts/install.sh` y `scripts/uninstall.sh` sirven en Fedora y en macOS (despachador en bash 3.2); lo de
+  cada sistema está en `scripts/install/` y `scripts/uninstall/`. Actualizar es `git pull && scripts/install.sh`.
+- Desinstalador de Linux, que no existía.
+- **Criterios:** en otro Linux no se toca nada; probado de verdad en macOS y en Fedora.
+
+### [x] M8. App de macOS en un .dmg, con actualización de un clic (2026-12-07, revisada)
+- `scripts/build-dmg.sh` (PyInstaller, firma ad hoc, solo arm64) y `.github/workflows/release.yml`: al subir una etiqueta
+  `vX.Y.Z`, GitHub construye `claude-panel-X.Y.Z-arm64.dmg` y su `.sha256` y publica el Release (`docs/publicar-version.md`).
+- La app empaquetada prepara sola sus notas y skills, ofrece «Abrir al iniciar sesión» en Ajustes, avisa si no está en
+  Aplicaciones y se actualiza desde los Releases (aviso, «Actualizar», SHA-256, cambio con vuelta atrás).
+- Arreglos de Linux del instalador: la regla de KWin 6 (`General/rules` y `count`) y `lspci` sin GPU.
+- **Criterios:** probado en una Mac: construir, instalar el `.dmg`, actualizar de 0.4.0 a 0.4.1 con un servidor local, SHA-256
+  malo rechazado, sin aviso de Gatekeeper al reabrir; no se publicó nada en GitHub. Falta ver el primer `Release` real.
+
 ---
 
 ## Fase 1 · Asistente de escritorio (prioridad alta)

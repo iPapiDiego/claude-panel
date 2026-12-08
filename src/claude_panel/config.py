@@ -6,9 +6,15 @@ import shutil
 import sys
 from pathlib import Path
 
+from claude_panel.core.version import read_version
+
 PLATFORM = "macos" if sys.platform == "darwin" else "linux"
 HOME = Path.home()
-ROOT = Path(__file__).resolve().parents[2]  # repository root
+FROZEN = bool(getattr(sys, "frozen", False))  # the .app built by scripts/build-dmg.sh
+# The repository; in the packaged app, the folder inside it that has assets/ and templates/.
+ROOT = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().parents[2]
+APP_BUNDLE = Path(sys.executable).parents[2] if FROZEN and PLATFORM == "macos" else None
+VERSION = read_version(ROOT, APP_BUNDLE)
 
 
 def mac_path(path: str, home: Path) -> str:

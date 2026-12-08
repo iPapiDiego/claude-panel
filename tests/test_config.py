@@ -38,7 +38,7 @@ def test_macos_prompt():
 def test_session_notes_template(platform):
     text = (config.ROOT / "templates" / f"session-CLAUDE.{platform}.md").read_text()
     assert "{NAME}" in text and "{SYSTEM}" in text
-    # install.sh appends this line to older notes: keep it a single line
+    # install/linux.sh appends this line to older notes: keep it a single line
     assert sum("memoria-por-app" in line for line in text.splitlines()) == 1
 
 
@@ -94,14 +94,14 @@ def test_read_only_examples(qapp, monkeypatch):
 
 
 def test_install_script_uses_the_new_layout():
-    text = (config.ROOT / "scripts" / "install.sh").read_text()
+    text = (config.ROOT / "scripts" / "install" / "linux.sh").read_text()
     assert "templates/session-CLAUDE.linux.md" in text
     assert "link_skills" in text and "ln -sfn" not in text
 
 
 def write_notes(session):
-    """Run the part of install.sh that writes the session notes (the rest needs Fedora)."""
-    script = (config.ROOT / "scripts" / "install.sh").read_text()
+    """Run the part of install/linux.sh that writes the session notes (the rest needs Fedora)."""
+    script = (config.ROOT / "scripts" / "install" / "linux.sh").read_text()
     start, end = script.index('mkdir -p "$SESSION"'), script.index('echo "== Habilidades')
     setup = 'set -euo pipefail\nok() { :; }\nROOT=$1 SESSION=$2 USER_NAME=Ana SYSTEM="Fedora"\n'
     subprocess.run(["bash", "-c", setup + script[start:end], "notes", str(config.ROOT), str(session)], check=True)

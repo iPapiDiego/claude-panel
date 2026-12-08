@@ -29,10 +29,13 @@
    con los plazos como constantes del módulo que la prueba acorta. Lo que ejecute instaladores de
    verdad lleva `@pytest.mark.slow`.
 5. **Pruébalo en los dos sistemas.** CI corre las pruebas en Linux y en macOS, pero no ve la ventana: en
-   macOS vuelve a correr `scripts/install-mac.sh`; en Fedora reinicia la app. Si solo pudiste probar uno,
+   macOS vuelve a correr `scripts/install.sh`; en Fedora reinicia la app. Si solo pudiste probar uno,
    dilo.
 6. Si cambia qué comandos pasan sin preguntar, añade casos a `tests/test_readonly.py` para las dos
    plataformas.
+7. Si el instalador pone algo nuevo, va en `scripts/install/<sistema>.sh` y su desinstalador en
+   `scripts/uninstall/<sistema>.sh` lo quita. `install.sh`, `uninstall.sh` y `dispatch.sh` solo detectan el
+   sistema y deben seguir funcionando con bash 3.2.
 
 ## Ejemplo: botón «Regenerar»
 

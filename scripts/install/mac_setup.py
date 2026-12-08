@@ -1,6 +1,8 @@
-"""What scripts/install-mac.sh writes: the session notes, the skills, the .app and the LaunchAgent.
+"""What scripts/install/macos.sh writes: the session notes, the skills, the .app and the LaunchAgent.
 
 Run with the venv's Python. Kept out of the shell so that paths never need escaping, and testable.
+The notes and the LaunchAgent are the same as the packaged app writes (claude_panel.system), and
+scripts/claude-panel.spec takes the Info.plist and the icon from here.
 """
 
 import argparse
@@ -11,50 +13,17 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable
 from pathlib import Path
 
-BUNDLE_ID = "io.github.claudepanel"
-APP_NAME = "Claude Panel"
-EXECUTABLE = "claude-panel"
+from claude_panel.system.bundle import APP_NAME, BUNDLE_ID, EXECUTABLE
+from claude_panel.system.login_item import launch_agent
+from claude_panel.system.session_notes import system_summary, write_session_notes
+
 ICON_NAME = "AppIcon"
 
 
 def ok(text: str) -> None:
     print(f"  \033[32m✓\033[0m {text}")  # as the shell script prints it
-
-
-# ------------------------------------------------------------ notes for Claude
-def write_session_notes(session: Path, template: Path, name: str, system: str) -> bool:
-    """SESSION/CLAUDE.md from the template; one that already exists is the user's and stays."""
-    notes = session / "CLAUDE.md"
-    if notes.exists():
-        return False
-    # {SESSION} is the absolute session folder: with it the RAM script runs without asking.
-    text = template.read_text().replace("{NAME}", name).replace("{SYSTEM}", system)
-    session.mkdir(parents=True, exist_ok=True)
-    notes.write_text(text.replace("{SESSION}", str(session)))
-    return True
-
-
-def _output(*command: str) -> str:
-    try:
-        return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-
-
-def system_summary(output: Callable[..., str] = _output) -> str:
-    cpu = output("sysctl", "-n", "machdep.cpu.brand_string").strip()
-    memory = output("sysctl", "-n", "hw.memsize").strip()
-    parts = [f"macOS {output('sw_vers', '-productVersion').strip()}", f"CPU {cpu}"]
-    lines = output("system_profiler", "SPDisplaysDataType").splitlines()
-    graphics = [line.split(":", 1)[1].strip() for line in lines if "Chipset Model:" in line]
-    if graphics and graphics != [cpu]:  # on Apple silicon the GPU is the chip itself
-        parts.append(f"GPU {'; '.join(graphics)}")
-    if memory.isdigit():
-        parts.append(f"RAM {round(int(memory) / 1024**3)} GB")
-    return ", ".join(parts) + "."
 
 
 # ------------------------------------------------------------ the application bundle
@@ -90,7 +59,7 @@ def launcher(venv_python: Path) -> str:
     __PYVENV_LAUNCHER__ makes that copy use the venv; Python removes the variable itself.
     """
     return f"""#!/bin/sh
-# Written by scripts/install-mac.sh: run it again after moving the repository.
+# Written by scripts/install.sh: run it again after moving the repository.
 export __PYVENV_LAUNCHER__={shlex.quote(str(venv_python))}
 exec "${{0%/*}}/python" -u -m claude_panel "$@"
 """
@@ -158,20 +127,6 @@ def write_bundle(app: Path, venv_python: Path, version: str, logo: Path) -> bool
     _sign(app)
     app.touch()  # so Finder re-reads the icon
     return icon
-
-
-# ------------------------------------------------------------ start at login
-def launch_agent(app: Path, log: Path) -> dict:
-    return {
-        "Label": BUNDLE_ID,
-        "ProgramArguments": [str(app / "Contents" / "MacOS" / EXECUTABLE), "--hidden"],
-        "RunAtLoad": True,  # no KeepAlive: «Salir» means quit
-        "LimitLoadToSessionType": "Aqua",
-        "ProcessType": "Interactive",
-        "AssociatedBundleIdentifiers": [BUNDLE_ID],  # shown with the app's name in Login Items
-        "StandardOutPath": str(log),
-        "StandardErrorPath": str(log),
-    }
 
 
 def main(argv: list[str] | None = None) -> None:

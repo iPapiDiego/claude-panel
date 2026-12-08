@@ -1,7 +1,7 @@
-"""scripts/install-mac.sh, uninstall-mac.sh and what they generate.
+"""scripts/install.sh and uninstall.sh on macOS, and what they generate.
 
-The scripts run for real inside a copy of the repo with a fake HOME; `uv`, `launchctl` and
-`system_profiler` are stand-ins that only write down what they were asked.
+The scripts run for real inside a copy of the repo with a fake HOME; `uname`, `uv`, `launchctl`
+and `system_profiler` are stand-ins that only write down what they were asked.
 """
 
 import importlib.util
@@ -15,8 +15,9 @@ from pathlib import Path
 import pytest
 
 from claude_panel import config
+from claude_panel.system import login_item, session_notes
 
-spec = importlib.util.spec_from_file_location("mac_setup", config.ROOT / "scripts" / "mac_setup.py")
+spec = importlib.util.spec_from_file_location("mac_setup", config.ROOT / "scripts" / "install" / "mac_setup.py")
 mac_setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mac_setup)
 
@@ -27,7 +28,7 @@ LABEL = "io.github.claudepanel"
 # ------------------------------------------------------------ what is generated
 def test_session_notes_are_filled_in(tmp_path):
     session = tmp_path / "se & ss|ion"
-    assert mac_setup.write_session_notes(session, TEMPLATE, "Ana & Co", "macOS 27, RAM 16 GB.")
+    assert session_notes.write_session_notes(session, TEMPLATE, "Ana & Co", "macOS 27, RAM 16 GB.")
     notes = (session / "CLAUDE.md").read_text()
     assert "{NAME}" not in notes and "{SYSTEM}" not in notes and "{SESSION}" not in notes
     assert "Ana & Co la usa" in notes and "- Sistema: macOS 27, RAM 16 GB." in notes
@@ -36,7 +37,7 @@ def test_session_notes_are_filled_in(tmp_path):
 
 def test_notes_the_user_edited_are_left_alone(tmp_path):
     (tmp_path / "CLAUDE.md").write_text("mis notas")
-    assert not mac_setup.write_session_notes(tmp_path, TEMPLATE, "Ana", "macOS")
+    assert not session_notes.write_session_notes(tmp_path, TEMPLATE, "Ana", "macOS")
     assert (tmp_path / "CLAUDE.md").read_text() == "mis notas"
 
 
@@ -46,9 +47,9 @@ def test_system_summary():
         ("sysctl", "-n", "machdep.cpu.brand_string"): "Apple M4\n",
         ("sysctl", "-n", "hw.memsize"): f"{16 * 1024**3}\n",
     }
-    assert mac_setup.system_summary(lambda *a: answers.get(a, "")) == "macOS 27.2.1, CPU Apple M4, RAM 16 GB."
+    assert session_notes.system_summary(lambda *a: answers.get(a, "")) == "macOS 27.2.1, CPU Apple M4, RAM 16 GB."
     answers[("system_profiler", "SPDisplaysDataType")] = "  Chipset Model: AMD Radeon Pro 5500M\n"
-    assert "GPU AMD Radeon Pro 5500M" in mac_setup.system_summary(lambda *a: answers.get(a, ""))
+    assert "GPU AMD Radeon Pro 5500M" in session_notes.system_summary(lambda *a: answers.get(a, ""))
 
 
 def test_info_plist():
@@ -62,7 +63,7 @@ def test_info_plist():
 
 
 def test_launch_agent():
-    agent = mac_setup.launch_agent(Path("/Users/x/Applications/Claude Panel.app"), Path("/Users/x/l.log"))
+    agent = login_item.launch_agent(Path("/Users/x/Applications/Claude Panel.app"), Path("/Users/x/l.log"))
     assert agent["Label"] == LABEL
     assert agent["ProgramArguments"] == [
         "/Users/x/Applications/Claude Panel.app/Contents/MacOS/claude-panel",
@@ -151,6 +152,7 @@ case "$1" in
 esac
 """,
         )
+        stub(self.bin / "uname", "echo Darwin\n")  # what the dispatcher reads
         stub(self.bin / "claude", "exit 0\n")
         stub(self.bin / "launchctl", f'echo "launchctl $*" >> "{self.log}"\n')
         stub(self.bin / "system_profiler", "exit 0\n")
@@ -182,7 +184,7 @@ def test_a_missing_tool_installs_nothing(machine, missing, hint):
     if any((Path(d) / missing).exists() for d in ("/opt/homebrew/bin", "/usr/local/bin")):
         pytest.skip(f"{missing} is installed system-wide")
     (machine.bin / missing).unlink()
-    out = machine.run("install-mac.sh")
+    out = machine.run("install.sh")
     assert out.returncode == 1 and hint in out.stdout, out.stdout + out.stderr
     assert list(machine.home.iterdir()) == [] and not (machine.repo / "venv").exists()
 
@@ -190,7 +192,7 @@ def test_a_missing_tool_installs_nothing(machine, missing, hint):
 @mac_only
 @pytest.mark.slow
 def test_install(machine):
-    out = machine.run("install-mac.sh")
+    out = machine.run("install.sh")
     assert out.returncode == 0, out.stdout + out.stderr
     calls = machine.calls()
     assert f"pip install --quiet --python {machine.repo}/venv/bin/python -e {machine.repo}" in calls
@@ -214,9 +216,9 @@ def test_install(machine):
 @mac_only
 @pytest.mark.slow
 def test_running_it_again_updates_without_touching_the_notes(machine):
-    assert machine.run("install-mac.sh").returncode == 0
+    assert machine.run("install.sh").returncode == 0
     (machine.session / "CLAUDE.md").write_text("mis notas")
-    out = machine.run("install-mac.sh")
+    out = machine.run("install.sh")
     assert out.returncode == 0, out.stdout + out.stderr
     assert (machine.session / "CLAUDE.md").read_text() == "mis notas"
     assert machine.calls().count("uv venv") == 1  # the venv is kept
@@ -225,20 +227,20 @@ def test_running_it_again_updates_without_touching_the_notes(machine):
 @mac_only
 @pytest.mark.slow
 def test_no_autostart_is_remembered(machine):
-    assert machine.run("install-mac.sh").returncode == 0
-    assert machine.run("install-mac.sh", "--no-autostart").returncode == 0
+    assert machine.run("install.sh").returncode == 0
+    assert machine.run("install.sh", "--no-autostart").returncode == 0
     assert not machine.agent.exists() and machine.app.is_dir()
     machine.log.write_text("")
-    assert machine.run("install-mac.sh").returncode == 0  # an update keeps the choice
+    assert machine.run("install.sh").returncode == 0  # an update keeps the choice
     assert not machine.agent.exists() and "bootstrap" not in machine.calls()
-    assert machine.run("install-mac.sh", "--autostart").returncode == 0
+    assert machine.run("install.sh", "--autostart").returncode == 0
     assert machine.agent.is_file() and "bootstrap" in machine.calls()
 
 
 @mac_only
 @pytest.mark.slow
 def test_unknown_option(machine):
-    out = machine.run("install-mac.sh", "--nope")
+    out = machine.run("install.sh", "--nope")
     assert out.returncode == 2 and not machine.app.exists()
 
 
@@ -254,27 +256,27 @@ def user_data(machine) -> list[Path]:
 @mac_only
 @pytest.mark.slow
 def test_uninstall_keeps_the_users_data(machine):
-    assert machine.run("install-mac.sh").returncode == 0
+    assert machine.run("install.sh").returncode == 0
     kept = user_data(machine)
     machine.app_log.parent.mkdir(parents=True, exist_ok=True)
     machine.app_log.write_text("x")
     socket = machine.tmp / f"claude-panel-{os.getuid()}"  # left when launchd kills the app
     socket.write_text("")
-    out = machine.run("uninstall-mac.sh")
+    out = machine.run("uninstall.sh")
     assert out.returncode == 0, out.stdout + out.stderr
     for gone in (machine.app, machine.agent, machine.repo / "venv", machine.app_log, socket):
         assert not gone.exists(), gone
     assert all(path.is_file() for path in kept)
     assert f"launchctl bootout gui/{os.getuid()}/{LABEL}" in machine.calls()
-    assert machine.run("uninstall-mac.sh").returncode == 0  # nothing left: no error
+    assert machine.run("uninstall.sh").returncode == 0  # nothing left: no error
 
 
 @mac_only
 @pytest.mark.slow
 def test_uninstall_can_remove_the_data_too(machine):
-    assert machine.run("install-mac.sh").returncode == 0
+    assert machine.run("install.sh").returncode == 0
     user_data(machine)
-    assert machine.run("uninstall-mac.sh", "--purge-data").returncode == 0
+    assert machine.run("uninstall.sh", "--purge-data").returncode == 0
     for folder in (".local/state", ".config", ".cache"):
         assert not (machine.home / folder / "claude-panel").exists()
     assert (machine.home / ".config").is_dir()
@@ -285,5 +287,5 @@ def test_uninstall_can_remove_the_data_too(machine):
 def test_uninstall_leaves_another_app_with_the_same_name(machine):
     (machine.app / "Contents").mkdir(parents=True)
     (machine.app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.other.app"}))
-    out = machine.run("uninstall-mac.sh")
+    out = machine.run("uninstall.sh")
     assert out.returncode == 0 and machine.app.is_dir() and "no es de claude-panel" in out.stdout

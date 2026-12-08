@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Install the Claude chat window on Fedora + KDE Plasma 6.
+# Run it through scripts/install.sh, which detects the system (no sudo; it says which packages are missing).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+SESSION="${XDG_STATE_HOME:-$HOME/.local/state}/claude-panel/session"
+APPS_DIR="$HOME/.local/share/applications"
+ICONS_DIR="$HOME/.local/share/icons/custom"
+DESKTOP="$APPS_DIR/claude-panel.desktop"
+
+ok()   { printf '  \e[32m✓\e[0m %s\n' "$*"; }
+fail() { printf '  \e[31m✗\e[0m %s\n' "$*"; }
+
+echo "== Revisando requisitos"
+missing=()
+python3 -c 'import PySide6' 2>/dev/null && ok "PySide6" || missing+=(python3-pyside6)
+command -v qdbus-qt6 >/dev/null && ok "qdbus-qt6" || missing+=(qt6-qttools)
+command -v spectacle >/dev/null && ok "spectacle" || missing+=(spectacle)
+UV=$(command -v uv || echo "$HOME/.local/bin/uv")
+[ -x "$UV" ] && ok "uv" || missing+=(uv)
+if [ ${#missing[@]} -gt 0 ]; then
+  fail "Faltan paquetes. Instálalos y vuelve a correr este script:"
+  echo "      sudo dnf install ${missing[*]}"
+  exit 1
+fi
+if command -v claude >/dev/null; then ok "Claude Code ($(command -v claude))"
+else
+  fail "No está Claude Code. Instálalo e inicia sesión:"
+  echo "      curl -fsSL https://claude.ai/install.sh | bash   y luego: claude  →  /login"
+  exit 1
+fi
+
+echo "== Entorno de Python (venv)"
+[ -d "$ROOT/venv" ] || "$UV" venv --system-site-packages --quiet "$ROOT/venv"
+"$UV" pip install --quiet --python "$ROOT/venv/bin/python" -e "$ROOT"
+ok "venv listo"
+# The SDK ships its own copy of the claude CLI (~400 MB). The app always uses the
+# installed CLI (config.CLAUDE_BIN), so the bundled copy is never run: remove it.
+BUNDLED=$("$ROOT/venv/bin/python" -c 'import claude_agent_sdk, pathlib; print(pathlib.Path(claude_agent_sdk.__file__).parent / "_bundled")')
+if [ -d "$BUNDLED" ]; then
+  rm -rf "$BUNDLED"
+  ok "copia sin usar del CLI borrada (~400 MB)"
+fi
+
+echo "== Datos de la versión anterior"
+OLD="$ROOT/sesion"
+if [ -d "$OLD" ] && [ ! -d "$SESSION" ]; then
+  mkdir -p "$(dirname "$SESSION")"
+  mv "$OLD" "$SESSION"
+  esc() { printf '%s' "$1" | sed 's|[/.]|-|g'; }
+  P="$HOME/.claude/projects"
+  [ -d "$P/$(esc "$OLD")" ] && [ ! -d "$P/$(esc "$SESSION")" ] && mv "$P/$(esc "$OLD")" "$P/$(esc "$SESSION")"
+  ok "sesión e historial movidos a $SESSION"
+else ok "nada que mover"; fi
+if [ -f "$ROOT/prefs.json" ]; then
+  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/claude-panel"
+  mv -n "$ROOT/prefs.json" "${XDG_CONFIG_HOME:-$HOME/.config}/claude-panel/prefs.json"
+fi
+
+echo "== Notas para Claude ($SESSION/CLAUDE.md)"
+USER_NAME=$(getent passwd "$USER" | cut -d: -f5 | cut -d, -f1 | awk '{print $1}')
+USER_NAME=${USER_NAME:-$USER}; USER_NAME="${USER_NAME,,}"; USER_NAME="${USER_NAME^}"
+OS_NAME=$(. /etc/os-release && echo "$PRETTY_NAME")
+CPU=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | sed 's/^ *//')
+# no lspci, or no card in it, must not stop the install (pipefail)
+GPU=$(lspci 2>/dev/null | grep -Ei 'vga|3d controller' | sed 's/.*: //' | paste -sd ';' -) || true
+GPU=${GPU:-desconocida}
+RAM=$(awk '/MemTotal/ {printf "%.0f GB", $2/1048576}' /proc/meminfo)
+SYSTEM="$OS_NAME, KDE Plasma 6 (${XDG_SESSION_TYPE:-wayland}), CPU $CPU, GPU $GPU, RAM $RAM."
+mkdir -p "$SESSION"
+# v0.4 notes said "no sudo": replace them (backup kept) so Claude knows about pkexec.
+if [ -f "$SESSION/CLAUDE.md" ] && grep -q "No puedes usar sudo" "$SESSION/CLAUDE.md"; then
+  mv "$SESSION/CLAUDE.md" "$SESSION/CLAUDE.md.bak-$(date +%Y%m%d-%H%M%S)"
+  ok "notas viejas respaldadas (ahora usa pkexec)"
+fi
+# {SESSION} in the template is the absolute session folder: with it the RAM script runs without asking.
+SESSION_SED=$(printf '%s' "$SESSION" | sed 's/[&|\\]/\\&/g')
+if [ ! -f "$SESSION/CLAUDE.md" ]; then
+  SYSTEM_SED=${SYSTEM//&/\\&}; SYSTEM_SED=${SYSTEM_SED//|/\\|}
+  sed -e "s|{NAME}|$USER_NAME|g" -e "s|{SYSTEM}|$SYSTEM_SED|" -e "s|{SESSION}|$SESSION_SED|g" \
+    "$ROOT/templates/session-CLAUDE.linux.md" > "$SESSION/CLAUDE.md"
+  ok "creado"
+else ok "ya existía, no se toca"; fi
+# Older notes run the RAM script by a relative path, which asks for permission: fix that command only.
+if grep -qF 'python3 .claude/skills/diagnostico/memoria-por-app.py' "$SESSION/CLAUDE.md"; then
+  sed -i.bak-ram "s|python3 \.claude/skills/diagnostico/memoria-por-app\.py|cd '$SESSION_SED/.claude/skills/diagnostico' \&\& python3 memoria-por-app.py|g" "$SESSION/CLAUDE.md"
+  ok "orden de RAM actualizada en las notas (copia en CLAUDE.md.bak-ram)"
+fi
+# Rules added after v0.4: append them to existing notes (once).
+if ! grep -q "memoria-por-app" "$SESSION/CLAUDE.md"; then
+  grep "memoria-por-app" "$ROOT/templates/session-CLAUDE.linux.md" | sed "s|{SESSION}|$SESSION_SED|g" >> "$SESSION/CLAUDE.md"
+  ok "regla de RAM exacta agregada a las notas"
+fi
+
+echo "== Habilidades (skills) y root"
+# Same function the app uses on every start: a skills folder of your own is never touched.
+SKILLS=$("$ROOT/venv/bin/python" - "$SESSION" <<'EOF'
+import sys
+from pathlib import Path
+
+from claude_panel.config import PLATFORM, SKILLS_DIR
+from claude_panel.core.workspace import link_skills
+
+linked = link_skills(Path(sys.argv[1]), SKILLS_DIR, PLATFORM)
+print("own" if linked is None else len(linked))
+EOF
+)
+if [ "$SKILLS" = own ]; then ok "ya tienes tu propia carpeta de skills, no se toca"
+else ok "$SKILLS skills enlazados"; fi
+if command -v pkexec >/dev/null && pgrep -f polkit-kde-authentication-agent >/dev/null; then
+  ok "pkexec + ventana de contraseña de KDE"
+else
+  fail "Sin pkexec o sin el agente de polkit de KDE: Claude no podrá pedir root (sudo dnf install polkit-kde)"
+fi
+
+echo "== Icono y lanzador (Meta+C)"
+mkdir -p "$APPS_DIR" "$ICONS_DIR"
+cp "$ROOT/assets/claude-chat.svg" "$ROOT/assets/claude-panel-icon.svg" "$ICONS_DIR/"
+chmod +x "$ROOT/scripts/toggle.sh"
+cat > "$DESKTOP" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Claude
+Comment=Chat con Claude (abrir/ocultar)
+Exec=$ROOT/scripts/toggle.sh
+Icon=$ICONS_DIR/claude-panel-icon.svg
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+X-KDE-Shortcuts=Meta+C
+EOF
+kwriteconfig6 --file kglobalshortcutsrc --group services --group claude-panel.desktop --key _launch "Meta+C"
+kbuildsycoca6 >/dev/null 2>&1 || true
+# The panel icon applet keeps its own copy of the .desktop file: keep it in sync.
+for copy in "$HOME/.local/share/plasma_icons"/claude-panel*.desktop; do
+  [ -f "$copy" ] && sed -i -e "s|^Exec=.*|Exec=$ROOT/scripts/toggle.sh|" -e "s|^Icon=.*|Icon=$ICONS_DIR/claude-panel-icon.svg|" "$copy"
+done
+ok "lanzador instalado"
+
+echo "== Regla de ventana de KWin (encima, sin barra de tareas)"
+# KWin 6 only reads the rules listed in General/rules (with their number in count).
+KWINRULES="${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc"
+general() { kreadconfig6 --file kwinrulesrc --group General --key "$1"; }
+set_general() { kwriteconfig6 --file kwinrulesrc --group General --key "$1" "$2"; }
+IDS=""
+if [ -f "$KWINRULES" ]; then
+  IDS=$(awk '/^\[.*\]$/ { group = substr($0, 2, length($0) - 2); next }
+             $0 == "wmclass=claude-panel" && group != "General" { print group }' "$KWINRULES")
+fi
+LIST=$(general rules)
+if [ -z "$LIST" ]; then  # an old file has only count: its rules are the groups 1, 2…
+  COUNT=$(general count)
+  for ((i = 1; i <= ${COUNT:-0}; i++)); do LIST="${LIST:+$LIST,}$i"; done
+fi
+UNLISTED=""  # our rules that KWin is not reading
+for id in $IDS; do
+  case ",$LIST," in *",$id,"*) ;; *) UNLISTED="$UNLISTED $id" ;; esac
+done
+if [ -n "$IDS" ] && [ -z "$UNLISTED" ]; then
+  ok "ya existía"
+else
+  [ -f "$KWINRULES" ] && cp "$KWINRULES" "$KWINRULES.bak-claude"
+  if [ -n "$IDS" ]; then
+    DONE="regla reparada: KWin no la estaba leyendo"
+  else
+    UNLISTED=$(cat /proc/sys/kernel/random/uuid)
+    rule() { kwriteconfig6 --file kwinrulesrc --group "$UNLISTED" --key "$1" "$2"; }
+    rule Description "Ventanita Claude (chat)"
+    rule wmclass claude-panel; rule wmclassmatch 1
+    rule title Claude; rule titlematch 1
+    rule above true; rule aboverule 3
+    rule skiptaskbar true; rule skiptaskbarrule 2
+    rule skippager true; rule skippagerrule 2
+    DONE="regla creada"
+  fi
+  for id in $UNLISTED; do LIST="${LIST:+$LIST,}$id"; done
+  set_general rules "$LIST"
+  COMMAS=${LIST//[^,]/}
+  set_general count "$((${#COMMAS} + 1))"
+  qdbus-qt6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+  ok "$DONE"
+fi
+
+echo "== Botón en la barra superior"
+read -rp "  ¿Agregar el icono de Claude a la barra de arriba? [S/n] " answer
+if [[ ! "$answer" =~ ^[nN] ]]; then
+  qdbus-qt6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+    var ps = panels(), p = ps[0];
+    for (var i = 0; i < ps.length; i++) if (ps[i].location == 'top') p = ps[i];
+    var w = p.addWidget('org.kde.plasma.icon');
+    w.currentConfigGroup = ['General'];
+    w.writeConfig('url', 'file://$DESKTOP');
+    w.writeConfig('localPath', '$DESKTOP');
+  " >/dev/null && ok "icono agregado al final de la barra (muévelo en modo edición si quieres)"
+fi
+
+echo
+echo "Listo. Abre con el icono o con Meta+C."
+echo "Si Meta+C no responde, cierra sesión y vuelve a entrar."

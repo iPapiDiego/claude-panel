@@ -38,4 +38,4 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 # The everyday run skips what is slow; `pytest -m ""` runs everything (CI does).
 addopts = '-m "not slow"'
-markers = ["slow: runs the installer scripts for real"]
+markers = ["slow: runs the installer scripts, the git hooks or the whole app for real"]

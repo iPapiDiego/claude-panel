@@ -1,8 +1,12 @@
-"""Entry point: `python -m claude_panel` (`--hidden`, macOS: start with only the menu bar icon)."""
+"""Entry point: `python -m claude_panel`.
+
+`--hidden` (macOS): start with only the menu bar icon. `--self-test`: check that nothing is missing.
+"""
 
 import os
 import sys
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
 from claude_panel import config
@@ -12,6 +16,10 @@ from claude_panel.theme.style import stylesheet
 
 
 def main() -> None:
+    if "--self-test" in sys.argv[1:]:  # before anything: a running app must not be touched
+        from claude_panel import selftest
+
+        sys.exit(selftest.run())
     mac = config.PLATFORM == "macos"
     if mac:
         from claude_panel.system import single_instance
@@ -24,6 +32,11 @@ def main() -> None:
         os.environ["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
 
     app = QApplication(sys.argv)
+    if config.FROZEN:
+        # PyInstaller points Qt at the app's plugins with variables that Claude's commands would inherit.
+        QCoreApplication.libraryPaths()  # read them first
+        for variable in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH"):
+            os.environ.pop(variable, None)
     app.setDesktopFileName(config.APP_ID)  # Wayland app_id, matched by the KWin rule
     app.setApplicationName("Claude")
     fonts.load()  # family and size from Plasma settings
@@ -35,6 +48,12 @@ def main() -> None:
 
     if mac:
         server = single_instance.InstanceServer(single_instance.SERVER_NAME, app)
+    misplaced = False
+    if mac and config.APP_BUNDLE:  # the packaged app: no install script did this
+        from claude_panel.system import bundle, first_run
+
+        misplaced = bundle.is_misplaced(config.APP_BUNDLE)
+        first_run.setup(config.APP_BUNDLE, misplaced)  # before the window reads the preferences
     window = MainWindow()
     if mac:
         from claude_panel.system import macos
@@ -46,6 +65,8 @@ def main() -> None:
         macos.on_reopen(window.reopen)  # opening the .app again
         if not (hidden and window.tray):  # without an icon, a hidden window could never be reached
             window.show_window()
+            if misplaced:
+                window.show_move_notice()
     else:
         window.show()
     sys.exit(app.exec())

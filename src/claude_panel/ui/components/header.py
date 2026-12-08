@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
 from claude_panel.config import APP_ICON
 from claude_panel.theme import fonts
-from claude_panel.theme.palette import MUTED
+from claude_panel.theme.palette import ACCENT, MUTED
 from claude_panel.ui.helpers import icon_button
 
 
@@ -35,6 +35,11 @@ class Header(QFrame):
         self.settings = icon_button("settings", "Ajustes y cuenta")
         self.settings.setCheckable(True)
         self.settings.toggled.connect(self.settings_toggled.emit)
+        self.update_dot = QLabel("●", self.settings)  # there is a new version (see ui/app_updates.py)
+        self.update_dot.setStyleSheet(f"color:{ACCENT}; font-size:{fonts.pt(6)}pt; background:transparent;")
+        self.update_dot.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.update_dot.move(self.settings.sizeHint().width() - self.update_dot.sizeHint().width() - 2, 1)
+        self.update_dot.hide()
         new = icon_button("plus", "Nuevo chat")
         new.clicked.connect(self.new_chat.emit)
         self.close_button = icon_button("close", "Cerrar (el chat se termina)", "close", 16, MUTED, "#ffffff")
@@ -53,6 +58,10 @@ class Header(QFrame):
 
     def set_close_hint(self, text: str) -> None:
         self.close_button.setToolTip(text)
+
+    def set_update_badge(self, visible: bool) -> None:
+        self.update_dot.setVisible(visible)
+        self.settings.setToolTip("Ajustes y cuenta · hay una versión nueva" if visible else "Ajustes y cuenta")
 
     def show_chat(self) -> None:
         """Uncheck history and settings (back to the conversation)."""

@@ -212,10 +212,10 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
   Qt usa la API antigua y macOS no deja mezclarlas (rechaza los envíos y lo recuerda para ese identificador).
 - **Captura:** la ventana se oculta (sin Dock no hay dónde minimizarla) y vuelve a su sitio.
 
-### Instalación (`scripts/install-mac.sh`)
+### Instalación (`scripts/install/macos.sh`)
 
 - Crea `venv` con un Python de `uv` (sin paquetes del sistema; PySide6 es dependencia solo en macOS) y
-  `scripts/mac_setup.py` escribe las notas, los skills, el `.app` y el LaunchAgent.
+  `scripts/install/mac_setup.py` escribe las notas, los skills, el `.app` y el LaunchAgent.
 - `~/Applications/Claude Panel.app` (`io.github.claudepanel`, `LSUIElement`): `Contents/MacOS/claude-panel`
   es un guion que ejecuta `Contents/MacOS/python`, una **copia** del Python de `uv` firmada en local, con
   `__PYVENV_LAUNCHER__` para que use el `venv` (Python quita la variable antes de lanzar nada). Con un
@@ -230,11 +230,92 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
   `macos.on_reopen` sustituye su respuesta. Como activa la app antes de avisar, `MainWindow.reopen` solo
   oculta una ventana que ya tenía el foco de antes.
 
+## App empaquetada (.dmg)
+
+La app de macOS también se reparte como `.dmg` sin firma de Apple (ni notarización): `scripts/build-dmg.sh` en local y
+`.github/workflows/release.yml` en cada etiqueta `vX.Y.Z` (ver [publicar-version.md](publicar-version.md)). Solo
+Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones.md).
+
+- **Qué lleva:** `scripts/claude-panel.spec` (PyInstaller, modo carpeta) mete Python 3.12, PySide6, el SDK de
+  Claude y `assets/` y `templates/`. Quita lo que la app no usa (WebEngine, 3D, multimedia, QML, PDF…, traducciones de Qt) y
+  la copia del CLI que trae el SDK (`_bundled`, ~400 MB): el `claude` es el instalado aparte (`config.mac_path`). El
+  `Info.plist` y el icono salen de `install/mac_setup.py` (`info_plist`, `make_icns`): mismo identificador
+  `io.github.claudepanel` que el instalador. `build-dmg.sh` la firma ad hoc (`codesign --force --deep -s -`), la prueba con `--self-test` y
+  crea el `.dmg` (`hdiutil`, con el enlace a Aplicaciones) y su `.sha256`.
+- **Rutas:** `config.FROZEN` (`sys.frozen`); empaquetada, `config.ROOT` es `Contents/Frameworks` (`sys._MEIPASS`) y
+  ahí viven `assets/` y `templates/` (las skills, `SKILLS_DIR`). `config.APP_BUNDLE` es el `.app` (solo empaquetada, en macOS).
+  Los datos del usuario no se mueven: siguen fuera de la app.
+- **Versión:** una sola fuente, `pyproject.toml`. `core/version.py` la lee de ahí desde el repositorio y, empaquetada,
+  del `Info.plist` (PyInstaller no lleva `importlib.metadata` de nuestro paquete). `config.VERSION`.
+- **`--self-test`** (`selftest.py`): importa todos los módulos, abre los recursos (icono, plantilla, skills, TLS),
+  construye la ventana sin mostrarla y sale con 0 (`self-test OK X.Y.Z`). No escribe en los datos del usuario. Se corre
+  tras construir y en el flujo de publicación.
+- **Primer arranque** (`system/first_run.py`, antes de crear la ventana): hace lo que el instalador. Crea `SESSION/CLAUDE.md`
+  solo si falta (`system/session_notes.py`, el mismo código que el script) y, la primera vez, escribe el LaunchAgent
+  (`system/login_item.py`) y guarda `start_at_login`. Con el interruptor activo reescribe el LaunchAgent en cada arranque
+  (por si moviste la app). Las skills se enlazan en cada conexión (`link_skills`). Nunca pisa notas ni preferencias.
+- **Mal colocada** (`system/bundle.py: is_misplaced`): desde un volumen de solo lectura (el `.dmg` montado) o con
+  *App Translocation* (macOS la ejecuta aislada) la ruta no será la misma la próxima vez. La app avisa «Mueve Claude Panel a
+  Aplicaciones», no escribe el LaunchAgent y no ofrece actualizar.
+- **Qt:** PyInstaller apunta Qt a sus plugins con `QT_PLUGIN_PATH` y `QML2_IMPORT_PATH`; `app.py` los quita de su entorno
+  una vez que Qt los leyó, para que no los hereden los comandos de Claude.
+
+### Actualizaciones (solo la app empaquetada)
+
+`core/updates.py` (puro, sin Qt) decide; `system/updater.py` (`Updater`, `QNetworkAccessManager`) habla con la red y con
+macOS; `ui/app_updates.py` (`UpdateFlow`) une al `Updater` con `ui/components/app_section.py` y el punto del icono de Ajustes.
+
+1. **Buscar:** `GET https://api.github.com/repos/iPapiDiego/claude-panel/releases/latest`, una vez al día (se reintenta cada hora
+   mientras no haya respuesta) y con «Buscar actualizaciones». Solo lleva `User-Agent: claude-panel/<versión>`, sin cookies ni datos de la
+   persona. `newer_release` ignora borradores, prereleases, versiones iguales o más viejas y Releases sin el `.dmg` y su `.sha256`;
+   un 404 es «no hay Releases». Una búsqueda automática que falla no avisa de nada.
+2. **Descargar:** solo URLs de `github.com/iPapiDiego/claude-panel/releases/download/` (nombre exacto
+   `claude-panel-X.Y.Z-arm64.dmg`); las redirecciones solo a `github.com`, `api.github.com` y `*.githubusercontent.com` por https.
+   Primero el `.sha256`, luego el `.dmg` en `~/.cache/claude-panel/updates`. **Si el SHA-256 no coincide**, se borra
+   y se avisa, sin instalar nada.
+3. **Preparar** (en un hilo): `hdiutil attach -nobrowse -readonly`, `ditto` de la app a una carpeta oculta **junto a la app actual**
+   (mismo volumen, así cambiarlas es un renombrado), comprobar que su `CFBundleIdentifier` es el nuestro, que la versión es la anunciada
+   y que `codesign --verify --deep --strict` pasa, y `hdiutil detach`.
+4. **Cambiar** (`Updater.apply`): si Claude está respondiendo, espera a que termine. Un script `/bin/sh` temporal (0700), lanzado en su propia
+   sesión para que launchd no lo mate con la app, espera a que la app termine, renombra la vieja a `.old`, pone la nueva y la abre con `open`.
+   Si algo falla, devuelve la vieja y la abre. Antes de salir, la app cierra el CLI por el camino normal (`aboutToQuit` → `shutdown`).
+5. **Sin permiso de escritura** en la carpeta de la app: abre la página del Release en el navegador.
+
+**Gatekeeper:** el `.dmg` que baja la app no lleva el atributo `com.apple.quarantine` (solo lo ponen los programas que lo piden con
+`LSFileQuarantineEnabled`, y el `Info.plist` no lo tiene), así que la app nueva abre sin el aviso de la primera vez. Se comprobó en
+una Mac. Para probar sin GitHub, `CLAUDE_PANEL_UPDATE_URL` solo se respeta si apunta a localhost
+(ver [publicar-version.md](publicar-version.md)).
+
+## Instalar y desinstalar
+
+```
+scripts/install.sh, uninstall.sh     detectan el sistema (con dispatch.sh) y hacen exec de:
+scripts/install/{linux,macos}.sh     + install/mac_setup.py
+scripts/uninstall/{linux,macos}.sh
+```
+
+- **Despachador:** `uname -s`. En Linux exige además Fedora (`ID` o `ID_LIKE` de `/etc/os-release`) y
+  `plasmashell`; si no, explica qué falta y no toca nada (`--force` lo intenta). Valida las opciones de cada
+  sistema. Debe funcionar con el bash 3.2 de macOS: lo que necesita bash 4 está en `install/linux.sh`, que ese
+  bash nunca lee. `CLAUDE_PANEL_OS_RELEASE` cambia la ruta de `os-release`, solo para las pruebas.
+- **Desinstalar en Linux:** cierra la app, borra el lanzador, sus dos iconos, el atajo Meta+C, la regla de KWin
+  (el grupo con `wmclass=claude-panel`, también de `General/Order` y `General/rules`; copia en
+  `kwinrulesrc.bak-claude-uninstall`) y el `venv`. El icono de la barra de Plasma se quita a mano.
+- **Regla de KWin al instalar (Linux):** KWin 6 solo lee las reglas que están en `General/rules` (y `count`); un grupo suelto
+  en `kwinrulesrc` no existe para él. El instalador crea el grupo con `wmclass=claude-panel`, añade su id a `rules` y actualiza
+  `count` (ya no escribe `Order`, que era de KWin 5); si el grupo ya estaba pero no figuraba en `rules` (instalaciones
+  anteriores), lo añade (`regla reparada`), con copia en `kwinrulesrc.bak-claude`, y pide `reconfigure` a KWin. Comprobarlo:
+  `kreadconfig6 --file kwinrulesrc --group General --key rules` debe listar el id del grupo.
+- **GPU en Linux:** si `lspci` no encuentra ninguna, el resumen del sistema dice «desconocida» y el instalador sigue.
+- Los dos desinstaladores conservan las notas, preferencias y caché salvo con `--purge-data`, y nunca tocan
+  `~/.claude`. Lo nuevo que instale un sistema hay que quitarlo también en su desinstalador.
+
 ## Notas de la sesión
 
 `templates/session-CLAUDE.<sistema>.md` se copia a `SESSION/CLAUDE.md` sustituyendo `{NAME}`, `{SYSTEM}` y
 `{SESSION}` (ruta absoluta de la sesión; con ella el script de RAM pasa sin pedir permiso). En Linux lo hace
-`scripts/install.sh`; en macOS, `scripts/mac_setup.py` (que llama `install-mac.sh`). Ninguno pisa una nota existente.
+`scripts/install/linux.sh`; en macOS, `scripts/install/mac_setup.py` (que llama `install/macos.sh`). Ninguno pisa una
+nota existente.
 
 ## Acceso, skills y conectores
 

@@ -1,4 +1,7 @@
 venv/
+# scripts/build-dmg.sh
+/build/
+/dist/
 __pycache__/
 *.egg-info/
 .pytest_cache/

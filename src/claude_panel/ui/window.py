@@ -4,10 +4,21 @@ It owns no business logic: it reacts to ClaudeBridge signals and to the
 components' signals, and decides what to show.
 """
 
+import os
 import time
 
-from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QDesktopServices,
+    QGuiApplication,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -19,16 +30,18 @@ from PySide6.QtWidgets import (
 )
 
 from claude_panel import config
-from claude_panel.core import history, last_session, prefs, window_size
+from claude_panel.core import history, last_session, prefs, updates, window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.usage import read_cache
-from claude_panel.system import macos
+from claude_panel.system import bundle, login_item, macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
 from claude_panel.system.window_dbus import WindowDBus
 from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
+from claude_panel.ui import app_updates
 from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
+from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
@@ -47,6 +60,8 @@ SAVE_DELAY_MS = 800  # save a drag or a stretch once it ends, not every pixel
 FIRST_PAINT_MS = 150  # let the window paint before restoring the last chat
 NOTICE_CHECK_MS = 2000  # macOS: by then a notification it is going to show is on screen
 JUST_ACTIVATED_S = 0.4  # macOS: an activation this recent came from opening the app, not from the user's focus
+FIRST_CHECK_MS = 5000  # packaged app: look for a new version once the start is over
+MOVE_TITLE = "Mueve Claude Panel a Aplicaciones"
 
 
 _RESIZE_CURSORS = {
@@ -92,6 +107,7 @@ class MainWindow(QWidget):
         self._activated_at = float("-inf")  # when the window last got the focus
         self.tray: Tray | None = None  # menu bar icon (macOS)
         self._unseen: tuple[str, str] | None = None  # notification posted, not yet known to be on screen
+        self.move_notice: QMessageBox | None = None  # packaged app run from the .dmg
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
         mode = self.prefs.get("permission_mode", config.DEFAULT_PERMISSION_MODE)
@@ -138,6 +154,8 @@ class MainWindow(QWidget):
         self.auth.logout_finished.connect(self.auth.check)
         if config.PLATFORM == "macos" and Tray.available():
             self._build_menu_bar()
+        if config.PLATFORM == "macos" and config.APP_BUNDLE:
+            self._build_app_section()
 
         self._refresh_limits_from_cache()
         timer = QTimer(self)
@@ -224,6 +242,49 @@ class MainWindow(QWidget):
         self.header.set_close_hint("Ocultar (sigue en la barra de menús)")
         QShortcut(QKeySequence(QKeySequence.Close), self, self.dismiss)  # Cmd+W
         QShortcut(QKeySequence(QKeySequence.Quit), self, self.quit_app)  # Cmd+Q
+
+    # ------------------------------------------------------------ the packaged app (macOS)
+    def _build_app_section(self) -> None:
+        """What the install script did by hand: start at login, and updates."""
+        section = AppSection(config.VERSION)
+        self.settings.add_section(section)
+        if bundle.is_misplaced(config.APP_BUNDLE):
+            section.disable(f"{MOVE_TITLE} para recibir actualizaciones.")
+            return
+        section.set_start_at_login(self.prefs.get("start_at_login", True) is not False)
+        section.login_toggled.connect(self._set_start_at_login)
+        from claude_panel.system.updater import Updater  # only the packaged app updates itself
+
+        source = updates.source(os.environ)
+        self.update_flow = app_updates.UpdateFlow(
+            Updater(config.VERSION, source, config.CACHE_DIR, config.APP_BUNDLE),
+            section,
+            self.header,
+            current=config.VERSION,
+            prefs=self.prefs,
+            save_pref=self._save_pref,
+            is_busy=lambda: self.composer.busy,
+            quit_app=self.quit_app,  # aboutToQuit runs shutdown(), which stops the CLI
+            is_writable=lambda: bundle.is_writable(config.APP_BUNDLE),
+            open_url=lambda url: QDesktopServices.openUrl(QUrl(url)),
+            parent=self,
+        )
+        QTimer.singleShot(FIRST_CHECK_MS, self.update_flow.check_if_due)
+
+    def _set_start_at_login(self, enabled: bool) -> None:
+        self._save_pref("start_at_login", enabled)
+        try:
+            login_item.set_enabled(enabled, config.APP_BUNDLE)
+        except OSError as error:
+            self.show_error(f"No pude cambiar el arranque al iniciar sesión: {error}")
+
+    def show_move_notice(self) -> None:
+        self.move_notice = QMessageBox(QMessageBox.Information, "Claude Panel", MOVE_TITLE, QMessageBox.Ok, self)
+        self.move_notice.setInformativeText(
+            "Arrástrala a la carpeta Aplicaciones y ábrela desde allí. Mientras tanto no se actualiza "
+            "ni se abre al iniciar sesión."
+        )
+        self.move_notice.open()
 
     def show_window(self) -> None:
         if not self.isVisible() and config.PLATFORM == "macos":

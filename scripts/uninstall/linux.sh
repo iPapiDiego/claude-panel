@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Remove what scripts/install/linux.sh installed: launcher, icons, Meta+C, the KWin rule and the venv.
+# Your data (notes, preferences, cache) stays unless you ask. Usage: scripts/uninstall.sh [--purge-data]
+# Running it again is fine: it only removes what is still there.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
+DESKTOP="$HOME/.local/share/applications/claude-panel.desktop"
+ICONS_DIR="$HOME/.local/share/icons/custom"
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+RULES="$CONFIG/kwinrulesrc"
+PIDF="${XDG_RUNTIME_DIR:-/tmp}/claude-panel.pid"  # written by scripts/toggle.sh
+DATA=(
+  "${XDG_STATE_HOME:-$HOME/.local/state}/claude-panel"
+  "$CONFIG/claude-panel"
+  "${XDG_CACHE_HOME:-$HOME/.cache}/claude-panel"
+)
+
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  ! %s\n' "$*"; }
+
+PURGE=no
+for arg in "$@"; do
+  case "$arg" in
+    --purge-data) PURGE=yes ;;
+    *) echo "Uso: scripts/uninstall.sh [--purge-data]"
+       echo "  --purge-data  borra también las notas, preferencias y caché de claude-panel"
+       if [ "$arg" = -h ] || [ "$arg" = --help ]; then exit 0; else exit 2; fi ;;
+  esac
+done
+
+echo "== Quitando claude-panel"
+PID=$(cat "$PIDF" 2>/dev/null || true)
+# Only if that number is still the app: after a crash it may belong to another program.
+if [ -n "$PID" ] && ps -p "$PID" -o args= 2>/dev/null | grep -q claude_panel; then
+  kill "$PID" 2>/dev/null || true
+  ok "app cerrada"
+fi
+rm -f "$PIDF" "${PIDF%.pid}.log"
+
+rm -f "$DESKTOP" "$ICONS_DIR/claude-chat.svg" "$ICONS_DIR/claude-panel-icon.svg"
+ok "lanzador e iconos"
+
+if command -v kwriteconfig6 >/dev/null; then
+  if grep -qs claude-panel.desktop "$CONFIG/kglobalshortcutsrc"; then
+    kwriteconfig6 --file kglobalshortcutsrc --group services --group claude-panel.desktop --key _launch --delete
+  fi
+  ok "atajo Meta+C"
+else
+  warn "No está kwriteconfig6: quita el atajo Meta+C en Preferencias del sistema > Atajos."
+fi
+if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1 || true; fi
+
+# The window rule is the group of kwinrulesrc whose wmclass is claude-panel. Other rules stay.
+ids=""
+if [ -f "$RULES" ]; then
+  ids=$(awk '/^\[.*\]$/ { group = substr($0, 2, length($0) - 2); next }
+             $0 == "wmclass=claude-panel" && group != "General" { print group }' "$RULES")
+fi
+if [ -n "$ids" ] && ! command -v kwriteconfig6 >/dev/null; then
+  warn "No se quitó la regla de ventana: hazlo en Preferencias del sistema > Reglas de ventanas."
+elif [ -n "$ids" ]; then
+  cp "$RULES" "$RULES.bak-claude-uninstall"
+  for id in $ids; do
+    # drop the group (its header and every line up to the next one)
+    GROUP="[$id]" awk '/^\[/ { skip = ($0 == ENVIRON["GROUP"]) } !skip' "$RULES" > "$RULES.tmp"
+    cat "$RULES.tmp" > "$RULES"  # keeps the permissions of the file (and a link, if it is one)
+    rm -f "$RULES.tmp"
+    # and take it out of the lists: the installer writes Order, KWin itself reads rules (with count)
+    for key in Order rules; do
+      list=$(kreadconfig6 --file kwinrulesrc --group General --key "$key")
+      rest=",$list,"
+      rest=${rest//,"$id",/,}
+      rest=${rest#,}
+      rest=${rest%,}
+      if [ -z "$list" ] || [ "$rest" = "$list" ]; then continue; fi
+      if [ -n "$rest" ]; then
+        kwriteconfig6 --file kwinrulesrc --group General --key "$key" "$rest"
+      else
+        kwriteconfig6 --file kwinrulesrc --group General --key "$key" --delete
+      fi
+      if [ "$key" = rules ] && [ -n "$(kreadconfig6 --file kwinrulesrc --group General --key count)" ]; then
+        if [ -n "$rest" ]; then
+          commas=${rest//[^,]/}
+          kwriteconfig6 --file kwinrulesrc --group General --key count "$((${#commas} + 1))"
+        else
+          kwriteconfig6 --file kwinrulesrc --group General --key count --delete
+        fi
+      fi
+    done
+  done
+  if command -v qdbus-qt6 >/dev/null; then qdbus-qt6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true; fi
+  ok "regla de ventana de KWin (copia anterior en $RULES.bak-claude-uninstall)"
+else
+  ok "no había regla de ventana de KWin"
+fi
+
+rm -rf "$ROOT/venv"
+ok "venv"
+
+if [ "$PURGE" = yes ]; then
+  for dir in "${DATA[@]}"; do rm -rf "$dir"; ok "borrado $dir"; done
+else
+  echo "Se conservan tus datos (bórralos con --purge-data):"
+  for dir in "${DATA[@]}"; do if [ -e "$dir" ]; then echo "  $dir"; fi; done
+fi
+echo "El historial de chats lo guarda Claude Code en ~/.claude y no se toca."
+echo
+echo "Falta una cosa a mano, el icono de la barra de arriba: clic derecho en el panel >"
+echo "«Entrar en modo de edición», pasa el ratón por el icono de Claude y pulsa «Quitar»."
