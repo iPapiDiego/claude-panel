@@ -1,6 +1,7 @@
 """Folders the assistant can work in, folders it must ignore, and the skills it loads."""
 
 import re
+import subprocess
 from pathlib import Path
 
 # Cloud and network filesystems: slow (each stat may hit the network). The assistant
@@ -18,6 +19,10 @@ REMOTE_FS_TYPES = {
     "fuse.onedriver",
 }
 MOUNTS_FILE = Path("/proc/self/mounts")
+MAC_REMOTE_FS_TYPES = {"smbfs", "nfs", "afpfs", "webdav", "macfuse", "osxfuse"}
+MAC_MOUNT = "/sbin/mount"
+# A .claude/skills folder with this file belongs to the app; without it, to the user.
+MANAGED_MARK = ".claude-panel-managed"
 
 
 def remote_mounts(mounts_text: str) -> list[Path]:
@@ -32,11 +37,39 @@ def remote_mounts(mounts_text: str) -> list[Path]:
     return found
 
 
-def read_remote_mounts(mounts_file: Path = MOUNTS_FILE) -> list[Path]:
+def mac_remote_mounts(mount_text: str) -> list[Path]:
+    """Same, from the output of macOS `mount`: `source on /point (type, options…)`."""
+    found = []
+    for line in mount_text.splitlines():
+        entry, _, options = line.rpartition(" (")  # the mount point may hold parentheses
+        _, _, point = entry.partition(" on ")
+        if point and options.rstrip(")").split(",")[0] in MAC_REMOTE_FS_TYPES and Path(point) not in found:
+            found.append(Path(point))
+    return found
+
+
+def mac_cloud_dirs(home: Path) -> list[Path]:
+    """Synced folders of macOS (OneDrive, Drive, Dropbox, iCloud): not mounts, but reading may download."""
     try:
-        return remote_mounts(mounts_file.read_text())
+        dirs = sorted(p for p in (home / "Library/CloudStorage").iterdir() if p.is_dir())
     except OSError:
-        return []
+        dirs = []
+    icloud = home / "Library/Mobile Documents"
+    return [*dirs, icloud] if icloud.is_dir() else dirs
+
+
+def read_remote_mounts(platform: str, home: Path, mounts_file: Path = MOUNTS_FILE) -> list[Path]:
+    """Cloud and network folders of this machine."""
+    if platform != "macos":
+        try:
+            return remote_mounts(mounts_file.read_text())
+        except OSError:
+            return []
+    try:
+        text = subprocess.run([MAC_MOUNT], capture_output=True, text=True, errors="replace", timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        text = ""
+    return mac_remote_mounts(text) + mac_cloud_dirs(home)
 
 
 def steam_library_dirs(home: Path) -> list[Path]:
@@ -45,6 +78,7 @@ def steam_library_dirs(home: Path) -> list[Path]:
     for vdf in (
         home / ".local/share/Steam/steamapps/libraryfolders.vdf",
         home / ".var/app/com.valvesoftware.Steam/data/Steam/steamapps/libraryfolders.vdf",
+        home / "Library/Application Support/Steam/steamapps/libraryfolders.vdf",  # macOS
     ):
         try:
             text = vdf.read_text(errors="replace")
@@ -66,14 +100,36 @@ def extra_dirs(home: Path) -> list[Path]:
     return dirs
 
 
-def link_skills(session_dir: Path, skills_dir: Path) -> None:
-    """SESSION/.claude/skills -> repo templates/skills, so `git pull` updates them."""
-    target = session_dir / ".claude" / "skills"
-    if target.is_symlink() and target.resolve() == skills_dir.resolve():
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.is_symlink() or target.is_file():
-        target.unlink()
-    elif target.is_dir():  # a real folder (user's own skills): leave it alone
-        return
-    target.symlink_to(skills_dir, target_is_directory=True)
+def skill_folders(skills_root: Path, platform: str) -> dict[str, Path]:
+    """name -> folder of the common skills and the platform's; the platform wins on a name clash."""
+    found = {}
+    for group in ("common", platform):
+        for skill in sorted((skills_root / group).glob("*/SKILL.md")):
+            found[skill.parent.name] = skill.parent
+    return found
+
+
+def link_skills(session_dir: Path, skills_root: Path, platform: str) -> list[str] | None:
+    """Keep SESSION/.claude/skills with one link per skill into the repo, so `git pull` updates them.
+
+    Returns the linked names, or None if that folder is the user's own (no mark): left alone.
+    """
+    folder = session_dir / ".claude" / "skills"
+    if folder.is_symlink() or folder.is_file():  # old layout: one link to the whole repo folder
+        folder.unlink()
+    elif folder.is_dir() and not (folder / MANAGED_MARK).is_file():
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / MANAGED_MARK).touch()
+    wanted = skill_folders(skills_root, platform)
+    for entry in folder.iterdir():
+        if entry.is_symlink() and (entry.name not in wanted or entry.readlink() != wanted[entry.name]):
+            entry.unlink()
+    linked = []
+    for name, source in wanted.items():
+        link = folder / name
+        if not link.exists() and not link.is_symlink():
+            link.symlink_to(source, target_is_directory=True)
+        if link.is_symlink():  # a real folder with that name is the user's: not counted
+            linked.append(name)
+    return sorted(linked)

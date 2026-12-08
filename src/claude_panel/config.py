@@ -3,10 +3,28 @@
 import os
 import pwd
 import shutil
+import sys
 from pathlib import Path
 
+PLATFORM = "macos" if sys.platform == "darwin" else "linux"
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parents[2]  # repository root
+
+
+def mac_path(path: str, home: Path) -> str:
+    """PATH plus where Homebrew and the claude CLI live.
+
+    An app opened from Finder or launchd only gets the system folders, and the Bash tool
+    (/bin/bash) does not read .zshrc. The extra folders go last, so a command that runs
+    without asking by its name still runs the system's program.
+    """
+    folders = (path or "/usr/bin:/bin:/usr/sbin:/sbin").split(":")
+    extra = [str(home / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+    return ":".join(folders + [folder for folder in extra if folder not in folders])
+
+
+if PLATFORM == "macos":  # before CLAUDE_BIN is looked up, and inherited by the CLI
+    os.environ["PATH"] = mac_path(os.environ.get("PATH", ""), HOME)
 
 
 def _xdg(var: str, default: str) -> Path:
@@ -51,6 +69,42 @@ EFFORTS = [("Bajo", "low"), ("Medio", "medium"), ("Alto", "high"), ("Muy alto", 
 DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "medium"
 
+
+def root_prompt(platform: str) -> str:
+    """How the user reads the way root is asked for; that password prompt shows even in Bypass."""
+    return "ventana de macOS" if platform == "macos" else "pkexec"
+
+
+def read_only_examples(platform: str) -> str:
+    """Commands that run without asking, as Settings names them."""
+    if platform == "macos":
+        return "vm_stat, df, ps, pmset -g o brew list"
+    return "free, df, ps, sensors, journalctl o dnf list"
+
+
+def login_help(platform: str) -> str:
+    """What the login card explains before opening the terminal."""
+    if platform == "macos":
+        return (
+            "El chat usa la cuenta de Claude Code de esta Mac. Se abrirá Terminal y luego el "
+            "navegador para entrar con tu cuenta; cuando termines, el chat se conecta solo."
+        )
+    return (
+        "El chat usa la cuenta de Claude Code de esta PC. Se abrirá Konsole y luego el "
+        "navegador para entrar con tu cuenta; al cerrar Konsole el chat se conecta solo."
+    )
+
+
+def login_waiting(platform: str) -> str:
+    terminal = "Terminal" if platform == "macos" else "Konsole"
+    return f"Esperando a que termines en {terminal}…"
+
+
+LOGIN_HELP = login_help(PLATFORM)
+LOGIN_WAITING = login_waiting(PLATFORM)
+ROOT_PROMPT = root_prompt(PLATFORM)
+READ_ONLY_EXAMPLES = read_only_examples(PLATFORM)
+
 # Permission modes of the Claude Code CLI: (label, value, explanation).
 # "default" asks before every action; it is what the app starts with.
 PERMISSION_MODES = [
@@ -58,19 +112,38 @@ PERMISSION_MODES = [
     ("Plan", "plan", "Solo lee e investiga; te muestra un plan y no cambia nada hasta que lo apruebes."),
     ("Aceptar ediciones", "acceptEdits", "Edita archivos sin preguntar; los comandos sí preguntan."),
     ("Auto", "auto", "Un clasificador aprueba lo seguro y te pregunta lo riesgoso."),
-    ("Bypass", "bypassPermissions", "Ejecuta todo sin preguntar. Solo root (pkexec) sigue pidiendo contraseña."),
+    (
+        "Bypass",
+        "bypassPermissions",
+        f"Ejecuta todo sin preguntar. Solo root ({ROOT_PROMPT}) sigue pidiendo contraseña.",
+    ),
 ]
 DEFAULT_PERMISSION_MODE = "default"
 BYPASS_MODE = "bypassPermissions"
-SKILLS_DIR = ROOT / "templates" / "skills"  # linked into SESSION_DIR/.claude/skills
+SKILLS_DIR = ROOT / "templates" / "skills"  # common/ + PLATFORM/, linked into SESSION_DIR/.claude/skills
 
 MAX_IMAGE_SIDE = 1568  # px; larger images are scaled down before sending
 THUMBNAIL_SIDE = 160
 
-SYSTEM_PROMPT_APPEND = (
-    f"Estás dentro de una ventanita de chat en el escritorio KDE de {USER_NAME}. "
-    "La interfaz muestra Markdown sencillo en burbujas estrechas: respuestas cortas, "
-    "sin tablas anchas. Responde en español. "
-    "Para comandos que necesitan root usa `pkexec <comando>` (KDE pide la contraseña en una ventana); "
-    "nunca uses sudo ni pidas la contraseña en el chat."
-)
+
+def system_prompt_append(platform: str) -> str:
+    """What the assistant must know about where it runs: the desktop and how to get root."""
+    if platform == "macos":
+        desktop = "de macOS"
+        root = (
+            "`osascript -e 'do shell script \"<comando>\" with administrator privileges'` "
+            "(macOS pide la contraseña en una ventana)"
+        )
+    else:
+        desktop = "KDE"
+        root = "`pkexec <comando>` (KDE pide la contraseña en una ventana)"
+    return (
+        f"Estás dentro de una ventanita de chat en el escritorio {desktop} de {USER_NAME}. "
+        "La interfaz muestra Markdown sencillo en burbujas estrechas: respuestas cortas, "
+        "sin tablas anchas. Responde en español. "
+        f"Para comandos que necesitan root usa {root}; "
+        "nunca uses sudo ni pidas la contraseña en el chat."
+    )
+
+
+SYSTEM_PROMPT_APPEND = system_prompt_append(PLATFORM)

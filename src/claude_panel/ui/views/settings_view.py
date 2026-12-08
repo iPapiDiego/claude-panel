@@ -14,9 +14,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from claude_panel import config
 from claude_panel.core import window_size
 from claude_panel.core.account import AccountStatus
-from claude_panel.theme.fonts import SERIF, pt
+from claude_panel.theme.fonts import pt, serif_family
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import ACCENT, GREEN, MUTED, YELLOW
 from claude_panel.ui.components.smooth_scroll import SmoothScroll
@@ -53,7 +54,7 @@ class SettingsView(QWidget):
         lay.setContentsMargins(16, 4, 16, 12)
         lay.setSpacing(12)
         title = QLabel("Ajustes")
-        title.setStyleSheet(f"font-family:'{SERIF}'; font-size:{pt(12)}pt; padding: 4px 6px;")
+        title.setStyleSheet(f"font-family:'{serif_family()}'; font-size:{pt(12)}pt; padding: 4px 6px;")
         lay.addWidget(title)
 
         section = QFrame()
@@ -189,7 +190,7 @@ class SettingsView(QWidget):
         self.auto_read_only.toggled.connect(self.auto_read_only_changed.emit)
         col.addWidget(self.auto_read_only)
         note = QLabel(
-            "Por ejemplo free, df, ps, sensors, journalctl o dnf list. Lo que cambia algo "
+            f"Por ejemplo {config.READ_ONLY_EXAMPLES}. Lo que cambia algo "
             "(instalar, borrar, escribir archivos, reiniciar servicios) sigue pidiendo permiso. "
             "El modo general se elige con el candado junto a la caja de texto."
         )
@@ -250,7 +251,7 @@ class SettingsView(QWidget):
 
     def _login_clicked(self) -> None:
         self._login.setEnabled(False)
-        self._status.setText("Esperando a que termines en Konsole…")
+        self._status.setText(config.LOGIN_WAITING)
         self.login_requested.emit()
 
     def _logout_clicked(self) -> None:

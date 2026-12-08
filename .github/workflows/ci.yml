@@ -11,18 +11,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uvx ruff check src tests
-      - run: uvx ruff format --check src tests
+      - run: uvx ruff check src tests scripts
+      - run: uvx ruff format --check src tests scripts
       - name: Shell scripts
         run: |
-          bash -n scripts/install.sh scripts/toggle.sh
-          shellcheck -S warning scripts/install.sh scripts/toggle.sh
+          for script in scripts/*.sh .claude/hooks/*.sh; do bash -n "$script"; done
+          shellcheck -S warning scripts/*.sh .claude/hooks/*.sh
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python: ["3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.12"
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -31,11 +36,16 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Qt runtime libraries
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends
           libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - name: Install
-        # On Fedora PySide6 comes from the system; in CI it comes from PyPI.
+        # On macOS PySide6 is a dependency in pyproject.toml.
         run: |
           uv venv
-          uv pip install -e . pyside6 pytest
-      - run: uv run --no-sync pytest -q
+          uv pip install -e . pytest
+      - name: PySide6 (from the system on Fedora, from PyPI here)
+        if: runner.os == 'Linux'
+        run: uv pip install pyside6
+      # -m "": also the slow tests, which the everyday run skips
+      - run: uv run --no-sync pytest -q -m ""

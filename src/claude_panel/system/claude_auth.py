@@ -1,13 +1,37 @@
-"""Talk to the Claude Code CLI about the login: status, login (in Konsole), logout.
+"""Talk to the Claude Code CLI about the login: status, login (in a terminal), logout.
 
 The app never sees credentials: the CLI keeps them in ~/.claude/.
 """
 
-import shiboken6
-from PySide6.QtCore import QObject, QProcess, Signal
+import shlex
+import shutil
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
 
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
+
+from claude_panel import config
 from claude_panel.config import CLAUDE_BIN
 from claude_panel.core.account import AccountStatus, parse_status
+
+# macOS: `open` returns at once, so the app watches the login instead of waiting for the terminal.
+OPEN = "/usr/bin/open"
+POLL_MS = 3000
+LOGIN_TIMEOUT_MS = 5 * 60 * 1000
+
+
+def login_script(claude: Path, folder: Path) -> str:
+    """The .command file Terminal runs. It leaves `done` in `folder` however it ends."""
+    return (
+        "#!/bin/sh\n"
+        'rm -f -- "$0"\n'
+        f"folder={shlex.quote(str(folder))}\n"
+        """trap '[ -d "$folder" ] && : > "$folder/done"' EXIT\n"""
+        "trap 'exit 1' HUP INT TERM\n"  # closing the window also ends it
+        f"{shlex.quote(str(claude))} auth login\n"
+    )
 
 
 class ClaudeAuth(QObject):
@@ -17,13 +41,22 @@ class ClaudeAuth(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._procs: set[QProcess] = set()
+        self._procs: dict[QProcess, Callable[[QProcess], None]] = {}  # running -> what to do after
+        self._login_folder: Path | None = None  # set while a macOS login is being watched
+        self._login_before = AccountStatus(False)
+        self._login_deadline = 0.0
+        self._poll = QTimer(self)
+        self._poll.timeout.connect(self._check_login)
 
     def check(self) -> None:
         self._run(str(CLAUDE_BIN), ["auth", "status"], self._status_done)
 
     def login(self) -> None:
-        """Opens Konsole with `claude auth login` (browser sign-in). --separate: wait for it to close."""
+        """Opens a terminal with `claude auth login` (browser sign-in)."""
+        if config.PLATFORM == "macos":
+            self._login_in_terminal()
+            return
+        # --separate: wait for Konsole to close
         self._run(
             "konsole", ["--separate", "-e", str(CLAUDE_BIN), "auth", "login"], lambda _p: self.login_finished.emit()
         )
@@ -31,27 +64,85 @@ class ClaudeAuth(QObject):
     def logout(self) -> None:
         self._run(str(CLAUDE_BIN), ["auth", "logout"], lambda _p: self.logout_finished.emit())
 
-    def _run(self, program: str, args: list[str], on_done) -> None:
-        proc = QProcess(self)
-        self._procs.add(proc)
+    # ------------------------------------------------------------ macOS login
+    def _login_in_terminal(self) -> None:
+        self._forget_login()  # a second click replaces the first attempt
+        folder = Path(tempfile.mkdtemp(prefix="claude-panel-login-"))  # private (0700)
+        script = folder / "claude-login.command"
+        script.write_text(login_script(CLAUDE_BIN, folder))
+        script.chmod(0o700)
+        self._login_folder = folder
 
-        def finished(*_):
-            self._procs.discard(proc)
-            if not shiboken6.isValid(proc):  # finished while being destroyed (the app is quitting)
+        def opened(proc: QProcess) -> None:
+            if self._login_folder != folder:
                 return
+            if proc.error() == QProcess.FailedToStart or proc.exitCode() != 0:
+                self._end_login()
+                return
+            self._login_deadline = time.monotonic() + LOGIN_TIMEOUT_MS / 1000
+            self._poll.start(POLL_MS)
+
+        def known(proc: QProcess) -> None:  # who is signed in now: "Cambiar de cuenta" starts logged in
+            if self._login_folder == folder:
+                self._login_before = self._read_status(proc)
+                self._run(OPEN, ["-a", "Terminal", str(script)], opened)
+
+        self._run(str(CLAUDE_BIN), ["auth", "status"], known)
+
+    def _check_login(self) -> None:
+        folder = self._login_folder
+        if folder is None:
+            return
+        if (folder / "done").exists() or time.monotonic() >= self._login_deadline:
+            self._end_login()
+            return
+
+        def answered(proc: QProcess) -> None:
+            now, before = self._read_status(proc), self._login_before
+            new = not before.logged_in or (now.email, now.organization) != (before.email, before.organization)
+            if self._login_folder == folder and now.logged_in and new:
+                self._end_login()
+
+        self._run(str(CLAUDE_BIN), ["auth", "status"], answered)
+
+    def _forget_login(self) -> None:
+        self._poll.stop()
+        if self._login_folder:
+            shutil.rmtree(self._login_folder, ignore_errors=True)
+            self._login_folder = None
+
+    def _end_login(self) -> None:
+        self._forget_login()
+        self.login_finished.emit()
+
+    # ------------------------------------------------------------ processes
+    # The signals go to methods of this object, not to nested functions: Qt then disconnects
+    # them before destroying the running processes with it (quitting during a check crashed).
+    def _run(self, program: str, args: list[str], on_done: Callable[[QProcess], None]) -> None:
+        proc = QProcess(self)
+        self._procs[proc] = on_done
+        proc.finished.connect(self._process_finished)
+        proc.errorOccurred.connect(self._process_error)
+        proc.start(program, args)
+
+    def _process_finished(self, *_) -> None:
+        self._done(self.sender())
+
+    def _process_error(self, error: QProcess.ProcessError) -> None:
+        if error == QProcess.FailedToStart:  # `finished` will not come
+            self._done(self.sender())
+
+    def _done(self, proc: QProcess) -> None:
+        on_done = self._procs.pop(proc, None)
+        if on_done:
             on_done(proc)
             proc.deleteLater()
 
-        def failed(error):
-            if error == QProcess.FailedToStart:
-                finished()
-
-        proc.finished.connect(finished)
-        proc.errorOccurred.connect(failed)
-        proc.start(program, args)
+    @staticmethod
+    def _read_status(proc: QProcess) -> AccountStatus:
+        if proc.error() == QProcess.FailedToStart:
+            return AccountStatus(False, error=f"No encuentro Claude Code en {CLAUDE_BIN}.")
+        return parse_status(bytes(proc.readAllStandardOutput()).decode(errors="replace"))
 
     def _status_done(self, proc: QProcess) -> None:
-        if proc.error() == QProcess.FailedToStart:
-            self.status_ready.emit(AccountStatus(False, error=f"No encuentro Claude Code en {CLAUDE_BIN}."))
-            return
-        self.status_ready.emit(parse_status(bytes(proc.readAllStandardOutput()).decode(errors="replace")))
+        self.status_ready.emit(self._read_status(proc))

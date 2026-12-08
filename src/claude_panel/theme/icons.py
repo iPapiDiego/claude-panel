@@ -64,6 +64,22 @@ def hover_icon(name: str, normal: str = MUTED, hover: str = TEXT, size: int = 18
     return out
 
 
+def template_icon(svg: Path, size: int = 18) -> QIcon:
+    """The shape of an SVG in black, marked as a template: macOS tints it to match the menu bar."""
+    ratio = 2
+    px = QPixmap(size * ratio, size * ratio)
+    px.fill(Qt.transparent)
+    painter = QPainter(px)
+    QSvgRenderer(str(svg)).render(painter)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(px.rect(), Qt.black)
+    painter.end()
+    px.setDevicePixelRatio(ratio)
+    out = QIcon(px)
+    out.setIsMask(True)
+    return out
+
+
 def write_file_assets(directory: Path) -> dict[str, Path]:
     """Icons the stylesheet needs as files (QSS `image: url(...)`)."""
     directory.mkdir(parents=True, exist_ok=True)

@@ -5,8 +5,8 @@ description = "Chat window for Claude in the KDE Plasma 6 top panel"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
-# PySide6 comes from Fedora (python3-pyside6); the venv uses --system-site-packages.
-dependencies = ["claude-agent-sdk==0.2.190"]
+# On Fedora, PySide6 is the system's (python3-pyside6) and the venv uses --system-site-packages.
+dependencies = ["claude-agent-sdk==0.2.190", "pyside6; sys_platform == 'darwin'"]
 
 [project.scripts]
 claude-panel = "claude_panel.app:main"
@@ -36,3 +36,6 @@ ignore = ["E741", "SIM105"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# The everyday run skips what is slow; `pytest -m ""` runs everything (CI does).
+addopts = '-m "not slow"'
+markers = ["slow: runs the installer scripts for real"]

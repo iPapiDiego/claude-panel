@@ -4,7 +4,7 @@
 
 | Módulo | Qué hace |
 |---|---|
-| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `activity` (pensando / herramienta que empieza), `mode_changed`, `mode_failed`, `mcp_status`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. |
+| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `activity` (pensando / herramienta que empieza), `mode_changed`, `mode_failed`, `mcp_status`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. Un hook `PreToolUse` (`_send_to_app`) hace que todo comando pase por `_ask_permission` (ver arquitectura). |
 | `usage.py` | `Gauge(percent, detail)`. `context_gauge`, `rate_limit_gauges` (de `RateLimitEvent`), `read_cache` (de la statusline), `reset_text`. |
 | `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
@@ -12,9 +12,9 @@
 | `last_session.py` | `load()` / `save(id)`: el último chat de esta app (`~/.local/state/claude-panel/last_session`). Al arrancar, `MainWindow._restore_last_chat` lo reabre solo si su transcripción está en `SESSION_DIR`, así nunca toma chats de otros CLI de Claude. «Nuevo chat» lo borra; `ClaudeBridge.session_changed` lo actualiza. |
 | `markdown.py` | `code_blocks`: extrae los bloques ``` para «Copiar código». |
 | `account.py` | `AccountStatus` y `parse_status` (JSON de `claude auth status`). |
-| `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Dos grupos: `SAFE` (programas que solo leen, con la lista corta `_RISKY_FLAGS`) y `_CHECKS` (programas que leen y también cambian cosas, como `git`, `sed`, `nmcli`, `ip`, `rpm`: cada uno con un validador que acepta solo sus formas de lectura; un flag desconocido pregunta). Rechaza `VAR=valor` antes de un comando (salvo `LANG`, `LC_*`, `TZ`…), variables que podrían expandirse a un flag (`F=-delete; find $F`) y programas con ruta fuera de `/usr/bin`, `/bin`… Entiende `cd` (lo sigue para resolver rutas), bucles `for`/`while` e `if` (juzga cada comando de dentro) y los scripts de solo lectura de los skills (`_SKILL_SCRIPTS`), solo por ruta absoluta o tras un `cd` absoluto en el mismo comando: Claude Code conserva el directorio entre llamadas. |
-| `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza los skills del repo en la sesión). |
-| `window_size.py` | Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`fixed` por defecto: mantiene el tamaño y recuerda el alto si la estiras; `auto` crece con la conversación; `full` todo el alto) y `target_height(mode, chrome, content, available)`. `card_width(key, custom)`: si estiras la ventana a lo ancho, ese ancho manda (se guarda en `window_custom_width`) hasta que eliges otro ancho en Ajustes. |
+| `readonly.py` | `is_read_only(command)`: ¿el comando solo lee información? Primero la forma: solo comandos simples de una gramática pequeña (`_parse`; sin variables, `$(…)`, bucles ni escapes). Luego cada programa, en dos grupos: `SAFE` (programas que solo leen, con la lista corta `_RISKY_FLAGS`) y `_CHECKS` (programas que leen y también cambian cosas, como `sed`, `nmcli`, `ip`, `rpm`; `git` no está: pregunta siempre, cada uno con un validador que acepta solo sus formas de lectura; un flag desconocido pregunta). Rechaza programas con ruta fuera de `/usr/bin`, `/bin`… y globs en los programas que dependen de sus argumentos. Reconoce los scripts de solo lectura de los skills (`_SKILL_SCRIPTS`), solo por ruta absoluta o tras un `cd` absoluto al principio del mismo comando: Claude Code conserva el directorio entre llamadas. Detalle en [arquitectura](arquitectura.md#permisos). |
+| `workspace.py` | `extra_dirs(home)` (home + bibliotecas de Steam), `steam_library_dirs`, `remote_mounts` / `mac_remote_mounts` / `read_remote_mounts` (nube y red), `link_skills` (enlaza en la sesión las skills comunes y las del sistema). |
+| `window_size.py` | `place(saved, size, screens, current)`: dónde abrir la ventana en macOS (posición guardada o arriba a la derecha). `drag_resize(start, delta, edges, smallest, top)`: la geometría mientras se estira en macOS. Tamaño de la ventana: `WIDTHS` (Compacto / Mediano / Amplio), `HEIGHTS` (`fixed` por defecto: mantiene el tamaño y recuerda el alto si la estiras; `auto` crece con la conversación; `full` todo el alto) y `target_height(mode, chrome, content, available)`. `card_width(key, custom)`: si estiras la ventana a lo ancho, ese ancho manda (se guarda en `window_custom_width`) hasta que eliges otro ancho en Ajustes. |
 | `animation.py` | Cálculo de animaciones: `reveal_step` (cuántas letras mostrar por cuadro al escribir la respuesta) y `shimmer_weights` (brillo que recorre el texto de actividad). |
 | `scrolling.py` | Cálculo del scroll suave: `wheel_target` (destino de un giro de rueda, acumula giros rápidos) y `at_bottom`. |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
@@ -23,7 +23,8 @@
 
 | Widget | Qué es | Señales / API |
 |---|---|---|
-| `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `show_chat()` |
+| `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `set_close_hint(text)`, `show_chat()` |
+| `Tray` (solo macOS) | Icono de la barra de menús y su menú («Abrir», «Nuevo chat», «Salir»); muestra notificaciones. Recibe de fuera cómo saber si el clic fue derecho y cómo activar la app. | `toggle_requested`, `open_requested`, `new_chat_requested`, `quit_requested`, `message_clicked`, `show_message(title, body)`, `available()` |
 | `UsageStrip` / `UsageBar` | Medidores Contexto, 5 h y Semana. | `context.set_gauge(g)`, `set_limits({key: g})` |
 | `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo, candado de permisos (con aviso de color si no es «Preguntar») y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `mode_changed`, `set_mode`, `set_busy`, `add_image` |
 | `MessageInput` | `QTextEdit`: Enter envía, Shift+Enter hace salto de línea. Ctrl+V y arrastrar imágenes. | `submit`, `image_added(QImage)` |
@@ -52,30 +53,38 @@ Scroll suave: `ui/components/smooth_scroll.py` · `SmoothScroll(area)` anima la 
 
 ## `ui/window.py` · `MainWindow`
 
-Monta todo y conecta señales. Crea el `ClaudeBridge` de forma diferida (150 ms después de mostrarse) y a los 5 min sin uso lo suspende (`IDLE_SUSPEND_MS`); al volver a activarse la ventana lo despierta. Gestiona el estado (ocupado, texto de estado), las
-preferencias, las notificaciones, la captura (minimiza, Spectacle, restaura) y el
+Monta todo y conecta señales. Crea el `ClaudeBridge` de forma diferida (150 ms después de mostrarse por primera vez; arrancada
+oculta, ni siquiera consulta la sesión) y a los 5 min sin uso lo suspende (`IDLE_SUSPEND_MS`); al volver a activarse la ventana lo despierta. Gestiona el estado (ocupado, texto de estado), las
+preferencias, las notificaciones, la captura (minimiza o, en macOS, oculta; restaura) y el
 redimensionado sin marco. `_fit_size` elige el tamaño según Ajustes > Ventana: en modo fijo (por defecto) usa 600 px o
 el alto al que la dejaste estirándola (`resizeEvent` lo guarda); en modo automático empieza en
 600 px y crece con la conversación hasta el alto de la pantalla. Historial y Ajustes mantienen el tamaño
 y hacen scroll.
-`scripts/toggle.sh` (KWin) la coloca donde la dejaste la última vez (o arriba a la derecha), avisa a
+En Linux, `scripts/toggle.sh` (KWin) la coloca donde la dejaste la última vez (o arriba a la derecha), avisa a
 la app por D-Bus cuando la mueves o la estiras, y mantiene el borde derecho fijo cuando la app cambia
 su ancho. La ventana solo se mueve desde el encabezado: `no_window_drag`
 (`ui/helpers.py`) marca todos los widgets con `_kde_no_window_grab` para que Kvantum/Breeze no la
 arrastren desde cualquier hueco; los bordes sirven para estirarla.
+En macOS, `MainWindow` crea el `Tray`, se coloca sola (`show_window`, `toggle_window`, `_place`), guarda
+`window_pos` al moverla y, con icono, la ✕ y `Cmd+W` solo ocultan (`dismiss`). Ocultarla devuelve el
+foco a la app anterior (`_put_away`). `shutdown` apaga el CLI una
+sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, `mousePressEvent` y
+`mouseMoveEvent` redimensionan a mano.
 
 ## `theme/`
 
 - `palette.py`: colores, `SHADOW`, `RADIUS` y `level_color`.
 - `fonts.py`: fuentes del sistema. `load()` lee la fuente general y la monoespaciada de Plasma
   (Preferencias del sistema > Fuentes). Los tamaños del código están pensados para una base de 10 pt
-  y se escalan con `pt()`, `ui()`, `mono()` y `serif()`. Los títulos y respuestas usan `SERIF` (Noto Serif) por diseño.
-- `icons.py`: iconos de línea estilo Lucide en `PATHS`. `icon()`, `hover_icon()` y `write_file_assets()`.
+  y se escalan con `pt()`, `ui()`, `mono()` y `serif()`. Los títulos y respuestas usan `serif_family()` por diseño: Noto Serif o, si no está, New York, Georgia o Times New Roman (`pick_serif`).
+- `icons.py`: iconos de línea estilo Lucide en `PATHS`. `icon()`, `hover_icon()` y `write_file_assets()`. `template_icon(svg)`: la silueta del logo en negro, para la barra de menús.
 - `style.py`: `stylesheet()`. Las reglas usan `objectName` (`#composer`, `#send`, `#permission`…).
 
 ## `system/`
 
-- `notify.py`: `notify(title, body, icon, on_open)` usa `notify-send` con la acción «Abrir».
-- `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `login()` abre `konsole --separate -e claude auth login` y `logout()`. La app nunca ve las credenciales.
-- `window_dbus.py`: `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`).
-- `capture.py`: `RegionCapture` usa `spectacle -b -n -r`. La señal `done(QImage)` lleva una imagen nula si se cancela.
+- `notify.py`: `notify(title, body, icon, on_open)` usa `notify-send` con la acción «Abrir»; en macOS, `osascript` (sin botón).
+- `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `login()` abre `konsole --separate -e claude auth login` (en macOS, Terminal.app, y vigila hasta que haya sesión) y `logout()`. La app nunca ve las credenciales.
+- `single_instance.py` (solo macOS): `send_toggle(name)` avisa a la app abierta; `is_running(name)` solo pregunta (arranque `--hidden`); `InstanceServer` emite `toggle_requested`.
+- `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`.
+- `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`).
+- `capture.py`: `RegionCapture` usa `spectacle -b -n -r`; en macOS, `screencapture -i -x`. La señal `done(QImage)` lleva una imagen nula si se cancela.

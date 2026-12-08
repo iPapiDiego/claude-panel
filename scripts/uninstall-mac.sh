@@ -1,0 +1,56 @@
+#!/bin/bash
+# Remove what scripts/install-mac.sh installed: the login item, the .app, the venv and the log.
+# Your data (notes, preferences, cache) stays unless you ask. Usage: [--purge-data]
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+APP="$HOME/Applications/Claude Panel.app"
+LABEL="io.github.claudepanel"
+AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/Library/Logs/claude-panel.log"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+DATA=(
+  "${XDG_STATE_HOME:-$HOME/.local/state}/claude-panel"
+  "${XDG_CONFIG_HOME:-$HOME/.config}/claude-panel"
+  "${XDG_CACHE_HOME:-$HOME/.cache}/claude-panel"
+)
+
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+
+PURGE=no
+for arg in "$@"; do
+  case "$arg" in
+    --purge-data) PURGE=yes ;;
+    *) echo "Uso: scripts/uninstall-mac.sh [--purge-data]"
+       echo "  --purge-data  borra también las notas, preferencias y caché de claude-panel"
+       if [ "$arg" = -h ] || [ "$arg" = --help ]; then exit 0; else exit 2; fi ;;
+  esac
+done
+
+echo "== Quitando claude-panel"
+launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
+rm -f "$AGENT"
+ok "arranque automático"
+pkill -f "$APP/Contents/MacOS/python" >/dev/null 2>&1 || true  # opened by hand
+if [ -d "$APP" ]; then
+  if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$LABEL" ]; then
+    # forget it in LaunchServices too, or Spotlight and Shortcuts keep offering it
+    "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
+    rm -rf "$APP"
+    ok "$APP"
+  else
+    echo "  ! $APP no es de claude-panel: no se toca."
+  fi
+fi
+rm -rf "$ROOT/venv"
+rm -f "$LOG"
+TMP="${TMPDIR:-/tmp}"
+rm -f "${TMP%/}/claude-panel-$(id -u)"  # single-instance socket (system/single_instance.py)
+ok "venv y registro"
+
+if [ "$PURGE" = yes ]; then
+  for dir in "${DATA[@]}"; do rm -rf "$dir"; ok "borrado $dir"; done
+else
+  echo "Se conservan tus datos (bórralos con --purge-data):"
+  for dir in "${DATA[@]}"; do if [ -e "$dir" ]; then echo "  $dir"; fi; done
+fi
+echo "El historial de chats lo guarda Claude Code en ~/.claude y no se toca."

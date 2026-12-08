@@ -7,8 +7,9 @@ components' signals, and decides what to show.
 import time
 
 from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPixmap
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGraphicsDropShadowEffect,
     QMessageBox,
@@ -21,6 +22,7 @@ from claude_panel import config
 from claude_panel.core import history, last_session, prefs, window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.usage import read_cache
+from claude_panel.system import macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
@@ -31,6 +33,7 @@ from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
 from claude_panel.ui.components.permission_card import PermissionCard
+from claude_panel.ui.components.tray import Tray
 from claude_panel.ui.components.usage import UsageStrip
 from claude_panel.ui.helpers import no_window_drag
 from claude_panel.ui.views.chat_view import ChatView
@@ -40,6 +43,10 @@ from claude_panel.ui.views.settings_view import SettingsView
 CHAT_PAGE, HISTORY_PAGE, SETTINGS_PAGE = 0, 1, 2
 IDLE_SUSPEND_MS = 5 * 60 * 1000  # stop the claude CLI after 5 min without use
 SHOW_ELAPSED_AFTER_S = 5  # long steps show "trabajando · 42 s" so the app does not look frozen
+SAVE_DELAY_MS = 800  # save a drag or a stretch once it ends, not every pixel
+FIRST_PAINT_MS = 150  # let the window paint before restoring the last chat
+NOTICE_CHECK_MS = 2000  # macOS: by then a notification it is going to show is on screen
+JUST_ACTIVATED_S = 0.4  # macOS: an activation this recent came from opening the app, not from the user's focus
 
 
 _RESIZE_CURSORS = {
@@ -61,15 +68,30 @@ class MainWindow(QWidget):
         self.setWindowIcon(QIcon(str(config.APP_ICON)))
         self.setWindowFlag(Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        if config.PLATFORM == "macos":  # on Linux the KWin rule keeps it above
+            self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setMouseTracking(True)
         self.setMinimumSize(window_size.MIN_WIDTH + 2 * SHADOW, 460)
         self.prefs = prefs.load()
-        # The app picks its size (Ajustes > Ventana); scripts/toggle.sh (KWin) docks it top-right.
+        # The app picks its size (Ajustes > Ventana). It is docked top-right by scripts/toggle.sh
+        # (KWin) on Linux and by `_place` on macOS.
         self._width_key = self.prefs.get("window_width", window_size.DEFAULT_WIDTH)
         self._height_mode = self.prefs.get("window_height", window_size.DEFAULT_HEIGHT)
         self._fixed_height = int(self.prefs.get("window_fixed_height", window_size.MIN_HEIGHT))
         self._custom_width = self.prefs.get("window_custom_width")  # None = use the preset
         self._requested_size = (0, 0)
+        self._placed: tuple[int, int] | None = None  # macOS: where the app itself put the window
+        self._docked = False  # macOS: that is the default top-right, not a spot the user chose
+        self._save_pos_timer = QTimer(self)
+        self._save_pos_timer.setSingleShot(True)
+        self._save_pos_timer.setInterval(SAVE_DELAY_MS)
+        self._save_pos_timer.timeout.connect(self._remember_position)
+        self._closed = False  # the CLI was already stopped
+        self._claude_started = False  # no CLI until the window is first shown (see showEvent)
+        self._resizing: tuple | None = None  # macOS: (edges, geometry, pointer) while stretching
+        self._activated_at = float("-inf")  # when the window last got the focus
+        self.tray: Tray | None = None  # menu bar icon (macOS)
+        self._unseen: tuple[str, str] | None = None  # notification posted, not yet known to be on screen
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
         mode = self.prefs.get("permission_mode", config.DEFAULT_PERMISSION_MODE)
@@ -94,7 +116,7 @@ class MainWindow(QWidget):
         self._fit_timer.timeout.connect(self._fit_size)
         self._save_size_timer = QTimer(self)
         self._save_size_timer.setSingleShot(True)
-        self._save_size_timer.setInterval(800)  # save once the drag ends, not every pixel
+        self._save_size_timer.setInterval(SAVE_DELAY_MS)
         self._save_size_timer.timeout.connect(self._save_manual_size)
         self.chat.verticalScrollBar().rangeChanged.connect(self._fit_timer.start)
         self.pages.currentChanged.connect(self._fit_timer.start)
@@ -107,12 +129,15 @@ class MainWindow(QWidget):
         self._idle.timeout.connect(self._on_idle)
         self.capture = RegionCapture(self)
         self.capture.done.connect(self._capture_done)
-        self.window_dbus = WindowDBus(self)  # KWin tells us where the user left the window
-        self.window_dbus.position_changed.connect(self._save_position)
+        if config.PLATFORM == "linux":  # KWin tells us where the user left the window
+            self.window_dbus = WindowDBus(self)
+            self.window_dbus.position_changed.connect(self._save_position)
         self.auth = ClaudeAuth(self)
         self.auth.status_ready.connect(self._on_account)
         self.auth.login_finished.connect(self._after_login)
         self.auth.logout_finished.connect(self.auth.check)
+        if config.PLATFORM == "macos" and Tray.available():
+            self._build_menu_bar()
 
         self._refresh_limits_from_cache()
         timer = QTimer(self)
@@ -126,8 +151,6 @@ class MainWindow(QWidget):
         self.set_status("conectando", YELLOW)
         self.chat.show_welcome()
         self.composer.focus()
-        self.auth.check()
-        QTimer.singleShot(150, self._restore_last_chat)  # let the window paint first
         self._idle.start()
 
     # ------------------------------------------------------------ layout
@@ -151,7 +174,7 @@ class MainWindow(QWidget):
         self.header.history_toggled.connect(self.toggle_history)
         self.header.settings_toggled.connect(self.toggle_settings)
         self.header.new_chat.connect(self.new_chat)
-        self.header.close_requested.connect(self.close)
+        self.header.close_requested.connect(self.dismiss)
         self.usage = UsageStrip()
         line = QFrame()
         line.setFixedHeight(1)
@@ -188,6 +211,96 @@ class MainWindow(QWidget):
         root.addWidget(self.activity)
         root.addWidget(self.queued)
         root.addWidget(self.composer)
+
+    # ------------------------------------------------------------ menu bar (macOS)
+    def _build_menu_bar(self) -> None:
+        """With the icon, the app stays running when the window is closed."""
+        self.tray = Tray(config.APP_ICON, macos.secondary_click, macos.activate_app, self)
+        self.tray.toggle_requested.connect(self.toggle_window)
+        self.tray.open_requested.connect(self.show_window)
+        self.tray.new_chat_requested.connect(self._new_chat_from_menu)
+        self.tray.quit_requested.connect(self.quit_app)
+        self.tray.message_clicked.connect(self._notification_clicked)
+        self.header.set_close_hint("Ocultar (sigue en la barra de menús)")
+        QShortcut(QKeySequence(QKeySequence.Close), self, self.dismiss)  # Cmd+W
+        QShortcut(QKeySequence(QKeySequence.Quit), self, self.quit_app)  # Cmd+Q
+
+    def show_window(self) -> None:
+        if not self.isVisible() and config.PLATFORM == "macos":
+            self._place()
+        self.showNormal()
+        self._bring_to_front()
+        self.composer.focus()
+
+    def _bring_to_front(self) -> None:
+        self.raise_()
+        self.activateWindow()
+        if config.PLATFORM == "macos":
+            macos.activate_app()
+
+    def toggle_window(self) -> None:
+        """Like scripts/toggle.sh: hide it if it is in front, else bring it there."""
+        in_front = self.isVisible() and self.isActiveWindow() and not self.isMinimized()
+        if in_front and config.PLATFORM == "macos":
+            in_front = macos.app_is_active()  # shown without the keyboard: focus it, do not hide it
+        if in_front:
+            self._put_away()
+        else:
+            self.show_window()
+
+    def reopen(self) -> None:
+        """macOS: the .app was opened again (a shortcut, Spotlight): show or hide.
+
+        The system activates the app before telling us, so a window that was behind
+        already looks focused: only one that had the focus before that is hidden.
+        """
+        if time.monotonic() - self._activated_at < JUST_ACTIVATED_S:
+            self.show_window()
+        else:
+            self.toggle_window()
+
+    def dismiss(self) -> None:
+        """The ✕ and Cmd+W: with a menu bar icon the window only hides."""
+        if self.tray:
+            self._put_away()
+        else:
+            self.close()
+
+    def _put_away(self) -> None:
+        """The user hides the window: on macOS the keyboard goes back to the app they came from."""
+        self.hide()
+        if config.PLATFORM == "macos":
+            macos.hide_app()
+
+    def quit_app(self) -> None:
+        QApplication.quit()
+
+    def _new_chat_from_menu(self) -> None:
+        self.show_window()
+        self.new_chat()
+
+    def _place(self) -> None:
+        screens = QGuiApplication.screens()
+        areas = [screen.availableGeometry().getRect() for screen in screens]
+        pointer = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        saved = self.prefs.get("window_pos")
+        saved = window_size.parse_position(",".join(map(str, saved))) if isinstance(saved, list) else None
+        size, current = (self.width(), self.height()), screens.index(pointer) if pointer in screens else 0
+        self._placed = window_size.place(saved, size, areas, current)
+        self._docked = self._placed == window_size.place(None, size, areas, current)
+        self.move(*self._placed)
+
+    def _remember_position(self) -> None:
+        """macOS: keep where the user dragged the window (not where the app put it)."""
+        position = (self.x(), self.y())
+        if position != self._placed:
+            self._placed = None
+            self._save_position(f"{position[0]},{position[1]}")
+
+    def moveEvent(self, e):
+        if config.PLATFORM == "macos" and self.isVisible():
+            self._save_pos_timer.start()
+        super().moveEvent(e)
 
     @property
     def bridge(self):
@@ -400,7 +513,7 @@ class MainWindow(QWidget):
             "Modo bypass",
             "Claude ejecutará comandos y editará archivos SIN preguntarte.\n\n"
             "Si lee una página o archivo con instrucciones maliciosas, podría seguirlas. "
-            "Los comandos de root (pkexec) seguirán pidiendo tu contraseña.\n\n"
+            f"Los comandos de root ({config.ROOT_PROMPT}) seguirán pidiendo tu contraseña.\n\n"
             "Se desactiva al cerrar la app. ¿Activarlo?",
             QMessageBox.Yes | QMessageBox.Cancel,
             QMessageBox.Cancel,
@@ -507,13 +620,15 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ screen capture
     def start_capture(self) -> None:
-        self.showMinimized()
+        if self.tray:
+            self.hide()  # without a Dock icon there is nowhere to minimize to
+        else:
+            self.showMinimized()
         QTimer.singleShot(350, self.capture.start)  # let the minimize animation finish
 
     def _capture_done(self, img: QImage) -> None:
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
+        self.showNormal()  # where it was
+        self._bring_to_front()
         if not img.isNull():
             self.composer.add_image(img)
 
@@ -521,7 +636,22 @@ class MainWindow(QWidget):
     def _notify(self, title: str, body: str) -> None:
         if self.isActiveWindow() and not self.isMinimized():
             return
-        notify(title, body, config.APP_ICON, on_open=config.TOGGLE_SCRIPT)
+        if self.tray and macos.can_post_notifications():  # in the name of the app
+            self.tray.show_message(title, body)
+            self._unseen = (title, body)
+            QTimer.singleShot(NOTICE_CHECK_MS, self._check_notification)
+        else:
+            notify(title, body, config.APP_ICON, on_open=config.TOGGLE_SCRIPT)
+
+    def _check_notification(self) -> None:
+        """macOS drops it in silence if the app has no permission: then say it with osascript."""
+        notice, self._unseen = self._unseen, None
+        if notice and not macos.notification_presented(*notice):
+            notify(*notice, config.APP_ICON)
+
+    def _notification_clicked(self) -> None:
+        self._unseen = None  # clicked, so it was seen (and it is no longer in the center)
+        self.show_window()
 
     # ------------------------------------------------------------ size
     def _set_window_size(self, width_key: str, height_mode: str) -> None:
@@ -548,8 +678,13 @@ class MainWindow(QWidget):
         width = window_size.card_width(self._width_key, self._custom_width)
         size = (width + 2 * SHADOW, height + 2 * SHADOW)
         if size != self._requested_size:  # ask once per change: no fight with KWin
+            right, docked = self.x() + self.width(), self._docked and (self.x(), self.y()) == self._placed
             self._requested_size = size
             self.resize(*size)
+            if config.PLATFORM == "macos" and self.isVisible():  # KWin does this on Linux
+                self.move(right - size[0], self.y())  # keep the right edge
+                if docked:
+                    self._placed = (self.x(), self.y())
 
     def resizeEvent(self, e):
         # A size we did not ask for: the user stretched it by hand (or KWin clamped it).
@@ -565,7 +700,7 @@ class MainWindow(QWidget):
         super().resizeEvent(e)
 
     def _save_position(self, text: str) -> None:
-        """Saved for scripts/toggle.sh, which places the window there when it opens again."""
+        """Saved so the window opens there again (scripts/toggle.sh on Linux, `_place` on macOS)."""
         pos = window_size.parse_position(text)
         if pos is not None and pos != tuple(self.prefs.get("window_pos") or ()):
             self._save_pref("window_pos", list(pos))
@@ -588,6 +723,10 @@ class MainWindow(QWidget):
         return edges
 
     def mouseMoveEvent(self, e):
+        if self._resizing and e.buttons() & Qt.LeftButton:
+            self._stretch(e.globalPosition().toPoint())
+            return
+        self._resizing = None
         edges = self._edges(e.position().toPoint())
         if edges in _RESIZE_CURSORS:
             self.setCursor(_RESIZE_CURSORS[edges])
@@ -608,9 +747,33 @@ class MainWindow(QWidget):
     def mousePressEvent(self, e):
         edges = self._edges(e.position().toPoint())
         if e.button() == Qt.LeftButton and edges and self.windowHandle():
-            self.windowHandle().startSystemResize(edges)
+            if config.PLATFORM == "macos":  # startSystemResize does nothing there
+                self._resizing = (edges, self.geometry(), e.globalPosition().toPoint())
+            else:
+                self.windowHandle().startSystemResize(edges)
             return
         super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._resizing = None
+        super().mouseReleaseEvent(e)
+
+    def _stretch(self, pointer) -> None:
+        edges, start, pressed = self._resizing
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        delta = (pointer.x() - pressed.x(), pointer.y() - pressed.y())
+        smallest = (self.minimumWidth(), self.minimumHeight())
+        top = screen.availableGeometry().top()
+        self.setGeometry(*window_size.drag_resize(start.getRect(), delta, edges, smallest, top))
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if config.PLATFORM == "macos":  # here: Qt may recreate the native window
+            macos.own_the_edges(int(self.winId()))
+        if not self._claude_started:  # a hidden start (at login) runs no CLI until here
+            self._claude_started = True
+            self.auth.check()
+            QTimer.singleShot(FIRST_PAINT_MS, self._restore_last_chat)
 
     # ------------------------------------------------------------ keys / close
     def keyPressEvent(self, e):
@@ -630,13 +793,22 @@ class MainWindow(QWidget):
     def changeEvent(self, e):
         # Window shown or focused again: reconnect in the background while the user types.
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self._activated_at = time.monotonic()
             self._idle.start()
             if self._bridge is not None and self._bridge.suspended:
                 self.set_status("conectando", YELLOW)
                 self._bridge.wake()
         super().changeEvent(e)
 
-    def closeEvent(self, e):
-        if self._bridge is not None:
+    def shutdown(self) -> None:
+        """Closing for real: save a pending move and stop the CLI (once)."""
+        if self._save_pos_timer.isActive():
+            self._save_pos_timer.stop()
+            self._remember_position()
+        if self._bridge is not None and not self._closed:
+            self._closed = True
             self._bridge.close()
+
+    def closeEvent(self, e):
+        self.shutdown()
         super().closeEvent(e)

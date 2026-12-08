@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
+from claude_panel import config
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import ACCENT
@@ -27,11 +28,7 @@ class LoginCard(QFrame):
         head.addWidget(pic, 0, Qt.AlignTop)
         head.addWidget(title, 1)
         lay.addLayout(head)
-        text = QLabel(
-            detail
-            or "El chat usa la cuenta de Claude Code de esta PC. Se abrirá Konsole y luego el "
-            "navegador para entrar con tu cuenta; al cerrar Konsole el chat se conecta solo."
-        )
+        text = QLabel(detail or config.LOGIN_HELP)
         text.setWordWrap(True)
         text.setObjectName("muted")
         lay.addWidget(text)
@@ -49,7 +46,7 @@ class LoginCard(QFrame):
 
     def _clicked(self) -> None:
         self.button.setEnabled(False)
-        self.status.setText("Esperando a que termines en Konsole…")
+        self.status.setText(config.LOGIN_WAITING)
         self.login_requested.emit()
 
     def reset(self, message: str) -> None:

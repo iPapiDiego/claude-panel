@@ -5,10 +5,12 @@ loop in a daemon thread and talks to the UI only through Qt signals (which are
 queued across threads). Permission requests block the SDK on a Future until the
 user clicks Permitir / Denegar in the UI.
 
-The permission mode is the user's choice (see config.PERMISSION_MODES). In
-"default" every tool waits for that click. Other modes let the CLI approve some
-or all tools by itself; "bypassPermissions" can only be set when the CLI starts,
-so entering it reconnects (the conversation is kept with `resume`).
+The permission mode is the user's choice (see config.PERMISSION_MODES). The CLI
+approves some calls on its own and never asks us about them (file reads inside its
+working folders, and commands it considers read-only). A PreToolUse hook sends every
+shell command back to `_ask_permission`, except in "auto" and "bypassPermissions".
+"bypassPermissions" can only be set when the CLI starts, so entering it reconnects
+(the conversation is kept with `resume`).
 
 To save RAM, the window calls `suspend()` after a while without use: the
 `claude` CLI process (~150 MB) exits but `session_id` is kept, so the next
@@ -26,6 +28,7 @@ from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookMatcher,
     PermissionResultAllow,
     PermissionResultDeny,
     PermissionUpdate,
@@ -42,6 +45,7 @@ from claude_panel.config import (
     CLAUDE_BIN,
     DEFAULT_PERMISSION_MODE,
     HOME,
+    PLATFORM,
     SESSION_DIR,
     SKILLS_DIR,
     SYSTEM_PROMPT_APPEND,
@@ -166,8 +170,8 @@ class ClaudeBridge(QObject):
     def _options(self) -> ClaudeAgentOptions:
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
-            link_skills(SESSION_DIR, SKILLS_DIR)
-        ignored = read_remote_mounts()  # Google Drive (rclone), sshfs, NFS…: slow, skipped by default
+            link_skills(SESSION_DIR, SKILLS_DIR, PLATFORM)
+        ignored = read_remote_mounts(PLATFORM, HOME)  # cloud and network folders: slow, skipped by default
         append = SYSTEM_PROMPT_APPEND
         if ignored:
             names = ", ".join(str(p) for p in ignored)
@@ -184,9 +188,12 @@ class ClaudeBridge(QObject):
             permission_mode=self.permission_mode,
             setting_sources=["project"],
             add_dirs=[str(d) for d in extra_dirs(HOME)],
+            # core/readonly.py reads commands as bash does; on macOS the CLI would pick the user's zsh.
+            env={"CLAUDE_CODE_SHELL": "/bin/bash"} if PLATFORM == "macos" else {},
             system_prompt={"type": "preset", "preset": "claude_code", "append": append},
             include_partial_messages=True,
             can_use_tool=self._ask_permission,
+            hooks={"PreToolUse": [HookMatcher(matcher="Bash|Monitor", hooks=[self._send_to_app])]},
         )
 
     async def _connect(self) -> None:
@@ -230,6 +237,13 @@ class ClaudeBridge(QObject):
         return self._client
 
     # ------------------------------------------------------------ permissions
+    async def _send_to_app(self, data, tool_use_id, context):
+        """PreToolUse: "ask" makes the CLI call `_ask_permission` even for the commands it would
+        run on its own (`ls`, `cat`, read-only `git`…). core/readonly.py decides there."""
+        if data.get("permission_mode") in ("auto", BYPASS_MODE):  # the user chose not to be asked
+            return {}
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}}
+
     async def _ask_permission(self, tool_name, tool_input, ctx):
         if self.auto_read_only and tool_name == "Bash" and is_read_only(tool_input.get("command", "")):
             return PermissionResultAllow()  # only reads information (see core/readonly.py)

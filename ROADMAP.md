@@ -25,6 +25,9 @@ para que un agente las aplique **una por una**.
 - **Dos PCs:** laptop Intel (12 GB) y PC de juegos con GPU dedicada. Todo debe funcionar en
   ambas. Lo específico de una (GPU, modo juego) se detecta y se oculta si no aplica.
 - Código en inglés. Interfaz y documentación en español.
+- **Dos sistemas:** todo debe funcionar en Fedora/KDE y en macOS. Lo de cada uno va en `system/`,
+  `scripts/` y `templates/`, elegido por `config.PLATFORM`. En macOS, root con la ventana nativa
+  (`osascript … with administrator privileges`), nunca `sudo`.
 
 ## Base técnica común: herramientas propias (MCP en proceso)
 
@@ -50,6 +53,48 @@ ClaudeAgentOptions(mcp_servers={"desktop": server}, ...)   # en ClaudeBridge._op
 - Las herramientas aparecen como `mcp__desktop__<nombre>`. Añade sus textos en
   `core/tools.py` (`_VERBS` y `describe_tool`) para que la tarjeta de permiso y las
   notas se lean bien.
+
+---
+
+## Fase 0 · macOS (prioridad alta)
+
+Un solo repo y una sola rama: lo de cada sistema va en `system/`, `scripts/` y `templates/`,
+elegido por `config.PLATFORM`. Plan completo y decisiones: `docs/decisiones.md`.
+Programa un agente (Sonnet) y revisa otro; cada tarea se marca `[x]` al aprobarse en revisión.
+
+### [x] M1. Skills separadas por sistema (2026-12-07, revisada)
+- `templates/skills/common/` (organizar-documentos), `linux/` (kde-plasma, fedora-paquetes,
+  juegos, protondb, diagnostico) y `macos/` (macos-ajustes, homebrew, diagnostico).
+- `link_skills` crea `SESSION/.claude/skills/` como carpeta gestionada con un enlace por skill
+  (común + plataforma). Migra el enlace viejo; no toca una carpeta propia del usuario.
+- Plantilla de sesión y `SYSTEM_PROMPT_APPEND` por sistema.
+- **Criterios:** en Linux la sesión ve las mismas 6 skills que antes; pruebas de migración.
+
+### [x] M2. Permisos en macOS (misma filosofía) (2026-12-07, revisada)
+- Root con la ventana nativa de macOS (`osascript … with administrator privileges`); nunca `sudo`.
+- Clasificador de solo lectura: comandos de macOS (`sw_vers`, `vm_stat`, `defaults read`,
+  `brew list`…) y sus escrituras siempre preguntan; variantes BSD; bash forzado o reglas de zsh.
+- **Criterios:** `tests/test_bridge_permissions.py` y todas las pruebas actuales siguen pasando.
+
+### [x] M2b. Gramática estricta para la aprobación automática (2026-12-07, revisada)
+- Solo se aprueban solos los comandos de forma simple (palabras, comillas simples, pipes, `;`, `&&`,
+  `2>/dev/null`). Variables, `$(…)`, bucles, comentarios y caracteres raros preguntan siempre.
+- **Por qué:** cada diferencia entre el lector hecho a mano y bash fue un hueco (tres rondas).
+
+### [x] M3. Servicios del sistema en macOS (2026-12-07, revisada)
+- Captura con `screencapture -i`, notificaciones desde la barra de menús, login en Terminal.app,
+  montajes de nube (`~/Library/CloudStorage`) y Steam de Mac, fuente serif de respaldo.
+
+### [x] M4. Ventana e icono en la barra de menús (2026-12-07, revisada)
+- `QSystemTrayIcon`: clic abre u oculta; menú Abrir, Nuevo chat, Salir. La ventana se coloca y
+  recuerda su posición sola. Instancia única con `QLocalSocket`. Linux no cambia.
+
+### [x] M5. Instalación en macOS (2026-12-07, revisada)
+- `scripts/install-mac.sh` (venv con PySide6 de pip, LaunchAgent al iniciar sesión, cómo poner un
+  atajo con Atajos o Raycast) y sección en el README.
+
+### [x] M6. CI, hooks y documentación (2026-12-07, revisada)
+- CI también en `macos-latest`; hooks de `.claude/` portables (`stat` de BSD); docs actualizados.
 
 ---
 
@@ -212,3 +257,6 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 ## Hechas
 
 (Mueve aquí las tareas terminadas con su fecha y el hash del commit.)
+
+- [x] Endurecer el clasificador de solo lectura (comentarios, `$'…'`, llaves, `xargs`, opciones
+  abreviadas, `ping`/`dig` solo a destinos conocidos) y la tarjeta de permiso en texto plano. 2026-12-07, `ddeee7e`.

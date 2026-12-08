@@ -10,8 +10,29 @@
 4. **Conectar** en `ui/window.py`.
 5. **Estilo**: colores en `theme/palette.py`, fuentes y tamaños con `theme/fonts.py` (nunca pt fijos) y reglas QSS en `theme/style.py` con un
    `objectName`. Los iconos nuevos van en `theme/icons.py:PATHS` (trazo 24×24).
-6. `ruff check`, `ruff format`, `pytest`, reiniciar la app y tomar una captura.
+6. `ruff check`, `ruff format`, `pytest` (`pytest -m ""` si tocaste `scripts/`), reiniciar la app y
+   tomar una captura.
 7. Documentarlo en `docs/componentes.md`.
+
+## Si depende del sistema (Linux y macOS)
+
+1. Lo propio de cada sistema va en `system/`, `scripts/` o `templates/`, nunca en `ui/`. A `core/` se le
+   pasa la plataforma como argumento (`read_remote_mounts(platform, home)`).
+2. Escribe las **dos ramas**. Lee `config.PLATFORM` al llamar, no al importar, y deja lo que se pueda en
+   una función pura que reciba la plataforma (`capture.capture_command`, `notify.command`).
+3. Prueba las dos en cualquier máquina:
+   - `monkeypatch.setattr(config, "PLATFORM", "macos")` (y `"linux"` para ver que no cambió).
+   - Programas falsos con `program()` de `tests/conftest.py`.
+   - Parchea las llamadas a `system/macos.py`: en Linux no existe Objective-C.
+   - Lo que necesite el sistema de verdad: `@pytest.mark.skipif(sys.platform != "darwin", …)`.
+4. Sin esperas fijas: `wait_for` (espera una condición) y `settle` (para comprobar que algo *no* pasa),
+   con los plazos como constantes del módulo que la prueba acorta. Lo que ejecute instaladores de
+   verdad lleva `@pytest.mark.slow`.
+5. **Pruébalo en los dos sistemas.** CI corre las pruebas en Linux y en macOS, pero no ve la ventana: en
+   macOS vuelve a correr `scripts/install-mac.sh`; en Fedora reinicia la app. Si solo pudiste probar uno,
+   dilo.
+6. Si cambia qué comandos pasan sin preguntar, añade casos a `tests/test_readonly.py` para las dos
+   plataformas.
 
 ## Ejemplo: botón «Regenerar»
 

@@ -4,9 +4,10 @@
 
 ```mermaid
 flowchart TB
-    subgraph scripts["scripts/ (bash + KWin JS)"]
-        toggle[toggle.sh] -->|lanza| app
+    subgraph scripts["Cómo se abre"]
+        toggle["Linux: scripts/toggle.sh"] -->|lanza| app
         toggle -->|coloca / minimiza| kwin[(KWin)]
+        mac["macOS: Claude Panel.app (icono, atajo, LaunchAgent)"] -->|lanza| app
     end
     subgraph pkg["src/claude_panel"]
         app[app.py] --> window[ui/window.py]
@@ -51,6 +52,8 @@ sequenceDiagram
     C-->>B: StreamEvent text_delta
     B-->>W: text_delta(str)
     W->>W: ChatView.append_delta
+    C->>B: hook PreToolUse (comandos)
+    B-->>C: "ask"
     C-->>B: can_use_tool(Bash)
     B-->>W: permission_requested(id, título, detalle)
     W->>U: PermissionCard
@@ -65,13 +68,14 @@ sequenceDiagram
 
 - **Carga diferida:** el SDK de Claude cuesta ~75 MB y ~0,5 s al importarse. `ui/` no lo
   importa al arrancar: `MainWindow._ensure_bridge()` lo carga 150 ms después de mostrar la
-  ventana, y `core/history.py` lo importa dentro de sus funciones.
+  ventana por primera vez, y `core/history.py` lo importa dentro de sus funciones. Con `--hidden`
+  (arranque al iniciar sesión en macOS) no se lanza ningún `claude` hasta que abres la ventana.
 - **Reposo:** tras `IDLE_SUSPEND_MS` (5 min) sin enviar ni activar la ventana,
   `ClaudeBridge.suspend()` cierra el proceso `claude` (~150 MB) y guarda el `session_id`.
   Al activarse la ventana, `wake()` reconecta en segundo plano con `resume`. Si se envía
   algo antes, `send()` reconecta solo. El estado muestra «en reposo».
-- La parte de Python (Qt + SDK, ~130 MB) sigue viva mientras la ventana existe. Con ✕ se
-  libera todo.
+- La parte de Python (Qt + SDK, ~130 MB) sigue viva mientras la app existe. En Linux la ✕ lo
+  libera todo; en macOS solo oculta (ver «Barra de menús»).
 
 ## Permisos
 
@@ -87,33 +91,159 @@ El usuario elige el modo con el candado del compositor (`config.PERMISSION_MODES
 
 Comandos de solo lectura: `_ask_permission` aprueba sin tarjeta los `Bash` que
 `core/readonly.py:is_read_only` considera informativos (free, df, ps, journalctl, dnf list…).
-Es conservador: programas desconocidos, redirecciones a archivo, `$(…)`, `&` o flags como
-`-delete`, `-exec` o `sed -i` siempre preguntan. Se apaga en Ajustes > Permisos.
+Se apaga en Ajustes > Permisos. Decide en dos pasos y, ante cualquier duda, pregunta.
 
-Lo que también pregunta, porque la shell puede convertirlo en otra cosa: `$'…'`, `${x:-…}`, llaves que
-generan opciones (`{-delete,}`), `xargs` con programas que dependen de sus opciones, y variables o `$(…)`
-usados como argumento de esos programas (`find`, `git`, `sed`, `rpm`…). Los comentarios se leen como
-bash (`#` al inicio de una palabra). `ping`, `dig` y `host` solo pasan solos hacia direcciones locales,
-resolvers públicos conocidos, una lista corta de dominios (`_KNOWN_HOSTS`) o la puerta de enlace sacada
-de `ip`/`nmcli` en el mismo comando: un nombre inventado podría sacar datos por DNS.
+**1. La forma del comando.** Solo se juzgan comandos simples. Lo que no encaje en esta gramática pregunta,
+sin intentar entenderlo:
+
+- Fuera de comillas: letras y dígitos ASCII, espacio y `_ . / : = , @ % + - ~ * ?`. Nada más: ni
+  tabuladores, ni saltos de línea, ni espacios duros.
+- `'…'`: cualquier cosa sin salto de línea. `"…"`: sin `$`, comilla invertida, `\`, `!` ni salto de línea.
+- Separadores: `|`, `;`, `&&`, `||`. Redirecciones, escritas así: `2>/dev/null`, `>/dev/null`, `2>&1`.
+- `~` solo como `~` o `~/…`. `[` y `]` solo como las palabras de `[ … ]`.
+- No hay variables, `$(…)`, bucles, condicionales, paréntesis, llaves, comentarios, `<`, `&` suelto ni
+  asignaciones (salvo `LANG=`, `LC_*=`, `TZ=` y similares delante de un comando).
+
+**2. Cada programa.** Los de `SAFE` solo leen; los demás tienen un validador que acepta formas conocidas
+(`find` sin `-delete`, `systemctl status`, `sed` sin `-i`…).
+
+- `git` pregunta siempre, en todas sus formas: la configuración de un repositorio ajeno puede ejecutar
+  programas incluso con `git status` (`core.fsmonitor`) o con `git diff`, `show` y `log -p` (`textconv`).
+
+- Un glob (`*`, `?`) pregunta en los programas que dependen de sus argumentos (un archivo llamado
+  `-delete` sería una opción). En `ls`, `du` o `cat` pasa.
+- `timeout` y `xargs` se juzgan por el comando que envuelven.
+- `ping`, `dig` y `host` solo pasan hacia direcciones locales, resolvers públicos conocidos y una lista
+  corta de nombres (`_KNOWN_HOSTS`, que incluye `_gateway`): un nombre inventado podría sacar datos por DNS.
+- `test -v` pregunta: bash 5 ejecuta el `$(…)` de un subíndice, aunque esté entre comillas simples.
+- `cd /ruta` solo se tiene en cuenta si es el primer comando y va antes de `&&` o `;`, para el script de
+  RAM de la skill de diagnóstico.
+
+### Fuzzer del clasificador
+
+`scripts/fuzz-readonly.py` genera comandos al azar y ejecuta en el bash del sistema los que el
+clasificador aprueba. Reporta dos cosas:
+
+- `HOLE`: el comando creó, borró o cambió un archivo (falla un validador o la gramática).
+- `MISREAD`: bash ejecutó algo distinto de lo que leyó el clasificador (falla la gramática, aunque esa vez
+  no haya hecho daño). Para verlo, cambia cada programa por uno que solo anota sus argumentos.
+
+Trabaja en una carpeta temporal, con un `PATH` de unos pocos programas inofensivos y sin salir de ella. No
+corre como root. Solo usa la biblioteca estándar y no forma parte de `pytest`. En Fedora (bash 5), desde la
+raíz del repo:
+
+```bash
+python3 scripts/fuzz-readonly.py                       # 50 000 comandos, unos minutos
+python3 scripts/fuzz-readonly.py -n 500000 --seed 7    # más largo y con otros comandos
+```
+
+Termina con `0 holes, 0 misreads` (código de salida 0). Cada línea que liste es un fallo: añádelo como caso
+a `tests/test_readonly.py` y haz que pregunte. Que no encuentre nada no demuestra que no haya fallos: solo
+prueba lo que sabe generar (`WORDS`, `EDGES`), así que amplía esas listas al tocar el clasificador.
+
+### En macOS
+
+- **Shell:** la gramática está pensada y probada para bash, así que `ClaudeBridge._options` fija
+  `CLAUDE_CODE_SHELL=/bin/bash` (el CLI usaría el zsh del usuario). Es el bash 3.2 del sistema y no lee
+  `.zshrc` ni `.zprofile`: el `PATH` es el que herede la app.
+- **Solo lectura:** con `config.PLATFORM == "macos"` se suman `sw_vers`, `vm_stat`, `system_profiler`,
+  `mdfind`, `ioreg`, `md5`, `shasum` y, solo en sus formas de consulta, `defaults read`, `pmset -g`,
+  `diskutil list|info`, `launchctl list|print`, `networksetup -get*|-list*`, `scutil --get`, `sysctl`
+  sin `=`, `brew list|info|…`, `log show --last`, `softwareupdate -l`, `tmutil`, `sips -g`,
+  `plutil -p` y otros (`_MACOS_CHECKS`). `top` exige `-l N` y `date` sigue las reglas de BSD (un
+  argumento sin `+` cambia la hora salvo con `-j`). `osascript`, `open`, `killall` y `trash` preguntan
+  siempre. En Linux estos programas no se aceptan.
 
 Los demás cambios usan `client.set_permission_mode()` en vivo. Root siempre va por
-`pkexec`: aunque esté en Bypass, KDE pide la contraseña.
+`pkexec` (en macOS, `osascript … with administrator privileges`): aunque esté en Bypass, el sistema
+pide la contraseña en su ventana.
 
-En modo Preguntar: `ClaudeAgentOptions(permission_mode="default", can_use_tool=...)`. Cada herramienta
-que Claude Code no considera segura (todo menos lecturas como `ls` o `echo`) llama a
-`_ask_permission`. Esa función crea un `Future`, emite `permission_requested` y
+### Quién pregunta
+
+`ClaudeAgentOptions(can_use_tool=...)` no basta: Claude Code solo llama a `_ask_permission` cuando él mismo
+iba a preguntar. Ejecuta por su cuenta lo que considera de solo lectura (`ls`, `cat`, `echo`, `find` y formas
+de `git`) y, en «Aceptar ediciones», también cosas como `touch` dentro de las carpetas de trabajo. Por eso
+`_options` registra un hook `PreToolUse` para `Bash` y `Monitor` (`ClaudeBridge._send_to_app`) que responde
+`ask`: **todos los comandos** llegan a `_ask_permission`, donde decide `core/readonly.py`. En Auto y Bypass
+el hook no hace nada. Las herramientas de lectura de archivos (`Read`, `Grep`, `Glob`) siguen sin preguntar
+dentro de las carpetas de trabajo (la carpeta personal): lo decide el CLI.
+
+`_ask_permission` crea un `Future`, emite `permission_requested` y
 **espera**. Solo `answer_permission` lo resuelve. `_restart()` (nuevo chat, cambio de
 esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
+
+## Servicios del sistema en macOS
+
+La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM`.
+
+| Servicio | Linux | macOS |
+|---|---|---|
+| Captura de zona | `spectacle -b -n -r` | `screencapture -i -x` (necesita permiso de «Grabación de pantalla») |
+| Notificación | `notify-send` con «Abrir» | La del icono de la barra de menús (clic: abre la ventana); si macOS no la presenta o no hay `.app`, `osascript` (los textos van como argumentos, `on run argv`) |
+| Iniciar sesión | Konsole; la app espera a que se cierre | Terminal.app con un `.command` en una carpeta temporal privada; la app consulta `claude auth status` cada 3 s (máximo 5 min) |
+| Abrir / ocultar | `toggle.sh` (pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
+| Posición de la ventana | D-Bus + KWin | La app la coloca y la guarda (`window_size.place`) |
+| Carpetas lentas | `/proc/self/mounts` | `mount`, `~/Library/CloudStorage/*` y `~/Library/Mobile Documents` |
+
+El login de macOS termina cuando aparece la sesión (o cambia la cuenta, en «Cambiar de cuenta»), cuando
+acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
+
+### Barra de menús, instancia única y cierre
+
+- **Icono** (`ui/components/tray.py`): monocromo de plantilla (`theme/icons.template_icon`). Clic: muestra
+  la ventana, la trae al frente o, si ya está delante, la oculta. Clic derecho o Control + clic: «Abrir»,
+  «Nuevo chat», «Salir». El menú se abre a mano: puesto como `setContextMenu`, macOS lo abriría en cada
+  clic. Qt puede avisar del clic sin decir qué botón fue (macOS 27), así que se le pregunta al sistema
+  (`system/macos.secondary_click`).
+- **Devolver el foco:** al ocultar la ventana (icono, atajo, ✕ o `Cmd+W`) se oculta también la app
+  (`macos.hide_app`, el «Ocultar» de macOS), que devuelve el teclado a la que estaba delante. La
+  captura no lo hace: la ventana vuelve sola.
+- **Cerrar:** la ✕ y `Cmd+W` solo ocultan. «Salir» y `Cmd+Q` cierran de verdad: `MainWindow.shutdown`
+  (en `aboutToQuit`, porque una ventana oculta no recibe `closeEvent`) guarda la posición pendiente y
+  apaga el CLI. Si no hay barra de menús disponible, la app se comporta como una normal.
+- **Instancia única** (`system/single_instance.py`, solo macOS): un `QLocalServer` por usuario. La segunda
+  ejecución manda «toggle» y sale antes de crear la `QApplication`, para no robar el foco a la primera.
+- **Sin icono en el Dock:** política de activación de accesorio puesta con `ctypes` sobre el runtime de
+  Objective-C (`system/macos.py`), sin dependencias nuevas.
+- **Notificaciones:** macOS solo da centro de notificaciones a un proceso de un `.app`
+  (`macos.can_post_notifications`) y, sin permiso de la persona, descarta el aviso sin dar error. Por eso
+  se envía con `QSystemTrayIcon.showMessage` y a los 2 s se pregunta si se presentó
+  (`macos.notification_presented`); si no, sale por `osascript`. No llames a `UNUserNotificationCenter`:
+  Qt usa la API antigua y macOS no deja mezclarlas (rechaza los envíos y lo recuerda para ese identificador).
+- **Captura:** la ventana se oculta (sin Dock no hay dónde minimizarla) y vuelve a su sitio.
+
+### Instalación (`scripts/install-mac.sh`)
+
+- Crea `venv` con un Python de `uv` (sin paquetes del sistema; PySide6 es dependencia solo en macOS) y
+  `scripts/mac_setup.py` escribe las notas, los skills, el `.app` y el LaunchAgent.
+- `~/Applications/Claude Panel.app` (`io.github.claudepanel`, `LSUIElement`): `Contents/MacOS/claude-panel`
+  es un guion que ejecuta `Contents/MacOS/python`, una **copia** del Python de `uv` firmada en local, con
+  `__PYVENV_LAUNCHER__` para que use el `venv` (Python quita la variable antes de lanzar nada). Con un
+  guion que llamase al Python del `venv`, o con un enlace, macOS no lo reconocería como la app: sin
+  identificador no hay notificaciones, y los permisos saldrían a nombre de Python.
+- **PATH:** `config.mac_path` añade al final `~/.local/bin`, `/opt/homebrew/bin` y `/usr/local/bin`
+  (una app abierta desde Finder o launchd solo trae las carpetas del sistema). Al final, para que un
+  comando aprobado por su nombre siga siendo el del sistema.
+- **Arranque:** LaunchAgent `io.github.claudepanel` con `--hidden` (solo el icono; si ya está abierta no
+  hace nada), registro en `~/Library/Logs/claude-panel.log`.
+- **Abrirla otra vez** no crea otro proceso: macOS avisa al delegado de la app, que es el de Qt, así que
+  `macos.on_reopen` sustituye su respuesta. Como activa la app antes de avisar, `MainWindow.reopen` solo
+  oculta una ventana que ya tenía el foco de antes.
+
+## Notas de la sesión
+
+`templates/session-CLAUDE.<sistema>.md` se copia a `SESSION/CLAUDE.md` sustituyendo `{NAME}`, `{SYSTEM}` y
+`{SESSION}` (ruta absoluta de la sesión; con ella el script de RAM pasa sin pedir permiso). En Linux lo hace
+`scripts/install.sh`; en macOS, `scripts/mac_setup.py` (que llama `install-mac.sh`). Ninguno pisa una nota existente.
 
 ## Acceso, skills y conectores
 
 - `add_dirs`: la carpeta personal y las bibliotecas de Steam fuera de ella
   (`core/workspace.py:extra_dirs`, lee `libraryfolders.vdf`).
-- Montajes de nube o red (Google Drive con rclone, sshfs, NFS, SMB) se detectan en
-  `/proc/self/mounts` (`read_remote_mounts`). El prompt le dice a Claude que los ignore
+- Montajes de nube o red (Google Drive con rclone, sshfs, NFS, SMB) se detectan con
+  `read_remote_mounts` (ver la tabla de arriba). El prompt le dice a Claude que los ignore
   salvo que el usuario los pida: no se bloquean, solo son lentos.
-- Skills: `setting_sources=["project"]` carga `SESSION/.claude/skills`, un enlace a `templates/skills/` del repo. No se usa `skills="all"`: el SDK metería `Skill` en `allowed_tools` y se aprobaría sin preguntar.
+- Skills: `setting_sources=["project"]` carga `SESSION/.claude/skills`, una carpeta que gestiona la app (marcada con `.claude-panel-managed`) con un enlace por skill: las de `templates/skills/common/` y las de `templates/skills/<config.PLATFORM>/` (`linux` o `macos`). Si esa carpeta no tiene la marca, es del usuario y no se toca. No se usa `skills="all"`: el SDK metería `Skill` en `allowed_tools` y se aprobaría sin preguntar.
 - MCP: la sesión ve los conectores de la cuenta de claude.ai y los añadidos con
   `claude mcp add --scope user`. Ajustes los lista con `get_mcp_status()`.
 
@@ -123,18 +253,18 @@ esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
 |---|---|
 | Código | repo (`~/.local/share/claude-panel`) |
 | Directorio de la sesión y su `CLAUDE.md` | `~/.local/state/claude-panel/session/` |
-| Historial (lo guarda Claude Code) | `~/.claude/projects/-home-<usuario>--local-state-claude-panel-session/` |
+| Historial (lo guarda Claude Code) | `~/.claude/projects/-home-<usuario>--local-state-claude-panel-session/` (macOS: `-Users-<usuario>-…`) |
 | Preferencias | `~/.config/claude-panel/prefs.json` |
 | SVG para QSS | `~/.cache/claude-panel/` |
 | Uso 5 h / semana (opcional) | `~/.cache/claude-uso.json`, lo escribe la statusline |
-| Log | `$XDG_RUNTIME_DIR/claude-panel.log` |
+| Log | `$XDG_RUNTIME_DIR/claude-panel.log` (macOS: `~/Library/Logs/claude-panel.log`) |
 
 ## Ventana
 
 - Sin marco (`FramelessWindowHint`) y fondo translúcido. La "tarjeta" lleva un margen
   de `SHADOW` px que sirve para la sombra y para redimensionar
-  (`startSystemResize`). La cabecera mueve la ventana (`startSystemMove`).
-- En Wayland una app no puede colocarse sola. `toggle.sh` carga un script KWin
+  (`startSystemResize`; en macOS, a mano). La cabecera mueve la ventana (`startSystemMove`).
+- Linux: en Wayland una app no puede colocarse sola. `toggle.sh` carga un script KWin
   residente (`claude-panel-dock`) que, al aparecer la ventana, la pone donde la dejó el
   usuario (`window_pos` en preferencias) o, si no hay posición o ya no cae en ninguna
   pantalla, arriba a la derecha. Al terminar de moverla o estirarla, el script llama por
@@ -142,6 +272,12 @@ esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
   y la app la guarda. El ancho mínimo es el preset Compacto (420 px lógicos).
 - Regla KWin (`~/.config/kwinrulesrc`, wmclass `claude-panel`): siempre encima y fuera de
   la barra de tareas y del paginador.
+- macOS: la app se coloca sola. Se abre donde la dejaste (`window_pos`) si su cabecera aún cae en una
+  pantalla; si no, arriba a la derecha, bajo la barra de menús, en la pantalla del puntero. Queda siempre
+  encima (`WindowStaysOnTopHint`, como la regla KWin) y mantiene el borde derecho al cambiar de ancho.
+  Se estira por el margen a mano (`window_size.drag_resize` + `setGeometry`), porque `startSystemResize`
+  no hace nada en macOS; `macos.own_the_edges` quita las zonas de redimensionado propias del sistema (se
+  quedaban con las esquinas) y evita que los clics atraviesen el margen transparente.
 
 ## Mientras Claude trabaja
 

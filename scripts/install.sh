@@ -71,25 +71,40 @@ if [ -f "$SESSION/CLAUDE.md" ] && grep -q "No puedes usar sudo" "$SESSION/CLAUDE
   mv "$SESSION/CLAUDE.md" "$SESSION/CLAUDE.md.bak-$(date +%Y%m%d-%H%M%S)"
   ok "notas viejas respaldadas (ahora usa pkexec)"
 fi
+# {SESSION} in the template is the absolute session folder: with it the RAM script runs without asking.
+SESSION_SED=$(printf '%s' "$SESSION" | sed 's/[&|\\]/\\&/g')
 if [ ! -f "$SESSION/CLAUDE.md" ]; then
   SYSTEM_SED=${SYSTEM//&/\\&}; SYSTEM_SED=${SYSTEM_SED//|/\\|}
-  sed -e "s|{NAME}|$USER_NAME|g" -e "s|{SYSTEM}|$SYSTEM_SED|" "$ROOT/templates/session-CLAUDE.md" > "$SESSION/CLAUDE.md"
+  sed -e "s|{NAME}|$USER_NAME|g" -e "s|{SYSTEM}|$SYSTEM_SED|" -e "s|{SESSION}|$SESSION_SED|g" \
+    "$ROOT/templates/session-CLAUDE.linux.md" > "$SESSION/CLAUDE.md"
   ok "creado"
 else ok "ya existía, no se toca"; fi
+# Older notes run the RAM script by a relative path, which asks for permission: fix that command only.
+if grep -qF 'python3 .claude/skills/diagnostico/memoria-por-app.py' "$SESSION/CLAUDE.md"; then
+  sed -i.bak-ram "s|python3 \.claude/skills/diagnostico/memoria-por-app\.py|cd '$SESSION_SED/.claude/skills/diagnostico' \&\& python3 memoria-por-app.py|g" "$SESSION/CLAUDE.md"
+  ok "orden de RAM actualizada en las notas (copia en CLAUDE.md.bak-ram)"
+fi
 # Rules added after v0.4: append them to existing notes (once).
 if ! grep -q "memoria-por-app" "$SESSION/CLAUDE.md"; then
-  grep "memoria-por-app" "$ROOT/templates/session-CLAUDE.md" >> "$SESSION/CLAUDE.md"
+  grep "memoria-por-app" "$ROOT/templates/session-CLAUDE.linux.md" | sed "s|{SESSION}|$SESSION_SED|g" >> "$SESSION/CLAUDE.md"
   ok "regla de RAM exacta agregada a las notas"
 fi
 
 echo "== Habilidades (skills) y root"
-mkdir -p "$SESSION/.claude"
-if [ -d "$SESSION/.claude/skills" ] && [ ! -L "$SESSION/.claude/skills" ]; then
-  ok "ya tienes tu propia carpeta de skills, no se toca"
-else
-  ln -sfn "$ROOT/templates/skills" "$SESSION/.claude/skills"
-  ok "$(find "$ROOT/templates/skills" -name SKILL.md | wc -l) skills enlazados"
-fi
+# Same function the app uses on every start: a skills folder of your own is never touched.
+SKILLS=$("$ROOT/venv/bin/python" - "$SESSION" <<'EOF'
+import sys
+from pathlib import Path
+
+from claude_panel.config import PLATFORM, SKILLS_DIR
+from claude_panel.core.workspace import link_skills
+
+linked = link_skills(Path(sys.argv[1]), SKILLS_DIR, PLATFORM)
+print("own" if linked is None else len(linked))
+EOF
+)
+if [ "$SKILLS" = own ]; then ok "ya tienes tu propia carpeta de skills, no se toca"
+else ok "$SKILLS skills enlazados"; fi
 if command -v pkexec >/dev/null && pgrep -f polkit-kde-authentication-agent >/dev/null; then
   ok "pkexec + ventana de contraseña de KDE"
 else

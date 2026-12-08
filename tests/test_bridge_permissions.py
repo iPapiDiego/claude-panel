@@ -9,6 +9,8 @@ from PySide6.QtCore import Qt
 
 from claude_panel.core import bridge as bridge_mod
 
+STILL_WAITING_S = 0.05  # enough to see that nothing answered for the user
+
 
 @pytest.fixture
 def bridge(monkeypatch):
@@ -28,7 +30,7 @@ def ask(b, answer):
     ctx = NS(tool_use_id="t1", title=None)
     fut = asyncio.run_coroutine_threadsafe(b._ask_permission("Bash", {"command": "rm -rf x"}, ctx), b._loop)
     with pytest.raises(TimeoutError):
-        fut.result(timeout=0.3)  # blocked until the user answers
+        fut.result(timeout=STILL_WAITING_S)  # blocked until the user answers
     assert requests == [("t1", "Claude quiere usar Bash", "rm -rf x")]
     if answer is not None:
         b.answer_permission("t1", answer)
@@ -102,6 +104,32 @@ def test_read_only_auto_approval_can_be_turned_off(bridge):
         bridge._ask_permission("Bash", {"command": "free -h"}, NS(tool_use_id="r2", title=None)), bridge._loop
     )
     with pytest.raises(TimeoutError):
-        fut.result(timeout=0.3)  # asks the user
+        fut.result(timeout=STILL_WAITING_S)  # asks the user
     bridge.answer_permission("r2", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
+
+
+# The CLI approves some Bash commands by itself (`ls`, `cat`, read-only `git`...) without calling
+# can_use_tool. A PreToolUse hook sends every one of them to the app.
+def hook_decision(b, mode):
+    data = {"permission_mode": mode} if mode else {}
+    data |= {"tool_name": "Bash", "tool_input": {"command": "git status"}}
+    out = asyncio.run_coroutine_threadsafe(b._send_to_app(data, "t1", {}), b._loop).result(timeout=2)
+    return out.get("hookSpecificOutput", {}).get("permissionDecision")
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan", "dontAsk", "something new", None])
+def test_every_command_reaches_the_app(bridge, mode):
+    assert hook_decision(bridge, mode) == "ask"
+
+
+@pytest.mark.parametrize("mode", ["auto", "bypassPermissions"])
+def test_modes_that_do_not_ask_are_left_alone(bridge, mode):
+    assert hook_decision(bridge, mode) is None
+
+
+def test_the_hook_is_registered_for_shell_tools(bridge, monkeypatch, tmp_path):
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    [matcher] = bridge._options().hooks["PreToolUse"]
+    assert matcher.matcher == "Bash|Monitor"
+    assert matcher.hooks == [bridge._send_to_app]

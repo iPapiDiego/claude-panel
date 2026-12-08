@@ -1,6 +1,19 @@
+import re
+import shlex
+from pathlib import Path
+
 import pytest
 
+from claude_panel import config
+from claude_panel.core import readonly
 from claude_panel.core.readonly import is_read_only
+
+
+@pytest.fixture(autouse=True)
+def fedora(monkeypatch):
+    """The cases below describe Fedora, wherever they run; the macOS ones switch the platform."""
+    monkeypatch.setattr(readonly, "PLATFORM", "linux")
+
 
 SAFE = [
     "free -h; echo ---; uptime; echo ---; ps aux --sort=-%cpu | head -8 | cut -c1-150",
@@ -16,7 +29,6 @@ SAFE = [
     "grep -h '\"name\"' ~/.local/share/Steam/steamapps/appmanifest_*.acf",
     "kreadconfig6 --file kdeglobals --group General --key font",
     "LANG=C free -m",
-    "git status && git log --oneline -5",
 ]
 UNSAFE = [
     "rm -rf ~/x",
@@ -63,9 +75,9 @@ def test_quotes_and_separators(cmd, expected):
 @pytest.mark.parametrize(
     ("cmd", "expected"),
     [
-        ("upower -i $(upower -e | grep BAT) 2>/dev/null | grep -E 'state|percentage'", True),
+        ("upower -i $(upower -e | grep BAT) 2>/dev/null | grep -E 'state|percentage'", False),
         ("ls $(rm -rf x)", False),
-        ("echo $(cat $(ls))", True),
+        ("echo $(cat $(ls))", False),
         ("systemctl --user list-units --type=service --no-pager | awk '{print $1}' | head -40", True),
         ("ps -u diego -o comm= | sort | uniq -c | sort -rn | head -25", True),
         ("awk 'BEGIN{system(\"rm x\")}'", False),
@@ -84,7 +96,10 @@ def test_substitutions_and_awk(cmd, expected):
 @pytest.mark.parametrize(
     ("cmd", "expected"),
     [
-        ("(sensors 2>/dev/null | grep -E 'Package|Core 0' | head -2); cat /sys/class/power_supply/BAT*/capacity", True),
+        (
+            "(sensors 2>/dev/null | grep -E 'Package|Core 0' | head -2); cat /sys/class/power_supply/BAT*/capacity",
+            False,
+        ),
         ("(rm -rf x)", False),
         ("ps -eo rss,comm | awk 'NR>1{a[$2]+=$1} END{for(k in a) printf \"%.0f MB %s\\n\", a[k]/1024, k}'", True),
         ("awk 'NR>1{print $1 > \"out\"}' f", False),
@@ -123,6 +138,20 @@ def test_skill_scripts(cmd, expected, monkeypatch):
     assert readonly.is_read_only(cmd) is expected
 
 
+@pytest.mark.parametrize(("platform", "other"), [("linux", "macos"), ("macos", "linux")])
+def test_skill_script_by_its_repo_path(platform, other, monkeypatch):
+    from claude_panel import config
+    from claude_panel.core import readonly
+
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    script = "diagnostico/memoria-por-app.py"
+    own = config.SKILLS_DIR / platform / script
+    assert own.is_file()
+    assert readonly.is_read_only(f"python3 {shlex.quote(str(own))}") is True
+    assert readonly.is_read_only(f"python3 {shlex.quote(str(config.SKILLS_DIR / other / script))}") is False
+    assert readonly.is_read_only(f"python3 {shlex.quote(str(config.SKILLS_DIR / script))}") is False
+
+
 @pytest.mark.parametrize(
     ("cmd", "expected"),
     [
@@ -156,12 +185,12 @@ def test_cd_and_skill_scripts(cmd, expected, monkeypatch):
             'for n in /sys/class/nvme/nvme*; do echo "$(basename $n) $(basename $(readlink -f $n/device)) '
             '$(cat $n/model)"; done; lsblk -o NAME,MODEL,MOUNTPOINTS; echo ---; '
             "timeout 60 dnf check-update -q 2>/dev/null | grep -c .",
-            True,
+            False,
         ),
-        ("for f in ~/.config/*.conf; do wc -l $f; done", True),
+        ("for f in ~/.config/*.conf; do wc -l $f; done", False),
         ("while read l; do echo $l; done < /dev/null", False),  # input redirection: still asks
-        ("ls | while read l; do echo $l; done", True),
-        ("if test -f x; then cat x; else echo no; fi", True),
+        ("ls | while read l; do echo $l; done", False),
+        ("if test -f x; then cat x; else echo no; fi", False),
         ("for f in *; do rm $f; done", False),
         ("for c in rm; do $c -rf x; done", False),
         ("if true; then rm x; fi", False),
@@ -306,15 +335,6 @@ def test_must_ask(cmd):
 
 # Information commands people ask for every day: they must run without asking.
 MUST_PASS = [
-    "git -C ~/repo status",
-    "git --no-pager log --oneline -10",
-    "git diff HEAD~1 --stat",
-    "git branch -a",
-    "git branch --list 'feat*'",
-    "git remote -v",
-    "git tag -l",
-    "git stash list",
-    "git config --get user.name",
     "sed -n '5p' file",
     "sed -n '1,5p' file",
     "sed -n '/error/,/done/p' file",
@@ -342,7 +362,6 @@ MUST_PASS = [
     "nmcli -t -f NAME,TYPE con show --active",
     "nmcli -f IN-USE,SSID,CHAN,SIGNAL dev wifi list 2>/dev/null | head -15",
     # a variable only counts if this same command fills it from the network state (shell vars do not persist)
-    'CON=$(nmcli -t -f NAME con show --active | head -1); nmcli -g 802-11-wireless.band con show "$CON"',
     "nmcli radio",
     "nmcli general status",
     "ip a",
@@ -385,11 +404,7 @@ MUST_PASS = [
     "fastfetch",
     "env",
     "file foto.jpg",
-    "/usr/bin/git status",
-    'CON=$(nmcli -t -f NAME con show --active | head -1); echo "CON=$CON"',
-    "GW=$(ip route | awk '/default/{print $3}'); ping -c 3 $GW",
     "LC_ALL=C sort file",
-    "find $HOME -maxdepth 1 -name '*.txt'",
     "awk '$3 > 5 {print $1}' file",
     "awk -F: '{print $1}' /etc/passwd",
     "sed -n '$p' file",
@@ -397,11 +412,9 @@ MUST_PASS = [
     "timeout -s KILL 5 cat f",
     "timeout 2.5 ping -c 1 192.168.1.1",
     "ls | xargs -n1 stat",
-    "ls | xargs -I{} wc -l {}",
     "printf '%s\\n' hola",
     "vulkaninfo --summary",
     "ls /nada 2>/dev/null|head -1",
-    "ls /nada >/dev/null 2>&1; echo $?",
     "ls -l 2>&1 | head",
 ]
 
@@ -485,15 +498,8 @@ def test_holes_ask(cmd):
 
 # The everyday forms next to each hole must keep running without asking.
 STILL_PASS = [
-    "ls\n# ver discos\ndf -h",
-    "free -h # memoria",
-    "echo a#b",
     "grep -v '^#' /etc/dnf/dnf.conf",
-    "echo ${HOME} ${#PATH}",
-    "ls ~/{Descargas,Documentos}",
     "find . -name '*.{png,jpg}'",
-    'find "$HOME/Descargas" -maxdepth 1',
-    'journalctl --since="$(date -d yesterday +%F)" -p err',
     "awk '/MemTotal/ {print $2/1024}' /proc/meminfo",
     "systemctl --failed --no-pager",
     "systemctl --user --failed",
@@ -519,4 +525,783 @@ STILL_PASS = [
 
 @pytest.mark.parametrize("cmd", STILL_PASS)
 def test_holes_do_not_block_normal_use(cmd):
+    assert is_read_only(cmd), cmd
+
+
+# ------------------------------------------------------------ substitutions are read as the shell does
+# Each of these ran its command while being judged read-only (`$(` was searched in the raw text).
+HIDDEN = [
+    "echo '$( echo ' ; touch x ; echo ' )'",
+    'echo "\\$( echo " ; touch x ; echo " )"',
+    'echo "$$(echo " ; touch x ; echo ")"',
+    "echo hi # $( echo '\ntouch x #' )",
+    "echo $(ls # ) '\ntouch x\n) # '",
+    "echo $(ls # '\n) '; touch x; echo ' )'",
+    # bash >= 4.3 evaluates the subscript of `test -v`, so quoted text can still run
+    "test -v 'a[$(touch x)]'",
+    'x="a[\\$(touch x)]"; test -v "$x"',
+    "[ -v 'a[$''(touch x)]' ]",
+    "test -R ref",
+    "v=-v; test $v 'a[$''(touch x)]'",
+    '[ ! "$v" "$y" ]',
+    # attached values: `-vPATH` and `-aPATH` overwrite a variable the shell uses
+    "printf -vPATH %s /tmp/x; ls",
+    "echo /tmp/x | while read -raPATH; do ls; done",
+    "echo /tmp/x | (read -aIFS)",
+    # arithmetic evaluates the value of a variable, and a `$(…)` written in it runs
+    "x='a[$''(touch x)]'; echo $[x]",
+    "x='a[$''(touch x)]'; echo \"$[ x + 1 ]\"",
+    "ls='a[$''(touch x)]'; (( ls ))",
+    "((echo))",
+    # `uniq INPUT OUTPUT` writes OUTPUT, also when INPUT is stdin
+    "ls | uniq - out.txt",
+    "uniq -- in.txt -out",
+]
+NOT_HIDDEN = [
+    "[ -f notes.txt ] && echo yes",
+    "echo '$( date )'",
+    "grep -n '$(' notes.txt",
+    "grep -c '\\$HOME' notes.txt",
+    "sort f | uniq -c",
+    "echo 'f((x))' '$[1]'",
+    "sort f | uniq -",
+    "uniq -- in.txt",
+]
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", HIDDEN)
+def test_nothing_hides_behind_quotes_or_comments(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert not is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", NOT_HIDDEN)
+def test_quoted_substitutions_are_just_text(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert is_read_only(cmd), cmd
+
+
+# ------------------------------------------------------------ test / [ (Fedora runs bash 5)
+# bash >= 4.3 evaluates the subscript of the name after -v / -R, so an expansion that reaches an
+# operator position can run the $(…) written in a quoted operand.
+TEST_ASKS = [
+    "x=-v; test $x 'a[$''(touch X)]'",
+    'x=-v; test "$x" "$y"',
+    'test "$x" "$y"',
+    # unquoted: it may split into -v and a name
+    "test $x",
+    "[ $x ]",
+    "[ -f $f ]",
+    "[ -n $(ls) ]",
+    "test -d $dir/sub",
+    # globs and braces also make several words, from file names or from the list
+    "test *",
+    "[ -f *.conf ]",
+    "[ ? ]",
+    "test [ab]*",
+    "test {a,b}",
+    'test "$@"',
+    'x=; test "-v$x" y',
+    'test "a$x" "$y"',
+    # all quoted: where POSIX test reads a unary operator, by number of arguments
+    '[ "$a" "$b" "$c" ]',
+    '[ ! "$x" "$y" ]',
+    '[ -n "$a" "$b" ]',
+    '[ \\( "$x" \\) ]',
+    '[ ! ! "$x" "$y" ]',
+    '[ -n a -a "$x" ]',
+    '[ "$x" = a -a -n "$y" ]',
+    '[ -f "$f"',
+    "[ -f a ] && [ $x = y ]",
+    "test $HOME x",
+]
+TEST_PASSES = [
+    "[ -d ~/x ]",
+    "[ -f a -a -f b ]",
+    "[ -f /etc/os-release ] && cat /etc/os-release",
+]
+# other builtins that evaluate arithmetic or subscripts, or run what they are given
+EVALUATORS = [
+    "[[ -v name ]]",
+    '[[ "$y" -eq 0 ]]',
+    "let x=1",
+    'let "$y"',
+    "declare -i z=y",
+    "typeset -i z=y",
+    "local -i z=y",
+    "export z=1",
+    "readonly z=1",
+    "unset 'a[$''(touch X)]'",
+    "wait -n -p name",
+    "printf -v name 1",
+    "read 'a[0]'",
+    "mapfile -C cmd -c 1",
+    "readarray lines",
+    "compgen -W '$x'",
+    "getopts a name",
+    "command test -v name",
+    "builtin test -v name",
+    'echo "${y@P}"',
+    'echo "${!y}"',
+    'echo "${a[y]}"',
+]
+# a quoted or escaped ; | & ( is an argument, not the end of the command
+SEPARATOR_ASKS = [
+    "find . ';' echo -delete",
+    "find . \\; echo -delete",
+    'find . "|" echo -delete',
+    "find . \\| echo -delete",
+    "find . '&&' echo -delete",
+    "find . '||' echo -delete",
+    "find . \\& echo -delete",
+    'find . "a;b" ";" echo -delete',
+    # a backslash-newline joins the lines
+    "find . \\\n echo -delete",
+    "find . -name x \\\n -delete",
+    "find . -del\\\nete",
+    "echo $\\\n(touch X)",
+    # bash changes $_ and the unquoted $PWD by itself
+    "echo -delete; find . $_",
+    'echo -delete; find . "$_"',
+    "find $PWD -name x",
+    # a glob that starts a word may expand to a file named like an option
+    "printf *",
+    "find *",
+    "find . -name x *",
+    "sort *",
+    "sort ?o",
+    "sed -n p [-a]*",
+    "sort -*",
+    # `uniq INPUT OUTPUT`: two matches make the second one the output
+    "uniq logs/*",
+    "uniq {a,b}",
+    # for bash only space, tab and newline separate words: after any other "space", `#` is no comment
+    "echo a\u00a0# ; touch x",
+    "echo a\r# ; touch x",
+    "echo a\v# ; touch x",
+    "echo a\f# ; touch x",
+    "echo a\u2003# ; touch x",
+    "find . {\u00a0,-delete}",
+    "find . {\r,-delete}",
+    "echo x | xargs -E\r rm ls",
+    "l\x04s",  # the characters used as internal marks
+    # an empty or unknown value glued to a flag completes its name
+    'find . -delete"$x"',
+    'find . -del"$x"ete',
+    'find . "-delete$x"',
+    "find . -delete$(true)",
+    'sed -n"$x" p notes.txt',
+]
+SEPARATOR_PASSES = [
+    "grep ';' notes.txt",
+    "grep -E 'a|b' notes.txt | head",
+    "echo ' >/dev/null '",
+    "ls *.txt; du -sh *",
+    "find . -name '*.py'",
+]
+
+
+def test_bsd_uniq_reads_no_options_after_the_input(monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", "macos")
+    assert not is_read_only("uniq keep -o")
+    assert not is_read_only("sort f | uniq - -c")
+    assert is_read_only("sort f | uniq -c") and is_read_only("uniq -c keep")
+    monkeypatch.setattr(readonly, "PLATFORM", "linux")
+    assert is_read_only("uniq keep -c")  # GNU moves options before the operands
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", TEST_ASKS + EVALUATORS + SEPARATOR_ASKS)
+def test_asks_when_bash_could_read_it_differently(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert not is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", TEST_PASSES + SEPARATOR_PASSES)
+def test_everyday_tests_and_quoting_pass(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert is_read_only(cmd), cmd
+
+
+# ------------------------------------------------------------ macOS
+MUST_PASS_MACOS = [
+    "sw_vers",
+    "sw_vers -productVersion",
+    "system_profiler SPHardwareDataType",
+    "system_profiler -detailLevel mini",
+    "vm_stat",
+    "memory_pressure",
+    "memory_pressure -Q",
+    "pmset -g",
+    "pmset -g batt",
+    "pmset -g custom",
+    "pmset -g therm",
+    "pmset -g assertions",
+    "pmset -g log | tail -20",
+    "diskutil list",
+    "diskutil list -plist external",
+    "diskutil info disk0 | grep SMART",
+    "diskutil apfs list",
+    "diskutil apfs listSnapshots disk3s5",
+    "defaults read com.apple.dock",
+    "defaults read -g AppleInterfaceStyle",
+    "defaults read-type com.apple.dock autohide",
+    "defaults domains",
+    "defaults find tilesize",
+    "defaults -currentHost read com.apple.screensaver",
+    "launchctl list | grep -v com.apple",
+    "launchctl print gui/501",
+    "launchctl print-disabled system",
+    "launchctl blame system/com.apple.metadata.mds",
+    "networksetup -getinfo Wi-Fi",
+    "networksetup -listallhardwareports",
+    "networksetup -getdnsservers 'USB 10/100/1000 LAN'",
+    "scutil --get ComputerName",
+    "scutil --dns",
+    "scutil --proxy",
+    "scutil --nwi",
+    "scutil -r 192.168.1.1",
+    "sysctl -n hw.memsize",
+    "sysctl vm.swapusage",
+    "sysctl -a | grep brand",
+    "sysctl hw.ncpu hw.memsize",
+    "mdfind -name factura",
+    "mdfind -onlyin ~/Documents informe",
+    "mdls ~/Pictures/a.jpg",
+    "mdls -name kMDItemFSSize -raw a.pdf",
+    "ioreg -rc AppleSmartBattery",
+    "ioreg -l | grep Capacity",
+    "top -l 1",
+    "top -l 1 -o mem -n 15",
+    "top -l1 -o cpu",
+    "brew list",
+    "brew list --cask",
+    "brew info ffmpeg",
+    "brew info --cask libreoffice",
+    "brew search pdf",
+    "brew search '/^py/'",
+    "brew outdated",
+    "brew config",
+    "brew --version",
+    "brew deps --tree ffmpeg",
+    "brew uses --installed openssl@3",
+    "brew leaves",
+    "brew doctor",
+    "/opt/homebrew/bin/brew list",
+    "command -v brew || ls /opt/homebrew/bin/brew",
+    "csrutil status",
+    "fdesetup status",
+    "spctl --status",
+    "softwareupdate -l",
+    "softwareupdate --list",
+    "softwareupdate --history",
+    "tmutil status",
+    "tmutil listbackups",
+    "tmutil latestbackup",
+    "tmutil destinationinfo",
+    "tmutil listlocalsnapshots /",
+    "log show --last 1h",
+    "log show --last 1h --style compact --predicate 'messageType == error' | tail -40",
+    "log stream --timeout 10s --predicate 'process == \"Finder\"'",
+    "shasum -a 256 f.iso",
+    "md5 -q f.iso",
+    "sips -g pixelWidth -g pixelHeight foto.jpg",
+    "sips --getProperty all foto.jpg",
+    "plutil -p ~/Library/Preferences/com.apple.dock.plist",
+    "plutil -lint a.plist",
+    "plutil -p -- a.plist",
+    "stat -f '%z %N' a.txt",
+    "date",
+    "date +%Y-%m-%d",
+    "date -v-1d +%F",
+    "date -v -1d",
+    "date -u -r 1700000000",
+    "date -j -f %Y-%m-%d 2026-01-01 +%s",
+    "date -jf %s 0 +%F",
+    "date -j 010100002026",
+    "date -Iseconds",
+    "sed -n -E 's/(a|b)/x/p' f",
+    "du -shx ~/Library/Caches/* 2>/dev/null | sort -h | tail",
+    "ps aux -r | head -12",
+    "find ~/Downloads -xdev -type f -mtime +30 | head",
+]
+MUST_ASK_MACOS = [
+    "pmset -a sleep 0",
+    "pmset -b displaysleep 10",
+    "pmset -c sleep 0",
+    "pmset sleepnow",
+    "pmset schedule cancelall",
+    "pmset -g -a sleep 0",
+    "diskutil eraseDisk APFS x disk4",
+    "diskutil unmount disk4s1",
+    "diskutil apfs deleteVolume disk3s7",
+    "diskutil apfs",
+    "diskutil activity",
+    "diskutil verifyVolume /",
+    "diskutil repairDisk disk0",
+    "defaults",
+    "defaults write com.apple.dock autohide -bool true",
+    "defaults delete com.apple.dock",
+    "defaults import com.apple.dock a.plist",
+    "defaults rename com.apple.dock a b",
+    "defaults export com.apple.dock a.plist",
+    "defaults -currentHost write com.apple.dock a b",
+    "launchctl",
+    "launchctl load a.plist",
+    "launchctl unload a.plist",
+    "launchctl bootstrap gui/501 a.plist",
+    "launchctl bootout gui/501/x",
+    "launchctl kickstart -k gui/501/x",
+    "launchctl enable gui/501/x",
+    "launchctl disable gui/501/x",
+    "launchctl kill 9 gui/501/x",
+    "launchctl setenv PATH /tmp",
+    "launchctl remove x",
+    "networksetup -setdnsservers Wi-Fi 1.1.1.1",
+    "networksetup -getinfo Wi-Fi -setairportpower en0 off",
+    "networksetup -detectnewhardware",
+    "networksetup -removenetworkservice x",
+    "networksetup -export8021xProfiles s p",
+    "scutil",
+    "echo 'set x' | scutil",
+    "scutil --set ComputerName x",
+    "scutil --renew en0",
+    "scutil --prefs",
+    "scutil --nc start VPN",
+    "scutil -r secreto.atacante.example",
+    "sysctl -w kern.x=1",
+    "sysctl kern.x=1",
+    "sysctl -f /tmp/s.conf",
+    "sysctl -n hw.ncpu kern.x=1",
+    "X=-w; sysctl $X kern.x",
+    "memory_pressure -S -l critical",
+    "memory_pressure -l warn",
+    "memory_pressure -p 10",
+    "top",
+    "top -o mem",
+    "top -l 0",
+    "top -l 1 -l 0",
+    "brew",
+    "brew install x",
+    "brew upgrade",
+    "brew uninstall x",
+    "brew update",
+    "brew cleanup",
+    "brew autoremove",
+    "brew services start x",
+    "brew tap a/b",
+    "brew list; brew install x",
+    # a name with a path or a URL makes brew load that Ruby file or tap a repository
+    "brew info a/b/c",
+    "brew info ./x.rb",
+    "brew info x.rb",
+    "brew info https://example.com/x.rb",
+    "brew info --github x",
+    "/tmp/brew list",
+    "csrutil",
+    "csrutil disable",
+    "fdesetup disable",
+    "spctl --global-disable",
+    "spctl --add x",
+    "spctl --assess x",
+    "softwareupdate",
+    "softwareupdate -ia",
+    "softwareupdate -i -a",
+    "softwareupdate --install --all",
+    "softwareupdate -d x",
+    "softwareupdate --download",
+    "softwareupdate -l -i x",
+    "softwareupdate --schedule off",
+    "tmutil startbackup",
+    "tmutil delete -p /x",
+    "tmutil disable",
+    "tmutil deletelocalsnapshots /",
+    "tmutil listbackups -d /Volumes/TM -m",  # -m mounts the backups
+    "log",
+    "log erase",
+    "log erase --all",
+    "log config --mode level:debug",
+    "log collect --last 1h",
+    "log show",
+    "log stream",
+    "log show --last 1h > out.txt",
+    "sips a.png",
+    "sips -Z 100 a.png",
+    "sips -s format jpeg a.png --out b.jpg",
+    "sips -g pixelWidth a.png --out b.png",
+    "sips -x p.icc a.png",
+    "plutil -convert xml1 a.plist",
+    "plutil -replace k -string v a.plist",
+    "plutil -insert k -bool true a.plist",
+    "plutil -remove k a.plist",
+    "plutil -extract k xml1 a.plist",
+    "plutil -p a.plist -convert xml1",
+    "mdls -plist out.xml a.pdf",
+    "mdls -p out.xml a.pdf",
+    "osascript -e 'display dialog \"hola\"'",
+    "osascript -e 'do shell script \"ls\" with administrator privileges'",
+    "open .",
+    "open -a Safari",
+    "killall Dock",
+    "trash a.txt",
+    "caffeinate -i",
+    "say hola",
+    "textutil -convert txt a.docx",
+    "sudo ls",
+    # BSD date: an operand sets the clock unless -j came before it
+    "date 010100002026",
+    "date -u 010100002026",
+    "date -v-1d 010100002026",
+    "date -f %Y 2026",
+    "date 0101 -j",
+    "date -d yesterday",
+    "date -t 300",
+    # BSD sed writes in place
+    "sed -i '' 's/a/b/' f",
+    "sed -i.bak 's/a/b/' f",
+    "sed -I '' 's/a/b/' f",
+]
+
+
+@pytest.mark.parametrize("cmd", MUST_PASS_MACOS)
+def test_must_pass_macos(cmd, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", "macos")
+    assert is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize("cmd", MUST_ASK_MACOS)
+def test_must_ask_macos(cmd, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", "macos")
+    assert not is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    ["sysctl -n hw.memsize", "defaults read com.apple.dock", "brew list", "log show --last 1h", "diskutil list"],
+)
+def test_macos_programs_still_ask_on_linux(cmd):
+    assert not is_read_only(cmd), cmd
+
+
+# ------------------------------------------------------------ the strict grammar
+# Only a simple command shape is judged. Anything bash would have to interpret asks.
+OFF_GRAMMAR = [
+    # characters: outside quotes only a short ASCII set, and no newline anywhere
+    "ls\t-l",
+    "ls\r",
+    "ls -l",
+    "grep año f",
+    "ls ñ",
+    "free -h\ndf -h",
+    "echo 'a\nb'",
+    'echo "a\nb"',
+    "ls ^x",
+    # expansions, in any form, and anything special inside double quotes
+    'echo "hola $USER"',
+    "echo $USER",
+    "echo ${HOME}",
+    "echo $?",
+    "ls $(pwd)",
+    "echo $((1 + 1))",
+    "echo `date`",
+    'echo "`date`"',
+    'echo "a\\b"',
+    'echo "hi!"',
+    "echo $'a'",
+    # comments, escapes, braces, parentheses, input, background, negation
+    "ls # nothing",
+    "ls a#b",
+    "echo a\\ b",
+    "ls \\\n -l",
+    "ls {a,b}",
+    "(ls)",
+    "cat < f",
+    "ls &",
+    "ls & df",
+    "! grep x f",
+    # assignments (only locale-like prefixes) and compound commands
+    "FOO=1 ls",
+    "x=1",
+    "LANG=C",
+    "'LANG=C' ls",
+    "timeout 5 LANG=C ls",
+    "for f in a b; do ls; done",
+    "while true; do ls; done",
+    "if true; then ls; fi",
+    "case x in x) ls;; esac",
+    "read PATH; ls",
+    "echo x | read name",
+    # brackets only as the words of [ … ], ~ only to start a path
+    "[[ -f x ]]",
+    "echo [a]",
+    "ls [ab]",
+    "[ -f x",
+    "echo ]",
+    "[ -f x ] ]",
+    "ls a~",
+    "git log HEAD~1",
+    "ls ~root",
+    "ls ~'x'",
+    # only these redirections: 2>/dev/null, >/dev/null, 2>&1, written exactly
+    "ls > f",
+    "ls >/dev/nullx",
+    "ls 2> /dev/null",
+    "ls &>/dev/null",
+    "ls >&2",
+    "ls 1>/dev/null",
+    "ls>/dev/null",
+    "ls a2>/dev/null",
+    "ls 2>&1x",
+    "ls >>/dev/null",
+    ">/dev/null",
+    # separators between complete commands
+    "ls |& cat",
+    "ls ;; df",
+    "; ls",
+    "ls &&",
+    "ls |",
+    "| ls",
+    "ls | | df",
+    # a glob in a program that depends on its arguments could add a flag or a second file
+    "find ./*",
+    "find /tmp/?",
+    "sort logs/*.log",
+    "sed -n 1p ~/notes/*.txt",
+    "test -f *",
+    "[ -f x* ]",
+    "printf '%s' *",
+    "git log *",
+    "timeout 5 find ./*",
+    "timeout * ls",
+    "timeout 5 l? x",
+    "xargs -n 1* ls",
+    "xargs sort *",
+]
+IN_GRAMMAR = [
+    "grep 'año' f",
+    "awk '{print $1}' f",
+    "awk -F: '{print $1}' /etc/passwd",
+    "sed -n '$p' notes.txt",
+    "echo 'a $(b) `c` \\ ! # { } ( ) < > & ; |'",
+    'echo "año nuevo; | & ( ) # { } < >"',
+    "echo ''",
+    "grep a'b c'd f",
+    "echo a,b:c=d@e%f+g",
+    "ls ~",
+    "ls ~/Documentos",
+    "ls /var/log/*.log",
+    "du -sh ~/*",
+    # in a wrapper the glob belongs to the wrapped command
+    "timeout 30 du -shx ~/.cache ~/.local/share/* 2>/dev/null | sort -h | tail",
+    "xargs ls *",
+    "cat /etc/*-release",
+    "grep -E 'VGA|3D' f",
+    "[ -f /etc/os-release ] && cat /etc/os-release",
+    "ls 2>/dev/null | head",
+    "ls >/dev/null 2>&1",
+    "ls;df -h",
+    "ls&&df -h||uptime|head",
+    "df -h ;",
+    "  df -h  ",
+    "LANG=C ls",
+    "LC_ALL=C sort f",
+    "TZ=UTC date",
+]
+EVERYDAY = [
+    "free -h",
+    "df -h",
+    "uptime",
+    "ps aux | grep firefox",
+    "journalctl -b -p err --no-pager | tail -40",
+    "systemctl --failed",
+    "dnf list --installed | grep steam",
+    "lspci -k | grep -A3 -E 'VGA|3D'",
+    "sensors",
+    "ping -c 3 1.1.1.1",
+    "ping -c 3 _gateway",
+    "nmcli device status",
+    "upower -d",
+]
+EVERYDAY_MACOS = ["sw_vers", "vm_stat", "pmset -g batt", "brew list", "defaults read com.apple.dock"]
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", OFF_GRAMMAR)
+def test_off_grammar_asks(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert not is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", IN_GRAMMAR + EVERYDAY)
+def test_simple_commands_pass(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize("cmd", EVERYDAY_MACOS)
+def test_everyday_macos(cmd, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", "macos")
+    assert is_read_only(cmd), cmd
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        (f"cd {SKILL_DIR} && python3 memoria-por-app.py", True),
+        # cd counts only as the first command, followed by && or ;
+        (f"false && cd {SKILL_DIR}; python3 memoria-por-app.py", False),
+        (f"cd {SKILL_DIR} | python3 memoria-por-app.py", False),
+        (f"cd {SKILL_DIR} || python3 memoria-por-app.py", False),
+        (f"cd {SKILL_DIR} && ls || python3 memoria-por-app.py", False),
+    ],
+)
+def test_only_a_leading_cd_is_followed(cmd, expected, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setattr(readonly, "SESSION_DIR", Path("/home/diego/.local/state/claude-panel/session"))
+    assert is_read_only(cmd) is expected
+
+
+def test_a_quoted_tilde_is_a_folder_name(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setattr(readonly, "SESSION_DIR", Path.home() / "s")
+    script = "~/s/.claude/skills/diagnostico/memoria-por-app.py"
+    assert is_read_only(f"python3 {script}")
+    assert not is_read_only(f"python3 '{script}'")
+
+
+# ------------------------------------------------------------ passed with the old bash reader; off the grammar now
+NOW_ASK = [
+    "git diff HEAD~1 --stat",
+    'CON=$(nmcli -t -f NAME con show --active | head -1); nmcli -g 802-11-wireless.band con show "$CON"',
+    'CON=$(nmcli -t -f NAME con show --active | head -1); echo "CON=$CON"',
+    "GW=$(ip route | awk '/default/{print $3}'); ping -c 3 $GW",
+    "find $HOME -maxdepth 1 -name '*.txt'",
+    "ls | xargs -I{} wc -l {}",
+    "ls /nada >/dev/null 2>&1; echo $?",
+    "ls\n# ver discos\ndf -h",
+    "free -h # memoria",
+    "echo a#b",
+    "echo ${HOME} ${#PATH}",
+    "ls ~/{Descargas,Documentos}",
+    'find "$HOME/Descargas" -maxdepth 1',
+    'journalctl --since="$(date -d yesterday +%F)" -p err',
+    '[ -f "$f" ] && [ "$x" = y ] && [ "$x" ] && test "$n" -gt 0',
+    "echo a b | (read -ra parts; echo)",
+    "echo a | while read -r -n1 c; do echo; done",
+    'echo "today: $(date +%A)"',
+    "echo $(basename $(readlink -f /usr/bin/python3))",
+    'echo "$(echo "a b")"',
+    "ls # $(not run)",
+    "(ls) | head; ( (uptime) )",
+    '[ -f "$f" ]',
+    'test -d "$HOME/x"',
+    '[ "$a" = "$b" ]',
+    'for f in *.conf; do [ -f "$f" ] && wc -l "$f"; done',
+    '[ "$x" ]',
+    '[ ! "$x" ]',
+    '[ ! -d "$d" ]',
+    '[ ! "$a" = "$b" ]',
+    'if [ "$n" -gt 0 ]; then echo yes; fi',
+    '[ "$(uname)" = Linux ] && echo',
+    'test -n "$(ls)"',
+    "[ $? -eq 0 ] && echo",
+    "[ $# -gt 0 ]",
+    "test -d $HOME",
+    "[ a \\< b ]",
+    "echo 'a; b' ';' \"|\" \\& '>'",
+    "find . \\( -name a -o -name b \\)",
+    "ls -la \\\n  /tmp",
+    "journalctl -b \\\n | grep -i error",
+    "find . -name x \\\n -o -name y",
+    'find "$PWD" -name x',
+    "ls $PWD",
+    "printf '%s\\n' *",
+    "find ./* -name '*.log'",
+    "sort logs/*.log | uniq -c",
+    "sed -n 1p ~/notes/*.txt",
+    'git log --since="$when"',
+    'head -n"$count" notes.txt',
+]
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", NOW_ASK)
+def test_now_ask(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert not is_read_only(cmd), cmd
+
+
+# ------------------------------------------------------------ git always asks
+# A repository can make git run programs from its own .git/config (core.fsmonitor on `status`,
+# textconv on `diff`, `show` and `log -p`...), and the assistant opens folders it did not create.
+GIT_ASKS = [
+    "git status",
+    "git status && git log --oneline -5",
+    "git -C ~/repo status",
+    "git --no-pager log --oneline -10",
+    "git --no-optional-locks status",
+    "git log -p",
+    "git diff",
+    "git show HEAD",
+    "git branch -a",
+    "git branch --list 'feat*'",
+    "git remote -v",
+    "git tag -l",
+    "git stash list",
+    "git config --get user.name",
+    "git rev-parse --show-toplevel",
+    "git ls-files",
+    "git --version",
+    "git",
+    "/usr/bin/git status",
+    "cd /tmp/repo && git status",
+    "ls; git status",
+    "timeout 5 git status",
+    "LANG=C git status",
+    "ls | xargs git log",
+]
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("cmd", GIT_ASKS)
+def test_git_always_asks(cmd, platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    assert not is_read_only(cmd), cmd
+
+
+# A pager is a program: nothing needs to choose one.
+@pytest.mark.parametrize("value", ["touch", "cat", ""])
+def test_the_pager_cannot_be_chosen(value):
+    assert not is_read_only(f"SYSTEMD_PAGER={value} journalctl -b")
+
+
+# ------------------------------------------------------------ the RAM script, as the session notes write it
+def _ram_command(platform: str, session: Path) -> str:
+    """The command between backticks in the session notes, with the marker filled in."""
+    notes = (config.ROOT / "templates" / f"session-CLAUDE.{platform}.md").read_text()
+    commands = [c for c in re.findall(r"`([^`]+)`", notes) if "memoria-por-app" in c]
+    assert len(commands) == 1 and "{SESSION}" in commands[0], commands
+    return commands[0].replace("{SESSION}", str(session))
+
+
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+def test_ram_script_by_the_absolute_session_path(platform, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    session = config.SESSION_DIR  # the real one of this machine
+    monkeypatch.setattr(readonly, "SESSION_DIR", session)
+    assert is_read_only(f"cd {session}/.claude/skills/diagnostico && python3 memoria-por-app.py")
+
+
+@pytest.mark.parametrize("folder", ["session", "José Pérez/session", "a & b/session"])
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+def test_the_command_in_the_session_notes_runs_without_asking(platform, folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(readonly, "PLATFORM", platform)
+    monkeypatch.setattr(readonly, "SESSION_DIR", tmp_path / folder)
+    cmd = _ram_command(platform, tmp_path / folder)
     assert is_read_only(cmd), cmd

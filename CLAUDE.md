@@ -1,6 +1,7 @@
 # claude-panel
 
-Ventana de chat con Claude para la barra superior de KDE Plasma 6 (Fedora, Wayland).
+Ventana de chat con Claude para la barra superior de KDE Plasma 6 (Fedora, Wayland) y la barra de
+menús de macOS.
 Python 3.12+, PySide6 (Qt 6) y Claude Agent SDK. Documentación en `docs/`. Mejoras pendientes en `ROADMAP.md`.
 
 > **ANTES DE CUALQUIER OTRA COSA: usa el grafo de código (codebase-memory-mcp).**
@@ -13,9 +14,12 @@ Python 3.12+, PySide6 (Qt 6) y Claude Agent SDK. Documentación en `docs/`. Mejo
 ## Comandos
 
 ```bash
-venv/bin/ruff check src tests          # lint
-venv/bin/ruff format src tests         # formato
-venv/bin/pytest -q                     # pruebas (sin interfaz, offscreen)
+venv/bin/ruff check src tests scripts  # lint
+venv/bin/ruff format src tests scripts # formato
+venv/bin/pytest -q                     # pruebas rápidas (sin interfaz, offscreen)
+venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores); es lo que corre CI
+
+# Linux
 scripts/toggle.sh                      # abrir / ocultar la app instalada
 kill "$(cat "$XDG_RUNTIME_DIR/claude-panel.pid")"; scripts/toggle.sh   # reiniciar tras un cambio
 cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
@@ -23,6 +27,16 @@ cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
 
 Venv: `uv venv --system-site-packages venv`, luego `uv pip install -e . ruff pytest`.
 PySide6 viene de Fedora (`python3-pyside6`), no del venv.
+
+En macOS:
+
+```bash
+scripts/install-mac.sh                 # crea el venv (PySide6 de pip) y el .app; repetirlo actualiza
+uv pip install --python venv/bin/python ruff pytest
+pkill -f 'Claude Panel.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Claude Panel.app"   # reiniciar
+cat ~/Library/Logs/claude-panel.log    # solo si la abrió el arranque automático; si no, ciérrala
+venv/bin/python -m claude_panel        # y lánzala desde la terminal para ver los errores
+```
 
 ## Grafo de código (codebase-memory) — obligatorio
 
@@ -59,8 +73,11 @@ grep y leer archivos enteros quedan como respaldo.
 - `src/claude_panel/ui/`: widgets. Habla con Claude solo a través de las señales de `ClaudeBridge`.
   `components/` son piezas reutilizables y `views/` son pantallas. `window.py` solo conecta.
 - `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets.
-- `src/claude_panel/system/`: notify-send y Spectacle.
-- `scripts/`: `toggle.sh` (KWin JS: abrir/ocultar y colocar la ventana) e `install.sh`.
+- `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
+  cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
+  (Objective-C con `ctypes`) y `single_instance.py`.
+- `scripts/`: en Linux, `toggle.sh` (KWin JS: abrir/ocultar y colocar la ventana) e `install.sh`. En macOS,
+  `install-mac.sh`, `uninstall-mac.sh` y `mac_setup.py` (notas, `.app` y LaunchAgent).
 
 ## Reglas
 
@@ -68,13 +85,18 @@ grep y leer archivos enteros quedan como respaldo.
   La app arranca siempre en `default` (pregunta todo) y Bypass nunca se guarda en preferencias.
   En `default`, toda herramienta pasa por `ClaudeBridge._ask_permission`: nunca respondas
   permisos solo ni metas herramientas en `allowed_tools`. Bypass pide confirmación.
+  El CLI aprueba solo algunos comandos sin llamar a `can_use_tool`: el hook `PreToolUse`
+  `ClaudeBridge._send_to_app` manda **todos** los comandos (`Bash` y `Monitor`) a `_ask_permission`,
+  salvo en Auto y Bypass. No lo quites. `git` pregunta siempre.
   Excepción: comandos de solo lectura (`core/readonly.py`, desactivable en Ajustes). Ante la
   duda, `is_read_only` debe devolver False: añade un caso a `tests/test_readonly.py`.
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando.
-- **Root:** solo con `pkexec` (ventana de contraseña de KDE). Nunca `sudo`, nunca guardar ni
-  pedir contraseñas en la app.
-- **Skills del asistente:** en `templates/skills/<nombre>/SKILL.md`. La sesión los enlaza
-  (`core/workspace.py:link_skills`), así que `git pull` los actualiza.
+- **Root:** solo con la ventana de contraseña del sistema: `pkexec` en Linux y
+  `osascript … with administrator privileges` en macOS. Nunca `sudo`, nunca guardar ni pedir
+  contraseñas en la app.
+- **Skills del asistente:** en `templates/skills/{common,linux,macos}/<nombre>/SKILL.md`. La sesión
+  enlaza una por una las comunes y las de `config.PLATFORM` (`core/workspace.py:link_skills`), así que
+  `git pull` las actualiza. Con el mismo nombre, gana la de la plataforma.
 - Identificadores en inglés. Textos que ve el usuario y documentación, en español.
 - Las señales de `ClaudeBridge` se emiten desde el hilo de asyncio: en la UI conéctalas
   normal (Qt las encola). No toques widgets desde corrutinas.
@@ -87,10 +109,10 @@ grep y leer archivos enteros quedan como respaldo.
   cambios sin commitear y avisa de qué quedó listo. Cuando lo pida: siempre en `main`, sin
   ramas, un commit por cambio lógico (Conventional Commits).
 - Antes de dar un cambio por terminado (y antes de commitear, si lo pide): `ruff check`,
-  `ruff format` y `pytest`.
+  `ruff format` y `pytest` (`pytest -m ""` antes de commitear o si tocaste `scripts/`).
 
 ## Verificar cambios de UI
 
-No hay pruebas de widgets. Reinicia la app y toma una captura:
-`spectacle -b -n -f -o /tmp/x.png`. También puedes instanciar `MainWindow` con
+Las pruebas de widgets cubren el comportamiento, no el aspecto. Reinicia la app y toma una captura
+(Linux: `spectacle -b -n -f -o /tmp/x.png`; macOS: `screencapture -x /tmp/x.png`). También puedes instanciar `MainWindow` con
 `QT_QPA_PLATFORM=offscreen` y guardar `window.grab()`.

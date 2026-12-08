@@ -7,22 +7,31 @@ Plasma gets everything 20 % larger. Call `load()` once after QApplication exists
 
 from PySide6.QtGui import QFont, QFontDatabase
 
-SERIF = "Noto Serif"  # Claude-style headings and replies (design choice, not system)
+# Claude-style headings and replies (design choice, not system): the first one installed.
+SERIF_CHOICES = ("Noto Serif", "New York", "Georgia", "Times New Roman")
 BASE_PT = 10.0
 
 _ui = "sans-serif"
 _mono = "monospace"
+_serif = SERIF_CHOICES[0]
 _scale = 1.0
 
 
 def load() -> None:
-    """Read the system general and fixed-width fonts."""
-    global _ui, _mono, _scale
+    """Read the system general and fixed-width fonts and pick the serif."""
+    global _ui, _mono, _serif, _scale
     general = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
     fixed = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
     _ui = general.family() or _ui
     _mono = fixed.family() or _mono
+    _serif = pick_serif(QFontDatabase.families())
     _scale = scale_for(general.pointSizeF())
+
+
+def pick_serif(families: list[str]) -> str:
+    """The first of SERIF_CHOICES that is installed, else the generic "serif"."""
+    installed = {name.split(" [")[0] for name in families}  # "Noto Serif [GOOG]"
+    return next((name for name in SERIF_CHOICES if name in installed), "serif")
 
 
 def scale_for(system_pt: float) -> float:
@@ -45,6 +54,10 @@ def mono_family() -> str:
     return _mono
 
 
+def serif_family() -> str:
+    return _serif
+
+
 def _font(family: str, size: float, weight: QFont.Weight) -> QFont:
     font = QFont(family)
     font.setPointSizeF(pt(size))
@@ -61,4 +74,6 @@ def mono(size: float = 9) -> QFont:
 
 
 def serif(size: float = BASE_PT) -> QFont:
-    return _font(SERIF, size, QFont.Weight.Normal)
+    font = _font(_serif, size, QFont.Weight.Normal)
+    font.setStyleHint(QFont.StyleHint.Serif)  # for the generic "serif"
+    return font

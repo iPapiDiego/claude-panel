@@ -37,8 +37,8 @@ class Header(QFrame):
         self.settings.toggled.connect(self.settings_toggled.emit)
         new = icon_button("plus", "Nuevo chat")
         new.clicked.connect(self.new_chat.emit)
-        close = icon_button("close", "Cerrar (el chat se termina)", "close", 16, MUTED, "#ffffff")
-        close.clicked.connect(self.close_requested.emit)
+        self.close_button = icon_button("close", "Cerrar (el chat se termina)", "close", 16, MUTED, "#ffffff")
+        self.close_button.clicked.connect(self.close_requested.emit)
         lay.addWidget(logo)
         lay.addSpacing(4)
         lay.addWidget(title)
@@ -49,7 +49,10 @@ class Header(QFrame):
         lay.addWidget(self.history)
         lay.addWidget(self.settings)
         lay.addWidget(new)
-        lay.addWidget(close)
+        lay.addWidget(self.close_button)
+
+    def set_close_hint(self, text: str) -> None:
+        self.close_button.setToolTip(text)
 
     def show_chat(self) -> None:
         """Uncheck history and settings (back to the conversation)."""

@@ -7,6 +7,8 @@ description: Diagnosticar el sistema - lentitud, RAM, CPU, temperaturas, disco l
 
 Empieza leyendo, sin cambiar nada. Usa `timeout` en comandos que puedan tardar y no recorras discos de red ni montajes de nube (Google Drive con rclone, etc.): son lentos. Resume en pocas líneas qué encontraste y qué recomiendas.
 
+Para que se ejecuten sin pedir permiso, escribe cada comando en una línea y sin variables, `$(…)`, bucles ni comentarios; encadena con `|`, `;` o `&&`.
+
 | Qué | Comando |
 |---|---|
 | RAM y swap | `free -h`, y por aplicación: `python3 memoria-por-app.py` (en la carpeta de esta habilidad) |
@@ -17,7 +19,7 @@ Empieza leyendo, sin cambiar nada. Usa `timeout` en comandos que puedan tardar y
 | Servicios caídos | `systemctl --failed`, `systemctl --user --failed` |
 | Arranque lento | `systemd-analyze`, `systemd-analyze blame | head` |
 | Hardware | `inxi -Fz` (si está instalado), `lspci -k`, `lsusb` |
-| Batería | `upower -i $(upower -e | grep BAT)` |
+| Batería | `upower -d` (la batería es el bloque `battery_BAT…`) |
 | Salud del disco | `pkexec smartctl -a /dev/nvme0n1` (paquete `smartmontools`) |
 
 ## RAM por aplicación: cifras exactas

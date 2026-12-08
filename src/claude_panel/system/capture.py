@@ -1,4 +1,4 @@
-"""Region screenshot with Spectacle."""
+"""Region screenshot: Spectacle on Linux, screencapture on macOS."""
 
 import tempfile
 import uuid
@@ -6,6 +6,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, Signal
 from PySide6.QtGui import QImage
+
+from claude_panel import config
+
+SCREENCAPTURE = "/usr/sbin/screencapture"
+
+
+def capture_command(platform: str, path: Path) -> tuple[str, list[str]]:
+    """The program that lets the user pick a region and writes it to `path` (nothing on Esc)."""
+    if platform == "macos":
+        return SCREENCAPTURE, ["-i", "-x", str(path)]  # interactive, no shutter sound
+    return "spectacle", ["-b", "-n", "-r", "-o", str(path)]
 
 
 class RegionCapture(QObject):
@@ -23,7 +34,7 @@ class RegionCapture(QObject):
         self._proc = QProcess(self)
         self._proc.finished.connect(self._finished)
         self._proc.errorOccurred.connect(self._error)
-        self._proc.start("spectacle", ["-b", "-n", "-r", "-o", str(self._path)])
+        self._proc.start(*capture_command(config.PLATFORM, self._path))
 
     def _error(self, error):
         if error == QProcess.FailedToStart:  # e.g. spectacle not installed

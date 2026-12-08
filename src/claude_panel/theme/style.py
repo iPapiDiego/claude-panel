@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from claude_panel.theme.fonts import SERIF, pt, ui_family
+from claude_panel.theme.fonts import pt, serif_family, ui_family
 from claude_panel.theme.palette import ACCENT, BG, BORDER, FIELD, RADIUS, TEXT
 
 
@@ -17,7 +17,7 @@ QScrollBar::handle:vertical {{ background: #4a4944; border-radius: 3px; min-heig
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
     height: 0; background: none; }}
 QLabel {{ color: {TEXT}; background: transparent; }}
-QLabel#title {{ font-family: '{SERIF}'; font-size: {pt(12)}pt; font-weight: 500; }}
+QLabel#title {{ font-family: '{serif_family()}'; font-size: {pt(12)}pt; font-weight: 500; }}
 QLabel#status {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QToolButton#icon {{ background: transparent; border: none; border-radius: 8px; padding: 5px; }}
 QToolButton#icon:hover, QToolButton#icon:checked {{ background: #393935; }}
@@ -52,7 +52,7 @@ QPushButton#deny {{ background: #3a3a37; color: {TEXT}; border: none; border-rad
     padding: 6px 16px; font-weight: 600; }}
 QPushButton#deny:hover {{ background: #47463f; }}
 QFrame#section {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 14px; }}
-QLabel#sectionTitle {{ font-family: '{SERIF}'; font-size: {pt(12)}pt; }}
+QLabel#sectionTitle {{ font-family: '{serif_family()}'; font-size: {pt(12)}pt; }}
 QLabel#muted {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QPushButton#secondary {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;
     padding: 6px 14px; font-weight: 600; }}
