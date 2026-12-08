@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from claude_panel.core.version import read_version
+from claude_panel.system.login_item import log_path
 
 PLATFORM = "macos" if sys.platform == "darwin" else "linux"
 HOME = Path.home()
@@ -48,6 +49,15 @@ LAST_SESSION_FILE = STATE_DIR / "last_session"  # last chat of this app, reopene
 PREFS_FILE = CONFIG_DIR / "prefs.json"
 LEGACY_PREFS_FILE = ROOT / "prefs.json"  # v0.3 location
 
+
+def log_file(platform: str, home: Path, env) -> Path:
+    """Where the app's output is: the LaunchAgent's log on macOS, the one of scripts/toggle.sh on Linux."""
+    if platform == "macos":
+        return log_path(home)
+    return Path(env.get("XDG_RUNTIME_DIR") or "/tmp") / "claude-panel.log"
+
+
+LOG_FILE = log_file(PLATFORM, HOME, os.environ)
 APP_ICON = ROOT / "assets" / "claude-chat.svg"
 TOGGLE_SCRIPT = ROOT / "scripts" / "toggle.sh"
 CLAUDE_BIN = Path(shutil.which("claude") or HOME / ".local/bin/claude")

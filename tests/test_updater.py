@@ -258,18 +258,19 @@ class Swap:
         self.new = fake_app(self.app.parent / f"{updater.STAGING_PREFIX}1" / "Claude Panel.app", "0.5.0")
         self.opened = tmp / "opened.log"
         fail = f'grep -q {open_fails} "$1/Contents/Info.plist" && exit 1\n' if open_fails else ""
-        self.open = program(tmp / "open", f'echo "$1" >> "{self.opened}"\n{fail}exit 0')
+        app = 'for a in "$@"; do case $a in *.app) set -- "$a" "$@"; break ;; esac; done\n'
+        self.open = program(tmp / "open", f'echo "$@" >> "{self.opened}"\n{app}{fail}exit 0')
         self.script = updater.write_swap_script(tmp)
 
-    def command(self, pid: int, tries: str = "300") -> list:
-        return ["/bin/sh", self.script, str(pid), self.app, self.new, self.open, tries]
+    def command(self, pid: int, tries: str = "300", *mode: str) -> list:
+        return ["/bin/sh", self.script, str(pid), self.app, self.new, self.open, tries, *mode]
 
-    def run(self, pid: int | None = None, tries: str = "300") -> int:
+    def run(self, pid: int | None = None, tries: str = "300", *mode: str) -> int:
         if pid is None:
             done = subprocess.Popen(["/bin/sh", "-c", "exit 0"])
             done.wait()
             pid = done.pid
-        return subprocess.run(self.command(pid, tries), capture_output=True, timeout=30).returncode
+        return subprocess.run(self.command(pid, tries, *mode), capture_output=True, timeout=30).returncode
 
 
 def test_the_script_is_private(tmp_path):
@@ -285,6 +286,7 @@ def test_swap(tmp_path):
     assert not swap.script.exists()
 
 
+@pytest.mark.slow
 def test_swap_waits_for_the_app_to_quit(tmp_path):
     swap = Swap(tmp_path)
     app = subprocess.Popen(["/bin/sleep", "30"])
@@ -326,6 +328,45 @@ def test_swap_in_a_folder_that_cannot_be_written(tmp_path):
         assert version_of(swap.app) == "0.4.0" and swap.opened.read_text() == f"{swap.app}\n"
     finally:
         swap.app.parent.chmod(0o755)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("mode", "opens"), [("none", []), ("hidden", ["-g {app} --args --hidden"])])
+def test_swap_reopening_another_way(tmp_path, mode, opens):
+    swap = Swap(tmp_path)
+    assert swap.run(None, "300", mode) == 0
+    assert version_of(swap.app) == "0.5.0"
+    opened = swap.opened.read_text().splitlines() if swap.opened.exists() else []
+    assert opened == [line.format(app=swap.app) for line in opens]
+    assert [p.name for p in swap.app.parent.iterdir()] == ["Claude Panel.app"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("mode", "failure", "last"),
+    [
+        ("none", "no new app", None),
+        ("hidden", "no new app", "-g {app} --args --hidden"),
+        ("hidden", "does not open", "-g {app} --args --hidden"),
+    ],
+)
+def test_swap_restores_the_old_app_in_every_mode(tmp_path, mode, failure, last):
+    swap = Swap(tmp_path, open_fails="0.5.0" if failure == "does not open" else "")
+    if failure == "no new app":
+        shutil.rmtree(swap.new)
+    assert swap.run(None, "300", mode) == 1
+    assert version_of(swap.app) == "0.4.0"
+    opened = swap.opened.read_text().splitlines() if swap.opened.exists() else []
+    assert (opened[-1] if opened else None) == (last.format(app=swap.app) if last else None)
+    assert [p.name for p in swap.app.parent.iterdir()] == ["Claude Panel.app"]
+
+
+def test_apply_says_how_to_reopen(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: started.append(a[0]))
+    updater.apply(tmp_path / "Claude Panel.app", tmp_path / "new.app", tmp_path / "log", "hidden")
+    assert started[0][-2:] == ["300", "hidden"]
+    Path(started[0][1]).unlink()
 
 
 def test_apply_runs_the_script_on_its_own(tmp_path, monkeypatch):

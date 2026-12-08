@@ -1,10 +1,11 @@
 [project]
 name = "claude-panel"
-version = "0.5.1"
+version = "0.6.0"
 description = "Chat window for Claude in the KDE Plasma 6 top panel"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
+authors = [{ name = "Diego AP" }]
 # On Fedora, PySide6 is the system's (python3-pyside6) and the venv uses --system-site-packages.
 dependencies = ["claude-agent-sdk==0.2.190", "pyside6; sys_platform == 'darwin'"]
 

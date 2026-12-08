@@ -47,6 +47,7 @@ class SettingsView(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # content wraps to the width
         self._smooth = SmoothScroll(scroll)
+        self._scroll = scroll
         body = QWidget()
         scroll.setWidget(body)
         outer.addWidget(scroll)
@@ -109,6 +110,10 @@ class SettingsView(QWidget):
     def add_section(self, section: QWidget) -> None:
         """Below the others (the packaged app adds its own)."""
         self._sections.insertWidget(self._sections.count() - 1, section)  # before the stretch
+
+    def reveal(self, section: QWidget) -> None:
+        """Scroll so that section is in sight (once the page has its size)."""
+        QTimer.singleShot(0, lambda: self._scroll.ensureWidgetVisible(section))
 
     def show_status(self, status: AccountStatus) -> None:
         self._confirming = False

@@ -287,13 +287,14 @@ class Composer(QWidget):
     def focus(self) -> None:
         self.input.setFocus()
 
-    # ------------------------------------------------------------ private
-    def _has_draft(self) -> bool:
+    def has_draft(self) -> bool:
+        """Something written or attached and not sent yet."""
         return bool(self.input.toPlainText().strip()) or bool(len(self.attachments))
 
+    # ------------------------------------------------------------ private
     def _shows_stop(self) -> bool:
         """Busy and nothing written: the button stops Claude. With a draft it queues it."""
-        return self.busy and not self._has_draft()
+        return self.busy and not self.has_draft()
 
     def _update_send(self) -> None:
         stop = self._shows_stop()

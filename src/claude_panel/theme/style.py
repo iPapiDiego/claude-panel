@@ -10,6 +10,7 @@ def stylesheet(chevron: Path) -> str:
     return f"""
 * {{ font-family: '{ui_family()}'; }}
 QFrame#card {{ background: {BG}; border: 1px solid #3b3a36; border-radius: {RADIUS}px; }}
+QDialog#about {{ background: {BG}; }}
 QFrame#header {{ background: transparent; border: none; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 2px; }}

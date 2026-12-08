@@ -3,13 +3,14 @@
 import pytest
 import shiboken6
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QLabel
 
 from claude_panel import config
 from claude_panel.core import updates
 from claude_panel.ui import app_updates, window
 from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.header import Header
-from conftest import wait_for
+from conftest import settle, wait_for
 
 RELEASE = updates.Release("0.5.0", "Cosas <b>nuevas</b>", "https://github.com/x", "dmg", "sha")
 
@@ -21,7 +22,7 @@ class FakeUpdater(QObject):
 
     def __init__(self):
         super().__init__()
-        self.checks, self.installs, self.applied = 0, [], []
+        self.checks, self.installs, self.applied, self.reopens, self.broken = 0, [], [], [], False
 
     def check(self):
         self.checks += 1
@@ -29,15 +30,18 @@ class FakeUpdater(QObject):
     def install(self, release):
         self.installs.append(release)
 
-    def apply(self, new):
+    def apply(self, new, reopen="show"):
+        if self.broken:
+            raise OSError("sin permiso")
         self.applied.append(new)
+        self.reopens.append(reopen)
 
 
 class Flow:
     def __init__(self, saved=None, writable=True):
         self.section, self.header, self.updater = AppSection("0.4.0"), Header(), FakeUpdater()
         self.prefs = dict(saved or {})
-        self.busy, self.writable, self.quits, self.pages = False, writable, 0, []
+        self.busy, self.writable, self.quits, self.pages, self.hidden = False, writable, 0, [], False
         self.flow = app_updates.UpdateFlow(
             self.updater,
             self.section,
@@ -49,6 +53,7 @@ class Flow:
             quit_app=self.quit,
             is_writable=lambda: self.writable,
             open_url=self.pages.append,
+            can_restart_hidden=lambda: self.hidden,
         )
 
     def quit(self):
@@ -182,6 +187,138 @@ def test_a_folder_that_cannot_be_written_opens_the_page(qapp):
     assert flow.pages == ["https://github.com/x"] and flow.updater.installs == []
 
 
+# ------------------------------------------------------------ automatic updates
+def staged_in_the_background(**saved):
+    flow = Flow({"auto_update": True, **saved})
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")
+    flow.updater.staged.emit("/tmp/new.app")
+    return flow
+
+
+def test_the_box_is_off_by_default(qapp):
+    flow = Flow()
+    assert flow.section.auto_update.text() == "Instalar actualizaciones automáticamente"
+    assert not flow.section.auto_update.isChecked()
+    note = "Se descarga sola y se instala al salir o cuando Claude no está trabajando"
+    assert note in [label.text() for label in flow.section.findChildren(QLabel)]
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")
+    flow.flow.install_on_quit()
+    flow.hidden = True
+    flow.flow.look_for_idle()
+    assert flow.updater.installs == [] and flow.updater.applied == []  # as before: a notice and one click
+
+
+def test_it_downloads_in_silence_and_waits(qapp):
+    flow = Flow({"auto_update": True})
+    assert flow.section.auto_update.isChecked()
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")
+    assert flow.updater.installs == [RELEASE] and flow.section.status.text() == "Versión 0.5.0 disponible"
+    assert flow.section.update_button.isEnabled()
+    flow.updater.staged.emit("/tmp/new.app")
+    assert flow.updater.applied == [] and flow.quits == 0  # the window is in sight: no interruption
+    assert flow.section.status.text() == "Lista para instalar: versión 0.5.0"
+    assert not flow.section.update_button.isHidden() and not flow.header.update_dot.isHidden()
+    flow.section.update_button.click()
+    assert flow.updater.reopens == ["show"] and flow.quits == 1 and len(flow.updater.installs) == 1
+
+
+def test_a_silent_download_that_fails_says_nothing(qapp):
+    flow = Flow({"auto_update": True})
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")
+    flow.updater.failed.emit("Sin red.")
+    assert flow.section.status.text() == "Versión 0.5.0 disponible"
+    flow.section.update_button.click()  # by hand it does say
+    flow.updater.failed.emit("Sin red.")
+    assert flow.section.status.text() == "Sin red."
+
+
+def test_update_pressed_during_the_silent_download(qapp):
+    flow = Flow({"auto_update": True})
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")
+    flow.section.update_button.click()
+    assert len(flow.updater.installs) == 1 and "Descargando" in flow.section.status.text()
+    assert not flow.section.update_button.isEnabled()
+    flow.updater.staged.emit("/tmp/new.app")
+    assert flow.updater.reopens == ["show"] and flow.quits == 1
+
+
+def test_not_where_it_cannot_write(qapp):
+    flow = Flow({"auto_update": True}, writable=False)
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")
+    assert flow.updater.installs == [] and flow.pages == []
+
+
+def test_turning_it_on_starts_the_download(qapp):
+    flow = Flow()
+    flow.updater.checked.emit(RELEASE, "")
+    flow.section.auto_update.setChecked(True)
+    assert flow.prefs["auto_update"] is True and flow.updater.installs == [RELEASE]
+    flow.section.auto_update.setChecked(False)
+    flow.updater.staged.emit("/tmp/new.app")
+    assert flow.updater.applied == []  # turned off meanwhile: it waits for the click
+    flow.flow.install_on_quit()
+    assert flow.updater.applied == []
+
+
+def test_quitting_installs_without_opening_it_again(qapp):
+    flow = staged_in_the_background()
+    flow.flow.install_on_quit()
+    flow.flow.install_on_quit()
+    assert flow.updater.applied == ["/tmp/new.app"] and flow.updater.reopens == ["none"]
+    assert flow.prefs["updated_from"] == "0.4.0" and flow.quits == 0  # it is quitting already
+
+
+def test_a_failed_install_does_not_keep_the_app_from_quitting(qapp):
+    flow = staged_in_the_background()
+    flow.updater.broken = True
+    flow.flow.install_on_quit()  # no exception
+    assert "updated_from" not in flow.prefs
+
+
+def test_idle_and_out_of_sight_it_installs_and_reopens_hidden(qapp, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(app_updates.time, "monotonic", lambda: now[0])
+    flow = staged_in_the_background()
+
+    def look(later, hidden=True):
+        now[0] += later
+        flow.hidden = hidden
+        flow.flow.look_for_idle()
+
+    look(0)
+    look(app_updates.IDLE_INSTALL_S - 1)
+    look(10, hidden=False)  # opened (or Claude working): the count starts over
+    look(10)
+    look(app_updates.IDLE_INSTALL_S - 1)
+    assert flow.updater.applied == []
+    look(2)
+    assert flow.updater.reopens == ["hidden"] and flow.quits == 1
+    flow.flow.install_on_quit()  # quitting calls it again
+    look(app_updates.IDLE_INSTALL_S)
+    assert len(flow.updater.applied) == 1
+
+
+def test_checking_again_keeps_what_is_ready(qapp):
+    flow = staged_in_the_background()
+    flow.flow.check_now()
+    flow.updater.checked.emit(RELEASE, "")
+    assert flow.section.status.text() == "Lista para instalar: versión 0.5.0" and len(flow.updater.installs) == 1
+
+
+def test_asking_to_check_does_not_undo_a_download(qapp):
+    flow = Flow()
+    flow.updater.checked.emit(RELEASE, "")
+    flow.section.update_button.click()
+    flow.flow.check_now()  # from the menu bar
+    assert flow.updater.checks == 0 and "Descargando" in flow.section.status.text()
+
+
 # ------------------------------------------------------------ in the window
 @pytest.fixture
 def make_window(qapp, monkeypatch, tmp_path):
@@ -231,3 +368,40 @@ def test_a_misplaced_app_asks_to_be_moved(make_window):
     assert wait_for(lambda: main.move_notice is not None and main.move_notice.isVisible())
     assert "Mueve Claude Panel a Aplicaciones" in main.move_notice.text()
     main.move_notice.close()
+
+
+def test_quitting_the_app_installs_what_is_ready(make_window, monkeypatch):
+    calls = []
+    monkeypatch.setattr(window.QApplication, "quit", staticmethod(lambda: calls.append("quit")))
+    main = make_window(frozen=True)
+    monkeypatch.setattr(main.update_flow, "install_on_quit", lambda: calls.append("install"))
+    main.quit_app()
+    assert calls == ["install", "quit"]
+
+
+def test_when_a_restart_would_go_unnoticed(make_window):
+    main = make_window(frozen=True)
+    assert main._can_restart_hidden()
+    main.composer.input.setPlainText("a medias")
+    assert not main._can_restart_hidden()  # it would be lost
+    main.composer.input.clear()
+    main.composer.set_busy(True)
+    assert not main._can_restart_hidden()
+    main.composer.set_busy(False)
+    main.show()
+    assert not main._can_restart_hidden()
+
+
+@pytest.mark.parametrize(("before", "said"), [("0.0.1", True), (config.VERSION, False), (None, False)])
+def test_it_says_it_was_updated(make_window, monkeypatch, before, said):
+    monkeypatch.setattr(window.prefs, "load", lambda: {"updated_from": before} if before else {})
+    notices = []
+    monkeypatch.setattr(window, "NOTICE_DELAY_MS", 0)
+    monkeypatch.setattr(window.MainWindow, "_post_notification", lambda _, title, body: notices.append(body))
+    main = make_window(frozen=True)
+    if said:
+        assert wait_for(lambda: notices)
+    else:
+        settle()
+    assert notices == ([f"Claude Panel se actualizó a {config.VERSION}"] if said else [])
+    assert main.prefs.get("updated_from") is None

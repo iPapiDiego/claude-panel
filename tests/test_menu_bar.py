@@ -1,5 +1,6 @@
 """macOS: menu bar icon, one instance, where the window opens, and what closing it does."""
 
+import ctypes
 import os
 import shutil
 import socket
@@ -15,21 +16,52 @@ from PySide6.QtGui import QImage, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtWidgets import QSystemTrayIcon
 
 from claude_panel import config
-from claude_panel.system import single_instance
+from claude_panel.system import macos, single_instance
 from claude_panel.theme.palette import SHADOW
 from claude_panel.ui import window
 from claude_panel.ui.components import tray as tray_mod
 from conftest import settle, wait_for
 
-
 # ------------------------------------------------------------ the icon
-def make_tray(secondary=False):
-    activated = []
-    tray = tray_mod.Tray(config.APP_ICON, secondary_click=lambda: secondary, activate=lambda: activated.append(1))
+SIGNALS = (
+    "toggle_requested",
+    "open_requested",
+    "new_chat_requested",
+    "settings_requested",
+    "check_updates_requested",
+    "about_requested",
+    "report_requested",
+    "release_notes_requested",
+    "logs_requested",
+    "quit_requested",
+    "message_clicked",
+)
+
+
+def keys_by_title(entries):
+    found = {}
+    for entry in entries:
+        if entry.children:
+            found.update(keys_by_title(entry.children))
+        elif entry.title:
+            found[entry.title] = entry.key
+    return found
+
+
+def make_tray(secondary=False, packaged=False, pick=None):
+    """`pick` is the item chosen in the native menu (the fake one only records what it was shown)."""
+    shown = []
+
+    def popup(entries):
+        shown.append(entries)
+        return keys_by_title(entries).get(pick)
+
+    tray = tray_mod.Tray(config.APP_ICON, secondary_click=lambda: secondary, popup=popup, packaged=packaged)
     got = []
-    for name in ("toggle_requested", "open_requested", "new_chat_requested", "quit_requested", "message_clicked"):
+    for name in SIGNALS:
         getattr(tray, name).connect(lambda name=name: got.append(name.split("_requested")[0]))
-    return tray, got, activated
+    tray.start_at_login_toggled.connect(lambda on: got.append(f"start_at_login {on}"))
+    return tray, got, shown
 
 
 def test_the_icon_is_a_black_template(qapp):
@@ -42,15 +74,95 @@ def test_the_icon_is_a_black_template(qapp):
     assert all((r, g, b) == (0, 0, 0) for r, g, b, a in colors if a)
 
 
-def test_the_menu(qapp):
-    tray, got, _ = make_tray()
+def titles(entries):
+    return [(e.title, titles(e.children)) if e.children else e.title or "—" for e in entries]
+
+
+HELP = ("Ayuda", ["Reportar un problema", "Notas de la versión", "Abrir registros"])
+
+
+def test_the_menu_of_the_packaged_app(qapp):
+    tray, _, shown = make_tray(secondary=True, packaged=True)
     assert tray.icon.contextMenu() is None  # on macOS a context menu opens on every click
-    actions = [a for a in tray.menu.actions() if not a.isSeparator()]
-    assert [a.text() for a in actions] == ["Abrir", "Nuevo chat", "Salir"]
-    for action in actions:
-        action.trigger()
+    tray.icon.activated.emit(QSystemTrayIcon.Context)
+    assert titles(shown[0]) == [
+        "Abrir",
+        "Nuevo chat",
+        "—",
+        "Ajustes…",
+        "Buscar actualizaciones…",
+        "Abrir al iniciar sesión",
+        "—",
+        "Acerca de Claude Panel",
+        HELP,
+        "—",
+        "Salir",
+    ]
+
+
+def test_from_the_repository_the_menu_has_no_updates_or_login(qapp):
+    tray, _, shown = make_tray(secondary=True)
+    tray.icon.activated.emit(QSystemTrayIcon.Context)
+    assert titles(shown[0]) == [
+        "Abrir",
+        "Nuevo chat",
+        "—",
+        "Ajustes…",
+        "—",
+        "Acerca de Claude Panel",
+        HELP,
+        "—",
+        "Salir",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("title", "signal"),
+    [
+        ("Abrir", "open"),
+        ("Nuevo chat", "new_chat"),
+        ("Ajustes…", "settings"),
+        ("Buscar actualizaciones…", "check_updates"),
+        ("Abrir al iniciar sesión", "start_at_login True"),
+        ("Acerca de Claude Panel", "about"),
+        ("Reportar un problema", "report"),
+        ("Notas de la versión", "release_notes"),
+        ("Abrir registros", "logs"),
+        ("Salir", "quit"),
+    ],
+)
+def test_each_option_of_the_native_menu_does_its_thing(qapp, title, signal):
+    tray, got, _ = make_tray(secondary=True, packaged=True, pick=title)
+    tray.icon.activated.emit(QSystemTrayIcon.Context)
+    assert got == [signal]
+
+
+def test_closing_the_menu_without_choosing_does_nothing(qapp):
+    tray, got, shown = make_tray(secondary=True)
+    tray.icon.activated.emit(QSystemTrayIcon.Context)
+    assert shown and got == []
+
+
+def test_the_login_mark(qapp):
+    tray, got, shown = make_tray(secondary=True, packaged=True)
+
+    def mark():
+        tray.icon.activated.emit(QSystemTrayIcon.Context)
+        return next(e for e in shown[-1] if e.title == "Abrir al iniciar sesión")
+
+    assert not mark().checked
+    tray.set_start_at_login(True)
+    assert mark().checked and got == []  # showing the saved value is not a change
+    tray.disable_app_options()  # run from the .dmg: neither would work
+    tray.icon.activated.emit(QSystemTrayIcon.Context)
+    enabled = {e.title: e.enabled for e in shown[-1]}
+    assert not enabled["Abrir al iniciar sesión"] and not enabled["Buscar actualizaciones…"] and enabled["Salir"]
+
+
+def test_the_notification_click(qapp):
+    tray, got, _ = make_tray()
     tray.icon.messageClicked.emit()
-    assert got == ["open", "new_chat", "quit", "message_clicked"]
+    assert got == ["message_clicked"]
 
 
 @pytest.mark.parametrize(
@@ -65,11 +177,60 @@ def test_the_menu(qapp):
     ],
 )
 def test_clicks(qapp, reason, secondary, toggles, menu):
-    tray, got, activated = make_tray(secondary)
+    tray, got, shown = make_tray(secondary)
     tray.icon.activated.emit(reason)
     assert got == (["toggle"] if toggles else [])
-    assert tray.menu.isVisible() is menu and bool(activated) is menu
-    tray.menu.hide()
+    assert bool(shown) is menu
+
+
+def item_of(menu, index, selector=None, restype=ctypes.c_void_p):
+    item = macos._send(menu, "itemAtIndex:", ctypes.c_void_p, ctypes.c_long, index)
+    return macos._send(item, selector, restype) if selector else item
+
+
+def read_menu(menu):
+    rows = []
+    for index in range(macos._send(menu, "numberOfItems", ctypes.c_long)):
+        if item_of(menu, index, "isSeparatorItem", ctypes.c_bool):
+            rows.append(None)
+            continue
+        row = (
+            macos._text(item_of(menu, index, "title")),
+            item_of(menu, index, "state", ctypes.c_long) == 1,
+            item_of(menu, index, "isEnabled", ctypes.c_bool),
+        )
+        submenu = item_of(menu, index, "submenu")
+        rows.append(row + (read_menu(submenu),) if submenu else row)
+    return rows
+
+
+def choose(menu, index):
+    """What AppKit does when the user picks that item."""
+    macos._picked.clear()
+    macos._send(menu, "performActionForItemAtIndex:", None, ctypes.c_long, index)
+    return macos._picked[0]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="AppKit")
+def test_the_native_menu_reports_the_chosen_item():
+    macos._app()  # AppKit sends the action through the application object
+    entries = [
+        macos.MenuEntry("Abrir", 0),
+        macos.MenuEntry(),
+        macos.MenuEntry("Abrir al iniciar sesión", 1, checked=True),
+        macos.MenuEntry("Gris", 2, enabled=False),
+        macos.MenuEntry("Ayuda", children=(macos.MenuEntry("Registros ñ…", 3),)),
+    ]
+    menu = macos.native_menu(entries)
+    assert read_menu(menu) == [
+        ("Abrir", False, True),
+        None,
+        ("Abrir al iniciar sesión", True, True),
+        ("Gris", False, False),
+        ("Ayuda", False, True, [("Registros ñ…", False, True)]),
+    ]
+    assert choose(menu, 0) == 0 and choose(menu, 2) == 1
+    assert choose(item_of(menu, 4, "submenu"), 0) == 3
 
 
 # ------------------------------------------------------------ one instance
@@ -278,6 +439,21 @@ def test_a_window_without_the_keyboard_is_focused_not_hidden(make_window, monkey
     make_window.calls.clear()
     main.toggle_window()
     assert main.isVisible() and "activate" in make_window.calls and "hide app" not in make_window.calls
+
+
+@pytest.mark.parametrize(("ago", "stays"), [(0.0, False), (5.0, True)])
+def test_the_click_that_takes_the_focus_still_hides(make_window, monkeypatch, ago, stays):
+    # macOS 27: clicking the menu bar icon takes the keyboard away from the app, and only then tells us.
+    clock = [100.0]
+    monkeypatch.setattr(window.time, "monotonic", lambda: clock[0])
+    main = make_window()
+    main.show_window()
+    monkeypatch.setattr(main, "isActiveWindow", lambda: False)
+    QCoreApplication.sendEvent(main, QEvent(QEvent.ActivationChange))
+    clock[0] += ago  # a while ago: the user went to another app, bring the window back
+    make_window.calls.clear()
+    main.tray.toggle_requested.emit()
+    assert main.isVisible() is stays and ("hide app" in make_window.calls) is not stays
 
 
 @pytest.mark.parametrize("how", ["button", "shortcut"])

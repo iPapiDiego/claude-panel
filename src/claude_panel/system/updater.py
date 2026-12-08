@@ -28,12 +28,20 @@ STAGING_PREFIX = ".claude-panel-update-"  # folder next to the app, so the swap 
 TIMEOUT_MS = 30_000  # without receiving anything
 
 # Run by /bin/sh when the app is about to quit. $1: pid to wait for, $2: the app, $3: the new app
-# (alone in its staging folder), $4: the program that opens apps, $5: how many times to wait 0.2 s.
+# (alone in its staging folder), $4: the program that opens apps, $5: how many times to wait 0.2 s,
+# $6: how to open the app afterwards, "show" (with its window), "hidden" or "none".
 SWAP_SCRIPT = """#!/bin/sh
 # Written by Claude Panel to finish an update; it deletes itself.
-pid=$1 app=$2 new=$3 open=$4 tries=${5:-300}
+pid=$1 app=$2 new=$3 open=$4 tries=${5:-300} mode=${6:-show}
 old="$app.old"
 cd / || exit 1
+reopen() {
+  case $mode in
+    none) return 0 ;;
+    hidden) "$open" -g "$app" --args --hidden ;;  # -g: do not take the keyboard
+    *) "$open" "$app" ;;
+  esac
+}
 finish() {
   rm -rf "${new%/*}"
   rm -f "$0"
@@ -50,17 +58,17 @@ done
 if [ -e "$app" ]; then rm -rf "$old"; fi
 if ! mv "$app" "$old"; then
   echo "No se pudo apartar la versión actual."
-  "$open" "$app"
+  reopen
   finish 1
 fi
-if mv "$new" "$app" && "$open" "$app"; then
+if mv "$new" "$app" && reopen; then
   rm -rf "$old"
   finish 0
 fi
 echo "No se pudo poner la versión nueva: vuelve la anterior."
 rm -rf "$app"
 mv "$old" "$app"
-"$open" "$app"
+reopen
 finish 1
 """
 
@@ -132,8 +140,11 @@ def write_swap_script(folder: Path) -> Path:
     return Path(name)
 
 
-def apply(app: Path, new: Path, log: Path) -> None:
-    """Start the swap script: it waits for this process to quit, so quit right after."""
+def apply(app: Path, new: Path, log: Path, reopen: str = "show") -> None:
+    """Start the swap script: it waits for this process to quit, so quit right after.
+
+    `reopen`: "show", "hidden" (only the menu bar icon) or "none" (the user quit).
+    """
     script = write_swap_script(Path(tempfile.gettempdir()))
     # what PyInstaller and Qt put in this process must not reach the app that gets opened
     env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI")}
@@ -142,6 +153,8 @@ def apply(app: Path, new: Path, log: Path) -> None:
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     log.parent.mkdir(parents=True, exist_ok=True)
     command = ["/bin/sh", str(script), str(os.getpid()), str(app), str(new), OPEN]
+    if reopen != "show":
+        command += ["300", reopen]
     with log.open("a") as out:
         # a session of its own: launchd kills the process group of an app it started
         subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, start_new_session=True)
@@ -244,5 +257,5 @@ class Updater(QObject):
         with contextlib.suppress(RuntimeError):  # the app is quitting and this object is gone
             signal.emit(result)
 
-    def apply(self, new: str) -> None:
-        apply(self.app, Path(new), self.cache / "update.log")
+    def apply(self, new: str, reopen: str = "show") -> None:
+        apply(self.app, Path(new), self.cache / "update.log", reopen)

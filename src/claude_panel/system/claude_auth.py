@@ -51,6 +51,15 @@ class ClaudeAuth(QObject):
     def check(self) -> None:
         self._run(str(CLAUDE_BIN), ["auth", "status"], self._status_done)
 
+    def version(self, on_done: Callable[[str], None]) -> None:
+        """What `claude --version` prints; empty if it cannot be run."""
+
+        def done(proc: QProcess) -> None:
+            ok = proc.error() != QProcess.FailedToStart and proc.exitCode() == 0
+            on_done(bytes(proc.readAllStandardOutput()).decode(errors="replace") if ok else "")
+
+        self._run(str(CLAUDE_BIN), ["--version"], done)
+
     def login(self) -> None:
         """Opens a terminal with `claude auth login` (browser sign-in)."""
         if config.PLATFORM == "macos":

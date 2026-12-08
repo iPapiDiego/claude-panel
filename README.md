@@ -35,7 +35,8 @@ Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
    `xattr -dr com.apple.quarantine "/Applications/Claude Panel.app"`.
    Es solo esa vez: las actualizaciones que ella misma instala no vuelven a pedirlo.
 4. Aparece el icono en la barra de menús. En el primer arranque la app prepara sus notas y skills, y se pone
-   para **abrirse al iniciar sesión** (oculta: solo el icono). Se quita en *Ajustes > Aplicación*.
+   para **abrirse al iniciar sesión** (oculta: solo el icono). Se quita en *Ajustes > Aplicación* o en el menú
+   del icono.
 
 El uso (abrir, atajo de teclado, permisos de macOS, registro) es el de [«En macOS»](#en-macos), más abajo.
 
@@ -46,6 +47,12 @@ disponible» con sus notas) y la instala con **Actualizar**: la descarga, compru
 se vuelve a abrir. Busca una vez al día; **Buscar actualizaciones** lo hace al momento. Solo se baja de los
 Releases de este repositorio. Si la app está en una carpeta donde no puede reemplazarse, abre la página del
 Release para que la bajes tú. Si Claude está respondiendo, espera a que termine.
+
+**Instalar actualizaciones automáticamente** (en *Ajustes > Aplicación*, desactivada por defecto): la versión
+nueva se descarga sola y se instala cuando eliges «Salir» (sin volver a abrirse) o cuando la ventana lleva unos
+minutos oculta, Claude no está trabajando y no dejaste nada escrito sin enviar (entonces se reabre oculta). Con
+la ventana a la vista no interrumpe: dice «Lista para instalar» y espera a **Actualizar**. La primera vez que
+arranca la versión nueva te avisa.
 
 Si la abres desde el `.dmg` montado (o macOS la ejecuta aislada tras descargarla), avisa «Mueve Claude Panel a
 Aplicaciones» y no se actualiza ni se abre al iniciar sesión hasta entonces.
@@ -102,13 +109,15 @@ El script es para **desarrollar** en el repositorio (la app del `.dmg` ya trae t
 (`--autostart` la vuelve a activar). Clónalo fuera de Documentos, Escritorio y Descargas; si no, macOS
 pedirá permiso para leer esa carpeta.
 
-- **Abrir:** clic en el icono de la barra de menús, o «Claude Panel» en Spotlight. Clic derecho: Abrir, Nuevo chat, Salir.
-  Al ocultarla vuelves a la app en la que estabas.
+- **Abrir:** clic en el icono de la barra de menús, o «Claude Panel» en Spotlight. Al ocultarla vuelves a la app
+  en la que estabas.
+- **Menú del icono** (clic derecho o Ctrl+clic): Abrir, Nuevo chat, Ajustes…, Acerca de, Ayuda y Salir. La app del
+  `.dmg` añade «Buscar actualizaciones…» y «Abrir al iniciar sesión».
 - **Atajo de teclado:** en Atajos, un atajo con la acción «Abrir app» → Claude Panel y una tecla; en Raycast,
   un *Hotkey* para «Claude Panel». Volver a abrirla muestra u oculta la ventana.
 - **Permisos de macOS:** pulsa «Permitir» cuando pregunte por las notificaciones (hasta entonces los avisos
   salen a nombre de «Editor de Scripts»). La captura necesita «Grabación de pantalla».
-- **Registro:** `~/Library/Logs/claude-panel.log` (cuando arranca al iniciar sesión).
+- **Registros:** *Ayuda > Abrir registros* (ver [«Acerca de y ayuda»](#acerca-de-y-ayuda)).
 
 ## Actualizar
 
@@ -130,6 +139,19 @@ cd ~/.local/share/claude-panel && scripts/uninstall.sh
 Conserva tus notas, preferencias y caché; con `--purge-data` también las borra. El historial de chats lo guarda
 Claude Code en `~/.claude` y no se toca. En Fedora, el icono de la barra se quita a mano (clic derecho en el
 panel → «Entrar en modo de edición» → «Quitar» sobre el icono de Claude).
+
+## Acerca de y ayuda
+
+En *Ajustes > Acerca de* (Fedora y macOS), y en macOS también desde el menú del icono:
+
+- **Acerca de:** versión, autor (Diego AP, iPapiDiego), licencia MIT, el código en GitHub y las versiones de
+  Claude Code, del SDK, de Python y de Qt. **Copiar información** las copia para pegarlas donde haga falta.
+- **Reportar un problema:** abre un *issue* en GitHub ya relleno con esas versiones. No lleva tu nombre, tu correo
+  ni rutas de tu equipo; revísalo y envíalo tú.
+- **Notas de la versión:** la página del Release.
+- **Abrir registros:** lo que la app escribe cuando algo falla. En macOS, `~/Library/Logs/claude-panel.log` (la
+  app del `.dmg` siempre; con el script, cuando arranca al iniciar sesión); en Fedora,
+  `$XDG_RUNTIME_DIR/claude-panel.log`. Si la lanzas desde una terminal, los mensajes salen en la terminal.
 
 ## Estructura
 
@@ -155,6 +177,10 @@ venv/bin/ruff check src tests scripts && venv/bin/pytest -q    # rápidas
 venv/bin/pytest -q -m ""                                       # todas, como en CI (Linux y macOS)
 scripts/build-dmg.sh                                           # solo macOS: dist/claude-panel-X.Y.Z-arm64.dmg
 ```
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Diego AP ([iPapiDiego](https://github.com/iPapiDiego)).
 
 ## Opcional: medidores 5 h / semana al abrir
 

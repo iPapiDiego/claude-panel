@@ -10,6 +10,7 @@ from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
 
 from claude_panel import config
+from claude_panel.system import logs
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import write_file_assets
 from claude_panel.theme.style import stylesheet
@@ -30,6 +31,8 @@ def main() -> None:
             return  # already running: it shows or hides its window (a hidden start leaves it be)
         # Do not become a Dock app on start; the policy is set below, once we know there is an icon.
         os.environ["QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"] = "1"
+    if config.FROZEN:  # opened from Finder, what it prints would be lost (Ayuda > Abrir registros)
+        logs.redirect_output(config.LOG_FILE)
 
     app = QApplication(sys.argv)
     if config.FROZEN:

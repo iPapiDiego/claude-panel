@@ -26,7 +26,7 @@ flowchart TB
 
 | Capa | Puede importar | No puede importar |
 |---|---|---|
-| `config.py` | stdlib | Qt, nada del paquete |
+| `config.py` | stdlib; `core/version` y `system/login_item` (sin Qt) | Qt, el resto del paquete |
 | `core/` | `config`, QtCore/QtGui, SDK | QtWidgets, `ui/` |
 | `theme/` | `config`, QtGui/QtSvg | `ui/`, `core/` |
 | `system/` | QtCore/QtGui, stdlib | `ui/` |
@@ -191,10 +191,22 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
 ### Barra de menús, instancia única y cierre
 
 - **Icono** (`ui/components/tray.py`): monocromo de plantilla (`theme/icons.template_icon`). Clic: muestra
-  la ventana, la trae al frente o, si ya está delante, la oculta. Clic derecho o Control + clic: «Abrir»,
-  «Nuevo chat», «Salir». El menú se abre a mano: puesto como `setContextMenu`, macOS lo abriría en cada
-  clic. Qt puede avisar del clic sin decir qué botón fue (macOS 27), así que se le pregunta al sistema
-  (`system/macos.secondary_click`).
+  la ventana, la trae al frente o, si ya está delante, la oculta. Clic derecho o Control + clic: el menú
+  (abajo). Qt puede avisar del clic sin decir qué botón fue (macOS 27), así que se le pregunta al sistema
+  (`system/macos.secondary_click`). No se usa `setContextMenu`: macOS lo abriría en cada clic. En macOS 27 el
+  propio clic quita el teclado a la app unos milisegundos **antes** de avisar: por eso `toggle_window` cuenta como
+  «delante» una ventana que lo perdió hace menos de `CLICK_TAKES_FOCUS_S` (si no, el clic nunca la ocultaba).
+- **Menú nativo:** qué opciones hay y qué hace cada una lo dice `Tray` (un `QMenu` que Qt nunca muestra, con
+  una señal por opción); `system/macos.popup_menu` lo pinta como `NSMenu` con `ctypes` y devuelve la elegida
+  (un objeto de una clase creada en el momento recibe `picked:`, como en `on_reopen`). Orden: Abrir, Nuevo
+  chat · Ajustes…, Buscar actualizaciones…, Abrir al iniciar sesión · Acerca de, Ayuda ▸ · Salir. Las dos de
+  en medio solo existen en la app empaquetada (grises si está mal colocada). Tres cosas que no se deben cambiar
+  sin probar con clics reales (ver [decisiones](decisiones.md)):
+  - se abre **mientras** se atiende el clic, con `popUpContextMenu:withEvent:forView:` y una copia del evento
+    colocada bajo el icono (así «pulsar, arrastrar y soltar» elige la opción correcta);
+  - la copia se coloca donde está el puntero menos dónde se pulsó dentro del icono;
+  - al cerrarse el menú se le devuelve al botón del icono el «soltar» que el menú se quedó. Sin eso el botón
+    sigue esperándolo y la app **no puede ni salir**.
 - **Devolver el foco:** al ocultar la ventana (icono, atajo, ✕ o `Cmd+W`) se oculta también la app
   (`macos.hide_app`, el «Ocultar» de macOS), que devuelve el teclado a la que estaba delante. La
   captura no lo hace: la ventana vuelve sola.
@@ -277,14 +289,41 @@ macOS; `ui/app_updates.py` (`UpdateFlow`) une al `Updater` con `ui/components/ap
    (mismo volumen, así cambiarlas es un renombrado), comprobar que su `CFBundleIdentifier` es el nuestro, que la versión es la anunciada
    y que `codesign --verify --deep --strict` pasa, y `hdiutil detach`.
 4. **Cambiar** (`Updater.apply`): si Claude está respondiendo, espera a que termine. Un script `/bin/sh` temporal (0700), lanzado en su propia
-   sesión para que launchd no lo mate con la app, espera a que la app termine, renombra la vieja a `.old`, pone la nueva y la abre con `open`.
-   Si algo falla, devuelve la vieja y la abre. Antes de salir, la app cierra el CLI por el camino normal (`aboutToQuit` → `shutdown`).
+   sesión para que launchd no lo mate con la app, espera a que la app termine, renombra la vieja a `.old`, pone la nueva y la abre con `open`
+   (`reopen`: `show`; `hidden`, con `open -g … --args --hidden`; o `none`, sin abrirla).
+   Si algo falla, devuelve la vieja y la abre del mismo modo. Antes de salir, la app cierra el CLI por el camino normal (`aboutToQuit` → `shutdown`).
 5. **Sin permiso de escritura** en la carpeta de la app: abre la página del Release en el navegador.
+
+**Automáticas** (pref `auto_update`, desactivada por defecto; casilla en Ajustes > Aplicación). Con ella, una versión
+encontrada se descarga y prepara en silencio (pasos 2 y 3; solo si la carpeta se puede escribir; un fallo va al registro,
+sin avisos, y se reintenta con la búsqueda del día siguiente). Ya preparada:
+
+- **Al «Salir» o `Cmd+Q`** (`MainWindow.quit_app` → `UpdateFlow.install_on_quit`): cambia sin reabrir. Cerrar sesión o
+  apagar la Mac no pasa por ahí, para no cortar el cambio a medias.
+- **Oculta y sin nada pendiente** durante `IDLE_INSTALL_S` (3 min; se mira cada 30 s): ventana y «Acerca de» ocultas,
+  Claude sin trabajar y sin borrador en la caja (se perdería). Cambia y reabre oculta.
+- **A la vista:** no interrumpe; «Lista para instalar: versión X» y «Actualizar».
+
+Al aplicar cualquier actualización se guarda `updated_from`; al arrancar, si la versión es mayor que esa, sale la
+notificación «Claude Panel se actualizó a X.Y.Z» (si hubo vuelta atrás, no).
 
 **Gatekeeper:** el `.dmg` que baja la app no lleva el atributo `com.apple.quarantine` (solo lo ponen los programas que lo piden con
 `LSFileQuarantineEnabled`, y el `Info.plist` no lo tiene), así que la app nueva abre sin el aviso de la primera vez. Se comprobó en
 una Mac. Para probar sin GitHub, `CLAUDE_PANEL_UPDATE_URL` solo se respeta si apunta a localhost
 (ver [publicar-version.md](publicar-version.md)).
+
+## Acerca de, ayuda y registros
+
+- `core/about.py` (puro, sin Qt): nombre, autor, URLs (a partir de `updates.REPOSITORY`), `info(...)` con las versiones,
+  `as_text` para copiar, `issue_url` (el *issue* relleno) y `release_notes_url`. El *issue* es público: solo lleva
+  sistema y versiones; de `claude --version` solo se conserva el número del principio, así que nunca viaja una ruta.
+- `system/host.system_name()` («macOS 27.2», «Fedora 43 · KDE Plasma») y `ClaudeAuth.version()` (`claude --version`
+  con `QProcess`, sin bloquear).
+- `ui/help_actions.Help` es lo que hacen el menú del icono y la sección «Acerca de» de Ajustes (las dos plataformas).
+- **`config.LOG_FILE`:** macOS `~/Library/Logs/claude-panel.log` (la misma ruta del LaunchAgent,
+  `login_item.log_path`); Linux `$XDG_RUNTIME_DIR/claude-panel.log`, donde escribe `scripts/toggle.sh`. La app
+  empaquetada redirige ahí su salida al arrancar (`system/logs.redirect_output`) si no la lee una terminal; antes
+  recorta el archivo a la mitad si pasa de 1 MB, sin renombrarlo (launchd puede tenerlo abierto).
 
 ## Instalar y desinstalar
 
@@ -338,7 +377,7 @@ nota existente.
 | Preferencias | `~/.config/claude-panel/prefs.json` |
 | SVG para QSS | `~/.cache/claude-panel/` |
 | Uso 5 h / semana (opcional) | `~/.cache/claude-uso.json`, lo escribe la statusline |
-| Log | `$XDG_RUNTIME_DIR/claude-panel.log` (macOS: `~/Library/Logs/claude-panel.log`) |
+| Log (`config.LOG_FILE`) | `$XDG_RUNTIME_DIR/claude-panel.log` (macOS: `~/Library/Logs/claude-panel.log`) |
 
 ## Ventana
 

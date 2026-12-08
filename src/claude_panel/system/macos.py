@@ -2,14 +2,33 @@
 
 import ctypes
 import ctypes.util
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 _ACCESSORY, _REGULAR = 1, 0  # NSApplicationActivationPolicy
 _RIGHT_MOUSE_EVENTS = (3, 4)  # NSEventTypeRightMouseDown / Up
+_MOUSE_UP = {1: 2, 3: 4, 25: 26}  # NSEventType: left, right and other mouse down -> up
 _RIGHT_BUTTON, _CONTROL_KEY = 1 << 1, 1 << 18
 _RESIZABLE = 1 << 3  # NSWindowStyleMaskResizable
 _REOPEN = b"applicationShouldHandleReopen:hasVisibleWindows:"
 _reopen_imp = None  # the runtime calls it for as long as the app lives
+_menu_target = None  # object that receives the chosen menu item, and its method
+_picked_imp = None
+_picked: list[int] = []
+
+
+class MenuEntry(NamedTuple):
+    """One line of a native menu; with no title, a separator."""
+
+    title: str = ""
+    key: int = -1  # what `popup_menu` returns when it is chosen
+    checked: bool = False
+    enabled: bool = True
+    children: tuple["MenuEntry", ...] = ()  # a submenu
+
+
+class _Point(ctypes.Structure):  # NSPoint
+    _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
 
 
 def _objc():
@@ -21,11 +40,16 @@ def _objc():
 
 def _send(target: str | int, selector: str, restype=ctypes.c_void_p, argtype=None, arg=None):
     """`[target selector:arg]`; a text target is a class name."""
+    return _message(target, selector, restype, ((argtype, arg),) if argtype else ())
+
+
+def _message(target: str | int, selector: str, restype, args: Sequence[tuple]):
+    """A message with any number of (type, value) arguments."""
     runtime = _objc()
     obj = runtime.objc_getClass(target.encode()) if isinstance(target, str) else target
-    types = (argtype,) if argtype else ()
+    types = [kind for kind, _ in args]
     call = ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *types)(("objc_msgSend", runtime))
-    return call(obj, runtime.sel_registerName(selector.encode()), *((arg,) if argtype else ()))
+    return call(obj, runtime.sel_registerName(selector.encode()), *(value for _, value in args))
 
 
 def _app():
@@ -93,6 +117,113 @@ def secondary_click() -> bool:
         return True
     event = _send(_app(), "currentEvent")
     return bool(event) and _send(event, "type", ctypes.c_ulong) in _RIGHT_MOUSE_EVENTS
+
+
+def _string(text: str) -> int:
+    return _send("NSString", "stringWithUTF8String:", ctypes.c_void_p, ctypes.c_char_p, text.encode())
+
+
+def _target() -> int:
+    """An object of our own class: AppKit sends it `picked:` with the chosen item."""
+    global _menu_target, _picked_imp
+    if _menu_target is None:
+        runtime = _objc()
+        runtime.objc_allocateClassPair.restype = ctypes.c_void_p
+        runtime.objc_allocateClassPair.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        runtime.class_addMethod.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p]
+        runtime.objc_registerClassPair.argtypes = [ctypes.c_void_p]
+        cls = runtime.objc_allocateClassPair(runtime.objc_getClass(b"NSObject"), b"ClaudePanelMenuTarget", 0)
+
+        def picked(_self, _cmd, item):
+            _picked.append(_send(item, "tag", ctypes.c_long))
+
+        _picked_imp = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(picked)
+        action = runtime.sel_registerName(b"picked:")
+        runtime.class_addMethod(cls, action, ctypes.cast(_picked_imp, ctypes.c_void_p), b"v@:@")
+        runtime.objc_registerClassPair(cls)
+        _menu_target = _send(_send(cls, "alloc"), "init")
+    return _menu_target
+
+
+def native_menu(entries: Sequence[MenuEntry]) -> int:
+    """An NSMenu with those entries; the caller releases it."""
+    menu = _send(_send("NSMenu", "alloc"), "init")
+    _send(menu, "setAutoenablesItems:", None, ctypes.c_bool, False)  # we say which ones are grayed out
+    for entry in entries:
+        if not entry.title:
+            _send(menu, "addItem:", None, ctypes.c_void_p, _send("NSMenuItem", "separatorItem"))
+            continue
+        action = None if entry.children else _objc().sel_registerName(b"picked:")
+        item = _message(
+            _send("NSMenuItem", "alloc"),
+            "initWithTitle:action:keyEquivalent:",
+            ctypes.c_void_p,
+            ((ctypes.c_void_p, _string(entry.title)), (ctypes.c_void_p, action), (ctypes.c_void_p, _string(""))),
+        )
+        _send(item, "setEnabled:", None, ctypes.c_bool, entry.enabled)
+        if entry.children:
+            submenu = native_menu(entry.children)
+            _send(item, "setSubmenu:", None, ctypes.c_void_p, submenu)
+            _send(submenu, "release", None)
+        else:
+            _send(item, "setTarget:", None, ctypes.c_void_p, _target())
+            _send(item, "setTag:", None, ctypes.c_long, entry.key)
+            _send(item, "setState:", None, ctypes.c_long, int(entry.checked))
+        _send(menu, "addItem:", None, ctypes.c_void_p, item)
+        _send(item, "release", None)
+    return menu
+
+
+def _mouse_event(kind: int, location: _Point, like: int) -> int | None:
+    """A mouse event of that kind at that spot of the window of the event `like`."""
+    args = (
+        (ctypes.c_ulong, kind),
+        (_Point, location),
+        (ctypes.c_ulong, 0),  # modifier flags
+        (ctypes.c_double, _send(like, "timestamp", ctypes.c_double)),
+        (ctypes.c_long, _send(like, "windowNumber", ctypes.c_long)),
+        (ctypes.c_void_p, None),  # context
+        (ctypes.c_long, _send(like, "eventNumber", ctypes.c_long)),
+        (ctypes.c_long, 1),  # click count
+        (ctypes.c_float, 1.0),  # pressure
+    )
+    selector = "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:"
+    return _message("NSEvent", selector + "clickCount:pressure:", ctypes.c_void_p, args)
+
+
+def popup_menu(entries: Sequence[MenuEntry]) -> int | None:
+    """Show a native menu under the status item being clicked; returns the key of the chosen entry.
+
+    Call it while that click (a mouse down) is handled. Only a native menu gets the rest of the
+    gesture: press on the icon, drag to an option, release. A Qt popup never sees that release.
+    """
+    down = _send(_app(), "currentEvent")
+    window = _send(down, "window") if down else None
+    kind = _send(down, "type", ctypes.c_ulong) if window else None
+    menu = native_menu(entries)
+    _picked.clear()
+    if kind in _MOUSE_UP:
+        # Under the item that was clicked: where the pointer is, less where in the item it clicked.
+        # (With two screens, AppKit reports a click on the other screen's copy of the item as one
+        # on the item itself, so the item's own window may be on the wrong screen.)
+        mouse = _send("NSEvent", "mouseLocation", _Point)
+        here = _send(window, "convertPointFromScreen:", _Point, _Point, mouse)
+        clicked = _send(down, "locationInWindow", _Point)
+        corner = _mouse_event(kind, _Point(here.x - clicked.x, here.y - clicked.y), down)
+        # The button is still tracking this click, and the menu takes its mouse up: it is given
+        # back afterwards, or the button would wait for it and the app could not even quit.
+        up = _send(_mouse_event(_MOUSE_UP[kind], clicked, down), "retain")
+        view = _send(window, "contentView")
+        args = ((ctypes.c_void_p, menu), (ctypes.c_void_p, corner), (ctypes.c_void_p, view))
+        _message("NSMenu", "popUpContextMenu:withEvent:forView:", None, args)
+        _message(_app(), "postEvent:atStart:", None, ((ctypes.c_void_p, up), (ctypes.c_bool, True)))
+        _send(up, "release", None)
+    else:  # not from a click (VoiceOver, say): at the pointer
+        mouse = _send("NSEvent", "mouseLocation", _Point)
+        args = ((ctypes.c_void_p, None), (_Point, mouse), (ctypes.c_void_p, None))
+        _message(menu, "popUpMenuPositioningItem:atLocation:inView:", ctypes.c_bool, args)
+    _send(menu, "release", None)  # both calls return when the menu closes, after sending the action
+    return _picked.pop() if _picked else None
 
 
 def on_reopen(callback: Callable[[], None]) -> bool:

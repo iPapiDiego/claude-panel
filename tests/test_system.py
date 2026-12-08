@@ -216,6 +216,7 @@ for _ in range(2):
 """
 
 
+@pytest.mark.slow
 def test_destroying_the_auth_during_a_check_does_not_crash(tmp_path):
     # Qt destroys the running processes with their parent and still emits `finished`.
     # The script's own `sleep` outlives it: the spin after `del` must last longer than that sleep.

@@ -18,6 +18,7 @@
 | `animation.py` | Cálculo de animaciones: `reveal_step` (cuántas letras mostrar por cuadro al escribir la respuesta) y `shimmer_weights` (brillo que recorre el texto de actividad). |
 | `scrolling.py` | Cálculo del scroll suave: `wheel_target` (destino de un giro de rueda, acumula giros rápidos) y `at_bottom`. |
 | `prefs.py` | `load` / `save` del JSON de preferencias (lee también el archivo de la v0.3). |
+| `about.py` | `APP_NAME`, `AUTHOR`, `AUTHOR_HANDLE` y las URLs; `info(version, packaged, system, claude_code, qt)` → `Info`; `as_text(info)`, `issue_url(info)`, `release_notes_url(version, packaged)`. Sin datos personales. |
 | `version.py` | `read_version(root, app)`: la versión, del `Info.plist` de la app empaquetada o de `pyproject.toml`; `0.0.0` si no puede. |
 | `updates.py` | Qué Release instalar, sin red: `source(env)` (GitHub, o localhost con `CLAUDE_PANEL_UPDATE_URL`), `newer_release(json, actual, source)` → `Release` o `None` (ignora borradores, prereleases y sin `.dmg` + `.sha256`; solo URLs del repositorio), `is_newer`, `allowed_redirect`, `parse_sha256`, `is_due` (una vez al día). |
 
@@ -26,8 +27,10 @@
 | Widget | Qué es | Señales / API |
 |---|---|---|
 | `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `set_close_hint(text)`, `set_update_badge(bool)` (punto de «hay versión nueva» en el icono de Ajustes), `show_chat()` |
-| `AppSection` (solo la app empaquetada) | Ajustes > Aplicación: «Abrir al iniciar sesión», versión, «Buscar actualizaciones», aviso «Versión X disponible» con sus notas (texto plano) y «Actualizar». | `login_toggled(bool)`, `check_requested`, `install_requested`, `set_start_at_login(bool)` (no emite), `show_available`, `show_up_to_date`, `show_status`, `disable(reason)` |
-| `Tray` (solo macOS) | Icono de la barra de menús y su menú («Abrir», «Nuevo chat», «Salir»); muestra notificaciones. Recibe de fuera cómo saber si el clic fue derecho y cómo activar la app. | `toggle_requested`, `open_requested`, `new_chat_requested`, `quit_requested`, `message_clicked`, `show_message(title, body)`, `available()` |
+| `AppSection` (solo la app empaquetada) | Ajustes > Aplicación: «Abrir al iniciar sesión», «Instalar actualizaciones automáticamente», versión, «Buscar actualizaciones», aviso «Versión X disponible» con sus notas (texto plano) y «Actualizar». | `login_toggled(bool)`, `auto_update_toggled(bool)`, `check_requested`, `install_requested`, `set_start_at_login(bool)` y `set_auto_update(bool)` (no emiten), `show_available`, `show_ready`, `show_up_to_date`, `show_status`, `disable(reason)` |
+| `AboutSection` (las dos plataformas) | Ajustes > Acerca de, al final: versión, autor y botones «Acerca de…», «Notas de la versión», «Reportar un problema» y «Abrir registros». Sin app empaquetada dice cómo actualizar (`git pull && scripts/install.sh`). | `about_requested`, `release_notes_requested`, `report_requested`, `logs_requested` |
+| `AboutDialog` | «Acerca de Claude Panel»: icono, versión, autor, licencia y repositorio (enlaces), versiones y «Copiar información». | `set_info(Info)` |
+| `Tray` (solo macOS) | Icono de la barra de menús y qué hay en su menú; muestra notificaciones. Recibe de fuera cómo saber si el clic fue derecho y cómo mostrar el menú (nativo). | `toggle_requested`, `open_requested`, `new_chat_requested`, `settings_requested`, `check_updates_requested`, `start_at_login_toggled(bool)`, `about_requested`, `report_requested`, `release_notes_requested`, `logs_requested`, `quit_requested`, `message_clicked`, `set_start_at_login`, `disable_app_options`, `show_message`, `available()` |
 | `UsageStrip` / `UsageBar` | Medidores Contexto, 5 h y Semana. | `context.set_gauge(g)`, `set_limits({key: g})` |
 | `Composer` | Caja de escritura: adjuntos, texto, menú +, modelo, esfuerzo, candado de permisos (con aviso de color si no es «Preguntar») y enviar/detener. | `submitted(text, [PreparedImage])`, `stop_requested`, `capture_requested`, `model_changed`, `effort_changed`, `mode_changed`, `set_mode`, `set_busy`, `add_image` |
 | `MessageInput` | `QTextEdit`: Enter envía, Shift+Enter hace salto de línea. Ctrl+V y arrastrar imágenes. | `submit`, `image_added(QImage)` |
@@ -51,12 +54,16 @@ Scroll suave: `ui/components/smooth_scroll.py` · `SmoothScroll(area)` anima la 
 |---|---|
 | `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
 | `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
-| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Conectores (MCP)» con su estado. `add_section(widget)` añade al final una sección (la app empaquetada pone `AppSection`). | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
+| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Conectores (MCP)» con su estado. `add_section(widget)` añade al final una sección (la app empaquetada pone `AppSection`; después va `AboutSection`); `reveal(widget)` hace scroll hasta ella. | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
 | `Welcome` | Logo y «Buenas tardes, Nombre». |
 
 ## `ui/app_updates.py` · `UpdateFlow`
 
-Une el `Updater` con `AppSection` y el punto del encabezado: cuándo buscar (`check_if_due`, cada hora se mira si toca; la búsqueda es diaria), qué mostrar, la descarga y el reinicio. Si Claude está respondiendo, deja la app lista y espera al siguiente clic en «Actualizar». Recibe todo (preferencias, `is_busy`, `quit_app`…) por el constructor para poder probarse sin red.
+Une el `Updater` con `AppSection` y el punto del encabezado: cuándo buscar (`check_if_due`, cada hora se mira si toca; la búsqueda es diaria), qué mostrar, la descarga y el reinicio. Si Claude está respondiendo, deja la app lista y espera al siguiente clic en «Actualizar». Con `auto_update` descarga en silencio e instala en `install_on_quit` o en `look_for_idle` (ver arquitectura). Recibe todo (preferencias, `is_busy`, `quit_app`…) por el constructor para poder probarse sin red.
+
+## `ui/help_actions.py` · `Help`
+
+Lo que hacen «Acerca de» y «Ayuda», desde el menú del icono y desde Ajustes: `show_about`, `report`, `release_notes` y `open_logs` (si no hay registro, dice por qué).
 
 ## `ui/window.py` · `MainWindow`
 
@@ -90,9 +97,11 @@ sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, 
 ## `system/`
 
 - `notify.py`: `notify(title, body, icon, on_open)` usa `notify-send` con la acción «Abrir»; en macOS, `osascript` (sin botón).
-- `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `login()` abre `konsole --separate -e claude auth login` (en macOS, Terminal.app, y vigila hasta que haya sesión) y `logout()`. La app nunca ve las credenciales.
+- `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `version(callback)` (`claude --version`); `login()` abre `konsole --separate -e claude auth login` (en macOS, Terminal.app, y vigila hasta que haya sesión) y `logout()`. La app nunca ve las credenciales.
 - `single_instance.py` (solo macOS): `send_toggle(name)` avisa a la app abierta; `is_running(name)` solo pregunta (arranque `--hidden`); `InstanceServer` emite `toggle_requested`.
-- `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`.
+- `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`, y el menú nativo: `MenuEntry`, `native_menu(entries)`, `popup_menu(entries)`.
+- `host.py`: `system_name()` para «Acerca de».
+- `logs.py`: `redirect_output(log)` y `trim(log)` (app empaquetada).
 - `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`).
 - `bundle.py`: `BUNDLE_ID`, `APP_NAME`, `EXECUTABLE`; `info(app)` (su `Info.plist`), `is_misplaced(app)` (desde el `.dmg` o con App Translocation) e `is_writable(app)`.
 - `session_notes.py` (macOS): `write_session_notes` (crea `SESSION/CLAUDE.md` solo si falta) y `system_summary`; los usan el script de instalación y `first_run`.

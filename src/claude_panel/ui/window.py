@@ -39,7 +39,8 @@ from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
 from claude_panel.system.window_dbus import WindowDBus
 from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
-from claude_panel.ui import app_updates
+from claude_panel.ui import app_updates, help_actions
+from claude_panel.ui.components.about_section import AboutSection
 from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
 from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.composer import Composer
@@ -60,7 +61,9 @@ SAVE_DELAY_MS = 800  # save a drag or a stretch once it ends, not every pixel
 FIRST_PAINT_MS = 150  # let the window paint before restoring the last chat
 NOTICE_CHECK_MS = 2000  # macOS: by then a notification it is going to show is on screen
 JUST_ACTIVATED_S = 0.4  # macOS: an activation this recent came from opening the app, not from the user's focus
+CLICK_TAKES_FOCUS_S = 0.4  # macOS: a focus lost this recently was taken by the click on the menu bar icon
 FIRST_CHECK_MS = 5000  # packaged app: look for a new version once the start is over
+NOTICE_DELAY_MS = 1500  # packaged app: say it was updated once the menu bar icon is there
 MOVE_TITLE = "Mueve Claude Panel a Aplicaciones"
 
 
@@ -105,9 +108,12 @@ class MainWindow(QWidget):
         self._claude_started = False  # no CLI until the window is first shown (see showEvent)
         self._resizing: tuple | None = None  # macOS: (edges, geometry, pointer) while stretching
         self._activated_at = float("-inf")  # when the window last got the focus
+        self._lost_focus_at = float("-inf")  # and when it last lost it
         self.tray: Tray | None = None  # menu bar icon (macOS)
         self._unseen: tuple[str, str] | None = None  # notification posted, not yet known to be on screen
         self.move_notice: QMessageBox | None = None  # packaged app run from the .dmg
+        self.update_flow: app_updates.UpdateFlow | None = None  # packaged app, well placed
+        self._app_section: AppSection | None = None
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
         mode = self.prefs.get("permission_mode", config.DEFAULT_PERMISSION_MODE)
@@ -152,10 +158,13 @@ class MainWindow(QWidget):
         self.auth.status_ready.connect(self._on_account)
         self.auth.login_finished.connect(self._after_login)
         self.auth.logout_finished.connect(self.auth.check)
+        activate = macos.activate_app if config.PLATFORM == "macos" else lambda: None
+        self.help = help_actions.Help(self, self.auth, QDesktopServices.openUrl, activate)
         if config.PLATFORM == "macos" and Tray.available():
             self._build_menu_bar()
         if config.PLATFORM == "macos" and config.APP_BUNDLE:
             self._build_app_section()
+        self._build_about_section()
 
         self._refresh_limits_from_cache()
         timer = QTimer(self)
@@ -233,25 +242,68 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------ menu bar (macOS)
     def _build_menu_bar(self) -> None:
         """With the icon, the app stays running when the window is closed."""
-        self.tray = Tray(config.APP_ICON, macos.secondary_click, macos.activate_app, self)
+        self.tray = Tray(config.APP_ICON, macos.secondary_click, macos.popup_menu, bool(config.APP_BUNDLE), self)
         self.tray.toggle_requested.connect(self.toggle_window)
         self.tray.open_requested.connect(self.show_window)
         self.tray.new_chat_requested.connect(self._new_chat_from_menu)
+        self.tray.settings_requested.connect(self.show_settings)
+        self.tray.check_updates_requested.connect(self._check_updates_from_menu)
+        self.tray.start_at_login_toggled.connect(self._set_start_at_login)
+        self._connect_help(
+            self.tray.about_requested,
+            self.tray.release_notes_requested,
+            self.tray.report_requested,
+            self.tray.logs_requested,
+        )
         self.tray.quit_requested.connect(self.quit_app)
         self.tray.message_clicked.connect(self._notification_clicked)
         self.header.set_close_hint("Ocultar (sigue en la barra de menús)")
         QShortcut(QKeySequence(QKeySequence.Close), self, self.dismiss)  # Cmd+W
         QShortcut(QKeySequence(QKeySequence.Quit), self, self.quit_app)  # Cmd+Q
 
+    # ------------------------------------------------------------ about and help
+    def _build_about_section(self) -> None:
+        section = AboutSection(config.VERSION, packaged=config.APP_BUNDLE is not None)
+        self.settings.add_section(section)
+        self._connect_help(
+            section.about_requested,
+            section.release_notes_requested,
+            section.report_requested,
+            section.logs_requested,
+        )
+
+    def _connect_help(self, about, release_notes, report, logs) -> None:
+        about.connect(lambda: self.help.show_about())
+        release_notes.connect(lambda: self.help.release_notes())
+        report.connect(lambda: self.help.report())
+        logs.connect(lambda: self.help.open_logs())
+
+    def show_settings(self) -> None:
+        self.show_window()
+        self.header.settings.setEnabled(True)  # also while Claude works: the same button leads back
+        self.header.settings.setChecked(True)
+
+    def _check_updates_from_menu(self) -> None:
+        self.show_settings()
+        if self.update_flow:  # not from the .dmg: the section says why
+            self.update_flow.check_now()
+        if self._app_section:
+            self.settings.reveal(self._app_section)
+
     # ------------------------------------------------------------ the packaged app (macOS)
     def _build_app_section(self) -> None:
         """What the install script did by hand: start at login, and updates."""
-        section = AppSection(config.VERSION)
+        section = self._app_section = AppSection(config.VERSION)
         self.settings.add_section(section)
         if bundle.is_misplaced(config.APP_BUNDLE):
             section.disable(f"{MOVE_TITLE} para recibir actualizaciones.")
+            if self.tray:
+                self.tray.disable_app_options()
             return
-        section.set_start_at_login(self.prefs.get("start_at_login", True) is not False)
+        start_at_login = self.prefs.get("start_at_login", True) is not False
+        section.set_start_at_login(start_at_login)
+        if self.tray:
+            self.tray.set_start_at_login(start_at_login)
         section.login_toggled.connect(self._set_start_at_login)
         from claude_panel.system.updater import Updater  # only the packaged app updates itself
 
@@ -267,11 +319,31 @@ class MainWindow(QWidget):
             quit_app=self.quit_app,  # aboutToQuit runs shutdown(), which stops the CLI
             is_writable=lambda: bundle.is_writable(config.APP_BUNDLE),
             open_url=lambda url: QDesktopServices.openUrl(QUrl(url)),
+            can_restart_hidden=self._can_restart_hidden,
             parent=self,
         )
         QTimer.singleShot(FIRST_CHECK_MS, self.update_flow.check_if_due)
+        if self.prefs.get("updated_from"):
+            QTimer.singleShot(NOTICE_DELAY_MS, self._announce_update)
+
+    def _can_restart_hidden(self) -> bool:
+        """Nobody would notice, and nothing would be lost: out of sight, Claude idle, no draft."""
+        about = self.help.dialog
+        shown = self.isVisible() or (about is not None and about.isVisible())
+        return not (shown or self.composer.busy or self.composer.has_draft())
+
+    def _announce_update(self) -> None:
+        before = self.prefs.get("updated_from")
+        self._save_pref("updated_from", None)
+        if before and updates.is_newer(config.VERSION, before):  # not if it had to go back
+            self._post_notification("Claude Panel", f"Claude Panel se actualizó a {config.VERSION}")
 
     def _set_start_at_login(self, enabled: bool) -> None:
+        """From Ajustes or from the menu bar: the other one shows it too."""
+        if self._app_section:
+            self._app_section.set_start_at_login(enabled)
+        if self.tray:
+            self.tray.set_start_at_login(enabled)
         self._save_pref("start_at_login", enabled)
         try:
             login_item.set_enabled(enabled, config.APP_BUNDLE)
@@ -301,9 +373,14 @@ class MainWindow(QWidget):
 
     def toggle_window(self) -> None:
         """Like scripts/toggle.sh: hide it if it is in front, else bring it there."""
-        in_front = self.isVisible() and self.isActiveWindow() and not self.isMinimized()
-        if in_front and config.PLATFORM == "macos":
-            in_front = macos.app_is_active()  # shown without the keyboard: focus it, do not hide it
+        in_front = self.isVisible() and not self.isMinimized()
+        if config.PLATFORM == "macos":
+            # Shown without the keyboard: focus it, do not hide it. But macOS 27 takes the keyboard
+            # away on the click on the icon, before telling us: one lost just now still counts.
+            had_it = self.isActiveWindow() and macos.app_is_active()
+            in_front = in_front and (had_it or time.monotonic() - self._lost_focus_at < CLICK_TAKES_FOCUS_S)
+        else:
+            in_front = in_front and self.isActiveWindow()
         if in_front:
             self._put_away()
         else:
@@ -334,6 +411,9 @@ class MainWindow(QWidget):
             macos.hide_app()
 
     def quit_app(self) -> None:
+        """«Salir» and Cmd+Q. A downloaded update goes in now, if the user chose that."""
+        if self.update_flow:
+            self.update_flow.install_on_quit()
         QApplication.quit()
 
     def _new_chat_from_menu(self) -> None:
@@ -417,7 +497,7 @@ class MainWindow(QWidget):
     def set_busy(self, busy: bool) -> None:
         self.composer.set_busy(busy)
         self.header.history.setEnabled(not busy)
-        self.header.settings.setEnabled(not busy)
+        self.header.settings.setEnabled(not busy or self.header.settings.isChecked())  # never trapped there
 
     def show_error(self, text: str) -> None:
         self.chat.add_note(text, "warning", ERROR_TEXT)
@@ -697,6 +777,9 @@ class MainWindow(QWidget):
     def _notify(self, title: str, body: str) -> None:
         if self.isActiveWindow() and not self.isMinimized():
             return
+        self._post_notification(title, body)
+
+    def _post_notification(self, title: str, body: str) -> None:
         if self.tray and macos.can_post_notifications():  # in the name of the app
             self.tray.show_message(title, body)
             self._unseen = (title, body)
@@ -852,6 +935,8 @@ class MainWindow(QWidget):
         self.set_status("en reposo", MUTED)
 
     def changeEvent(self, e):
+        if e.type() == QEvent.ActivationChange and not self.isActiveWindow():
+            self._lost_focus_at = time.monotonic()
         # Window shown or focused again: reconnect in the background while the user types.
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self._activated_at = time.monotonic()

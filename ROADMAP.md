@@ -111,6 +111,28 @@ Programa un agente (Sonnet) y revisa otro; cada tarea se marca `[x]` al aprobars
 - **Criterios:** probado en una Mac: construir, instalar el `.dmg`, actualizar de 0.4.0 a 0.4.1 con un servidor local, SHA-256
   malo rechazado, sin aviso de Gatekeeper al reabrir; no se publicó nada en GitHub. Falta ver el primer `Release` real.
 
+### [x] M9a. «Salir» y el resto del menú del icono, en un menú nativo de macOS (2026-12-08, revisada)
+- El `QMenu` de Qt no recibía «pulsar, arrastrar y soltar» y salía en la pantalla principal; ahora es un `NSMenu`
+  (`system/macos.popup_menu`).
+- **Criterios:** con la app empaquetada, clic derecho, Ctrl+clic y arrastrar cierran con «Salir», al frente o no; `Cmd+Q` sigue.
+
+### [x] M9b. Menú completo (2026-12-08, revisada)
+- Abrir, Nuevo chat · Ajustes…, Buscar actualizaciones…, Abrir al iniciar sesión · Acerca de, Ayuda ▸ · Salir.
+- **Criterios:** las dos opciones de la app empaquetada no salen desde el repositorio; la marca de arranque va con la de Ajustes.
+
+### [x] M9c. Acerca de y ayuda (Fedora y macOS) (2026-12-08, revisada)
+- `core/about.py`, diálogo, sección en Ajustes, «Reportar un problema», «Notas de la versión», «Abrir registros»,
+  `config.LOG_FILE`, `LICENSE` (MIT).
+- **Criterios:** el *issue* no lleva datos personales; la app empaquetada siempre escribe su registro.
+
+### [x] M9d. Actualizar automáticamente (app empaquetada) (2026-12-08, revisada)
+- Casilla desactivada por defecto; descarga en silencio; instala al «Salir» o estando oculta y sin trabajo; avisa al
+  arrancar la versión nueva.
+- **Criterios:** probado con el servidor local; la vuelta atrás sigue funcionando.
+
+### [x] M9e. Versión 0.6.0 (2026-12-08, revisada)
+- Falta que el usuario cree la etiqueta `v0.6.0` y pruebe el `.dmg` y la actualización desde 0.5.1.
+
 ---
 
 ## Fase 1 · Asistente de escritorio (prioridad alta)
