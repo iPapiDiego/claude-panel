@@ -59,6 +59,27 @@ def crop_rect(geometry: tuple, virtual_geometry: tuple, image_size: tuple) -> tu
     return left, top, right - left, bottom - top
 
 
+def panel_may_cover(platform: str, scope: str) -> bool:
+    """Whether the panel can end up in this capture, so that it must get out of the way first.
+
+    macOS captures one window by its id (what lies over it does not show) or a whole screen, where the
+    panel is. Spectacle always takes the whole screen and grab() crops it, so the panel shows on Linux.
+    """
+    return platform != "macos" or scope == "screen"
+
+
+def target_region(scope: str, info: WindowInfo | None) -> tuple | None:
+    """(x, y, width, height) of what a capture takes, in logical pixels; None for a whole screen."""
+    return tuple(info.geometry) if scope == "window" and info and info.geometry else None
+
+
+def rects_overlap(first: tuple, second: tuple) -> bool:
+    """Whether two (x, y, width, height) rectangles share any area."""
+    ax, ay, aw, ah = first
+    bx, by, bw, bh = second
+    return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+
+
 async def grab(scope: str = "window", info: WindowInfo | None = None) -> QImage | None:
     """The window in front (or `info`'s), or the whole screen with scope "screen"; None if it fails.
 

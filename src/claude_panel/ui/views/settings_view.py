@@ -37,6 +37,9 @@ class SettingsView(QWidget):
     mcp_refresh_requested = Signal()
     auto_read_only_changed = Signal(bool)
     screen_settings_requested = Signal()  # macOS only
+    accessibility_settings_requested = Signal()  # macOS only
+    permissions_reset_requested = Signal()  # macOS only
+    typing_setup_requested = Signal()  # Linux only
     window_size_changed = Signal(str, str)  # (width key, height mode)
 
     def __init__(self):
@@ -103,12 +106,12 @@ class SettingsView(QWidget):
         lay.addWidget(section)
         lay.addWidget(self._build_window())
         lay.addWidget(self._build_permissions())
-        if config.PLATFORM == "macos":  # Linux asks no permission to look at the screen
-            lay.addWidget(self._build_screen())
+        lay.addWidget(self._build_screen())
         lay.addWidget(self._build_mcp())
         lay.addStretch()
         self._sections = lay
         self._confirming = False
+        self._confirming_reset = False
 
     def add_section(self, section: QWidget) -> None:
         """Below the others (the packaged app adds its own)."""
@@ -213,6 +216,7 @@ class SettingsView(QWidget):
         return section
 
     def _build_screen(self) -> QFrame:
+        """«Ver y actuar»: what the system must allow so that Claude sees the screen and types in other apps."""
         section = QFrame()
         section.setObjectName("section")
         col = QVBoxLayout(section)
@@ -221,34 +225,90 @@ class SettingsView(QWidget):
         head = QHBoxLayout()
         pic = QLabel()
         pic.setPixmap(icon("eye", ACCENT, 16).pixmap(16, 16))
-        heading = QLabel("Ver la pantalla")
+        heading = QLabel("Ver y actuar")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
         head.addWidget(heading, 1)
         col.addLayout(head)
-        row = QHBoxLayout()
-        self.screen_status = QLabel("")
-        self.screen_button = QPushButton("Abrir Ajustes")
-        self.screen_button.setObjectName("secondary")
-        self.screen_button.setCursor(Qt.PointingHandCursor)
-        self.screen_button.clicked.connect(self.screen_settings_requested)
-        row.addWidget(QLabel("Grabación de pantalla:"))
-        row.addWidget(self.screen_status, 1)
-        row.addWidget(self.screen_button)
-        col.addLayout(row)
-        note = QLabel(
-            "Sin ese permiso Claude no ve los títulos de las ventanas ni puede mirar la pantalla. "
-            "Después de concederlo, vuelve a abrir la app. Como no está firmada por Apple, tras actualizarla "
-            "macOS puede volver a pedir el permiso."
-        )
-        note.setObjectName("muted")
-        note.setWordWrap(True)
-        col.addWidget(note)
+        if config.PLATFORM == "macos":
+            self.screen_status, self.screen_button = self._permission_row(
+                col, "Grabación de pantalla:", "Abrir Ajustes", self.screen_settings_requested
+            )
+            self.accessibility_status, self.accessibility_button = self._permission_row(
+                col, "Accesibilidad:", "Abrir Ajustes", self.accessibility_settings_requested
+            )
+            self.reset_button = QPushButton("Restablecer permisos")
+            self.reset_button.setObjectName("secondary")
+            self.reset_button.setCursor(Qt.PointingHandCursor)
+            self.reset_button.clicked.connect(self._reset_clicked)
+            col.addWidget(self.reset_button)
+            text = (
+                "Sin Grabación de pantalla Claude no ve los títulos de las ventanas ni puede mirar la pantalla; "
+                "sin Accesibilidad no puede escribir ni pulsar teclas en otras apps. Después de concederlos, "
+                "vuelve a abrir la app. Como no está firmada por Apple, tras actualizarla macOS puede volver a "
+                "pedirlos: «Restablecer permisos» los borra y los pide de nuevo."
+            )
+        else:
+            self.typing_status, self.typing_button = self._permission_row(
+                col, "Escribir en otras apps:", "Activar", self.typing_setup_requested
+            )
+            self.typing_button.setObjectName("allow")
+            text = (
+                "Para escribir y pulsar teclas en otras apps Claude usa ydotool y wl-clipboard. «Activar» los "
+                "instala si faltan y deja listo el servicio ydotoold; pide tu contraseña una sola vez."
+            )
+        self._typing_note = text
+        self._screen_note = QLabel(text)
+        self._screen_note.setObjectName("muted")
+        self._screen_note.setWordWrap(True)
+        col.addWidget(self._screen_note)
         return section
 
+    @staticmethod
+    def _permission_row(col: QVBoxLayout, label: str, button_text: str, signal) -> tuple[QLabel, QPushButton]:
+        row = QHBoxLayout()
+        status = QLabel("")
+        button = QPushButton(button_text)
+        button.setObjectName("secondary")
+        button.setCursor(Qt.PointingHandCursor)
+        button.clicked.connect(signal)
+        row.addWidget(QLabel(label))
+        row.addWidget(status, 1)
+        row.addWidget(button)
+        col.addLayout(row)
+        return status, button
+
+    @staticmethod
+    def _show_state(label: QLabel, ok: bool, yes: str, no: str) -> None:
+        label.setText(yes if ok else no)
+        label.setStyleSheet(f"color:{GREEN if ok else YELLOW};")
+
     def show_screen_access(self, granted: bool) -> None:
-        self.screen_status.setText("concedido" if granted else "falta permiso")
-        self.screen_status.setStyleSheet(f"color:{GREEN if granted else YELLOW};")
+        self._show_state(self.screen_status, granted, "concedido", "falta permiso")
+
+    def show_accessibility(self, granted: bool) -> None:
+        self._show_state(self.accessibility_status, granted, "concedido", "falta permiso")
+
+    def show_typing(self, ready: bool, busy: bool = False, error: str = "") -> None:
+        """Linux: whether ydotool answers; while the setup runs (busy) the button waits."""
+        self._show_state(self.typing_status, ready, "listo", "activando…" if busy else "sin activar")
+        self.typing_button.setEnabled(not busy)
+        self.typing_button.setText("Reactivar" if ready else "Activar")
+        self._screen_note.setText(error or self._typing_note)
+
+    def _reset_clicked(self) -> None:
+        if not self._confirming_reset:  # two clicks: it forgets the answers to both permissions
+            self._confirming_reset = True
+            self.reset_button.setText("¿Seguro? Confirmar")
+            QTimer.singleShot(4000, self._cancel_reset_confirm)
+            return
+        self._cancel_reset_confirm()
+        self.permissions_reset_requested.emit()
+
+    def _cancel_reset_confirm(self) -> None:
+        if self._confirming_reset:
+            self._confirming_reset = False
+        self.reset_button.setText("Restablecer permisos")
 
     def _build_mcp(self) -> QFrame:
         section = QFrame()

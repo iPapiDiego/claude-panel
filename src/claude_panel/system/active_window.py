@@ -119,23 +119,40 @@ async def location(info: WindowInfo) -> str | None:
     return (output or b"").decode(errors="replace").strip() or None
 
 
-async def run_program(program: str, args: list[str], timeout: float) -> bytes | None:
-    """What the program printed, or None if it is missing, fails or takes too long."""
+async def run_program(
+    program: str,
+    args: list[str],
+    timeout: float,
+    *,
+    stdin: bytes | None = None,
+    env: dict | None = None,
+    capture: bool = True,
+) -> bytes | None:
+    """What the program printed, or None if it is missing, fails or takes too long.
+
+    `stdin` is fed to it. With `capture` False nothing is read (the result is b"" on success): for
+    programs that leave a child holding the output open, like wl-copy or a browser from xdg-open.
+    """
     try:
         process = await asyncio.create_subprocess_exec(
-            program, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+            program,
+            *args,
+            stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE if capture else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            env=env,
         )
     except OSError:
         return None
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), timeout)
+        output, _ = await asyncio.wait_for(process.communicate(stdin), timeout)
     except TimeoutError:
         return None
     finally:
         if process.returncode is None:  # timed out or cancelled
             process.kill()
             await process.wait()
-    return output if process.returncode == 0 else None
+    return (output or b"") if process.returncode == 0 else None
 
 
 # ------------------------------------------------------------ macOS

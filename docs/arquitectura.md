@@ -50,6 +50,17 @@ entretanto se cambia de conversación (`new_session` o `resume`), `ClaudeBridge.
 nada: `_conversation` cuenta esos cambios y se compara antes y después de conectar. Reconectar la misma
 conversación (esfuerzo, Bypass) no lo descarta.
 
+«Detener» sigue el mismo patrón: `stop()` suma a `_stops`, `send()` guarda el valor y `_turn` lo compara en los mismos
+dos puntos (tras el contexto y tras conectar). A diferencia del cambio de chat, aquí la ventana sigue en el mismo chat
+y espera el final del turno, así que el mensaje descartado emite `finished("")`. Un mensaje que sale después (la cola
+espera a que acabe el turno) lleva el valor nuevo y no se ve afectado.
+
+**Capturas sin el panel.** `tools_server._picture` rodea la captura con `PanelCover.hide(region)` y `show()` (el bridge
+es el `PanelCover`) cuando `capture.panel_may_cover` lo pide: Linux siempre (Spectacle toma toda la pantalla) y macOS
+con `scope=screen`; `screencapture -l` toma una ventana sola. `hide` emite `capture_privacy(True, region)` (en cola hacia la
+GUI) y espera con tiempo máximo a `panel_hidden`; `show` se llama siempre, aunque la captura falle. La GUI es
+`ui/capture_cover.py`.
+
 ```mermaid
 sequenceDiagram
     participant U as Usuario
@@ -93,11 +104,18 @@ El usuario elige el modo con el candado del compositor (`config.PERMISSION_MODES
 
 | Modo | Qué pasa |
 |---|---|
-| Preguntar (`default`) | Todo lo no trivial muestra la tarjeta de permiso. Modo con el que arranca la app. |
+| Preguntar (`default`) | Todo lo no trivial muestra la tarjeta de permiso. Modo con el que arranca la app si no hay otro guardado. |
 | Plan (`plan`) | Solo lee. Al terminar llama a `ExitPlanMode`; la tarjeta muestra el plan. Al aprobarlo, `_ask_permission` devuelve `setMode` al modo anterior y emite `mode_changed`. |
 | Aceptar ediciones (`acceptEdits`) | Edita archivos sin preguntar; los comandos sí preguntan. |
 | Auto (`auto`) | Un clasificador del CLI aprueba lo seguro y pregunta lo riesgoso. |
-| Bypass (`bypassPermissions`) | Nada pregunta (el CLI ni llama a `can_use_tool`). El CLI solo lo acepta al arrancar: entrar reconecta con `resume`. Pide confirmación y no se guarda. |
+| Bypass (`bypassPermissions`) | Nada pregunta (el CLI ni llama a `can_use_tool`). El CLI solo lo acepta al arrancar: entrar reconecta con `resume`. Pide aceptar la advertencia y solo se recuerda si se marcó «Recordarlo al abrir la app». |
+
+**Bypass recordado.** `BypassDialog` (`ui/components/bypass_dialog.py`) sale cada vez que se elige Bypass en el candado:
+«Activar» está deshabilitado hasta marcar «Entiendo los riesgos y los acepto», y «Cancelar» no cambia nada. Con
+«Recordarlo al abrir la app», `MainWindow.change_mode` guarda `permission_mode` y `bypass_accepted` (la fecha ISO); sin
+ella borra `bypass_accepted` (también el de una vez anterior) y las preferencias conservan el modo guardado. Al arrancar, `core/prefs.py:startup_mode` devuelve
+Bypass solo si están las dos cosas (si no, `default`): el bridge se crea ya en `bypassPermissions`, sin reconectar,
+y el chat lo avisa con una nota la primera vez que se muestra.
 
 Comandos de solo lectura: `_ask_permission` aprueba sin tarjeta los `Bash` que
 `core/readonly.py:is_read_only` considera informativos (free, df, ps, journalctl, dnf list…).
@@ -177,8 +195,12 @@ llama a `can_use_tool` también para las herramientas MCP, así que deciden en `
 |---|---|---|
 | `mcp__panel__active_context` | Una línea: app, título y carpeta o URL | Pasa sin tarjeta como solo lectura (`auto_read_only`); con ese ajuste apagado, pregunta |
 | `mcp__panel__look_at_screen` | Captura de la ventana activa o la pantalla (JPEG, 1568 px de lado como máximo) | Pasa sin tarjeta **solo** en modo acompañar (`companion`); si no, tarjeta «Claude quiere ver tu escritorio» |
+| `mcp__panel__type_text`, `press_keys`, `whatsapp_send` | Actúan en otras apps (`system/desktop_actions.py`); `whatsapp_send` devuelve además una captura de la ventana | **Siempre** una tarjeta con la frase de la acción («Enviar a Jimmy por WhatsApp: «…»»); ni el modo acompañar ni `auto_read_only` las aprueban. Pasan solas solo en Auto y Bypass |
 
 En Auto y Bypass pasa como con cualquier herramienta: en Bypass nada pregunta y en Auto decide el clasificador del CLI.
+Las tres de actuar son la excepción: `_ask_permission` las deja pasar en Auto y Bypass por sí mismo. Sin el permiso de
+Accesibilidad (macOS) o sin `ydotool` activado (Linux) devuelven `is_error` con las instrucciones; macOS pide
+Accesibilidad una vez por ejecución.
 
 ```mermaid
 sequenceDiagram
@@ -230,7 +252,7 @@ La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM
 |---|---|---|
 | Captura de zona | `spectacle -b -n -r` | `screencapture -i -x` (necesita permiso de «Grabación de pantalla») |
 | Ventana activa (`active_window.py`) | Script residente de KWin `claude-panel-watch` (`kwin_watch.py`) que avisa por D-Bus (`SetActiveWindow`) | `CGWindowListCopyWindowInfo` con `ctypes`; carpeta o URL con `osascript` |
-| Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (lo que la tape, también el panel, sale en el recorte) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
+| Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (la ventana de Claude Panel se aparta antes: `ui/capture_cover.py`) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
 | Notificación | `notify-send` con «Abrir» | La del icono de la barra de menús (clic: abre la ventana); si macOS no la presenta o no hay `.app`, `osascript` (los textos van como argumentos, `on run argv`) |
 | Iniciar sesión | Konsole; la app espera a que se cierre | Terminal.app con un `.command` en una carpeta temporal privada; la app consulta `claude auth status` cada 3 s (máximo 5 min) |
 | Abrir / ocultar | `toggle.sh` (pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
@@ -296,7 +318,7 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
 
 ## App empaquetada (.dmg)
 
-La app de macOS también se reparte como `.dmg` sin firma de Apple (ni notarización): `scripts/build-dmg.sh` en local y
+La app de macOS también se reparte como `.dmg` sin firma de Apple (ni notarización; firmado con un certificado propio, ver más abajo): `scripts/build-dmg.sh` en local y
 `.github/workflows/release.yml` en cada etiqueta `vX.Y.Z` (ver [publicar-version.md](publicar-version.md)). Solo
 Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones.md).
 
@@ -304,8 +326,15 @@ Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones
   Claude y `assets/` y `templates/`. Quita lo que la app no usa (WebEngine, 3D, multimedia, QML, PDF…, traducciones de Qt) y
   la copia del CLI que trae el SDK (`_bundled`, ~400 MB): el `claude` es el instalado aparte (`config.mac_path`). El
   `Info.plist` y el icono salen de `install/mac_setup.py` (`info_plist`, `make_icns`): mismo identificador
-  `io.github.claudepanel` que el instalador. `build-dmg.sh` la firma ad hoc (`codesign --force --deep -s -`), la prueba con `--self-test` y
+  `io.github.claudepanel` que el instalador. `build-dmg.sh` la firma con la identidad estable (`CLAUDE_PANEL_SIGN_IDENTITY` o «Claude Panel Self-Signed»; la crea `scripts/make-signing-cert.sh`) o, si no existe, ad hoc (`codesign --force --deep -s -`) y avisa; la prueba con `--self-test` y
   crea el `.dmg` (`hdiutil`, con el enlace a Aplicaciones) y su `.sha256`.
+- **Firma:** macOS recuerda los permisos (Grabación de pantalla, Accesibilidad) por el requisito designado de la firma.
+  Con la firma ad hoc es el `cdhash` del build y cambia en cada versión; con el certificado autofirmado de
+  `scripts/make-signing-cert.sh` es `identifier "io.github.claudepanel" and certificate leaf = H"…"` y no cambia. El
+  certificado vive fuera del repo (`~/.config/claude-panel/signing/`); en el flujo de Release entra como los secretos
+  `MACOS_SIGN_P12` y `MACOS_SIGN_PASSWORD`, en un llavero temporal que se borra al final (`if: always()`). Sin
+  ellos todo sigue funcionando con firma ad hoc y un aviso. Pasos y comprobación: [publicar-version.md](publicar-version.md#firma-estable).
+  `system/updater.py` no mira la firma (comprueba SHA-256, identificador y versión).
 - **Rutas:** `config.FROZEN` (`sys.frozen`); empaquetada, `config.ROOT` es `Contents/Frameworks` (`sys._MEIPASS`) y
   ahí viven `assets/` y `templates/` (las skills, `SKILLS_DIR`). `config.APP_BUNDLE` es el `.app` (solo empaquetada, en macOS).
   Los datos del usuario no se mueven: siguen fuera de la app.

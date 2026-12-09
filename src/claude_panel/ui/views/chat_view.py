@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
 from claude_panel.core.history import TranscriptItem
 from claude_panel.core.scrolling import at_bottom
-from claude_panel.core.tools import summarize_tool
+from claude_panel.core.tools import is_internal, summarize_tool
 from claude_panel.theme.palette import MUTED
 from claude_panel.ui.components.animations import fade_in
 from claude_panel.ui.components.messages import ClaudeReply, Note, UserMessage
@@ -105,7 +105,7 @@ class ChatView(QScrollArea):
                 self.add_user_message(item.text, animate=False)
             elif item.kind == "assistant":
                 self.add(ClaudeReply(item.text), animate=False)
-            else:
+            elif not is_internal(item.tool_name):
                 self.add(Note(summarize_tool(item.tool_name, item.tool_input or {})), animate=False)
 
     # ------------------------------------------------------------ layout

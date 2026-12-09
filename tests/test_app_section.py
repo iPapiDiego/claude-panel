@@ -327,6 +327,8 @@ def make_window(qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(window.ClaudeAuth, "check", lambda _: None)  # no CLI
     monkeypatch.setattr(window.MainWindow, "_restore_last_chat", lambda _: None)
     monkeypatch.setattr(window.active_window, "screen_access", lambda: True)  # Linux has no CoreGraphics
+    monkeypatch.setattr(window.desktop_actions, "accessibility_access", lambda: True)
+    monkeypatch.setattr(window.desktop_actions, "typing_ready", lambda: True)
     made = []
 
     def make(frozen, misplaced=False):

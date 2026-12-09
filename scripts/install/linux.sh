@@ -10,6 +10,7 @@ DESKTOP="$APPS_DIR/claude-panel.desktop"
 
 ok()   { printf '  \e[32m✓\e[0m %s\n' "$*"; }
 fail() { printf '  \e[31m✗\e[0m %s\n' "$*"; }
+warn() { printf '  \e[33m!\e[0m %s\n' "$*"; }
 
 echo "== Revisando requisitos"
 missing=()
@@ -28,6 +29,15 @@ else
   fail "No está Claude Code. Instálalo e inicia sesión:"
   echo "      curl -fsSL https://claude.ai/install.sh | bash   y luego: claude  →  /login"
   exit 1
+fi
+
+# Optional: so that Claude types and presses keys in other apps. They do not stop the install.
+optional=()
+command -v ydotool >/dev/null && ok "ydotool (escribir en otras apps)" || optional+=(ydotool)
+command -v wl-copy >/dev/null && command -v wl-paste >/dev/null && ok "wl-clipboard" || optional+=(wl-clipboard)
+if [ ${#optional[@]} -gt 0 ]; then
+  warn "Opcional, para que Claude escriba en otras apps: faltan ${optional[*]}."
+  echo "      sudo dnf install ${optional[*]}   (o Ajustes → Ver y actuar → Activar, que los instala)"
 fi
 
 echo "== Entorno de Python (venv)"

@@ -348,3 +348,81 @@ def test_the_hook_is_registered_for_shell_tools(bridge, monkeypatch, tmp_path):
     [matcher] = bridge._options().hooks["PreToolUse"]
     assert matcher.matcher == "Bash|Monitor"
     assert matcher.hooks == [bridge._send_to_app]
+
+
+# ------------------------------------------------------------ Claude's tools to act in other apps
+TYPE = "mcp__panel__type_text"
+KEYS = "mcp__panel__press_keys"
+WHATSAPP = "mcp__panel__whatsapp_send"
+ACTIONS = [
+    (TYPE, {"text": "Hola", "app": "WordCraft"}, "Escribir en WordCraft: «Hola»"),
+    (KEYS, {"keys": "cmd+s", "app": "WordCraft"}, "Pulsar cmd+s en WordCraft"),
+    (WHATSAPP, {"contact": "Jimmy", "message": "ya voy"}, "Enviar a Jimmy por WhatsApp: «ya voy»"),
+]
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
+def test_each_action_asks_with_one_clear_card(bridge, tool, tool_input, card):
+    fut, requests = start(bridge, tool, tool_input)
+    waits_for_the_user(fut)
+    assert requests == [("s1", "Claude quiere actuar en tus apps", card)]
+    bridge.answer_permission("s1", True)
+    assert isinstance(fut.result(timeout=2), PermissionResultAllow)
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
+def test_denying_an_action(bridge, tool, tool_input, card):
+    fut, _ = start(bridge, tool, tool_input)
+    waits_for_the_user(fut)
+    bridge.answer_permission("s1", False)
+    assert isinstance(fut.result(timeout=2), PermissionResultDeny)
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
+@pytest.mark.parametrize("mode", ["auto", "bypassPermissions"])
+def test_actions_run_alone_in_auto_and_bypass(bridge, tool, tool_input, card, mode):
+    bridge.permission_mode = mode
+    fut, requests = start(bridge, tool, tool_input)
+    assert isinstance(fut.result(timeout=2), PermissionResultAllow) and requests == []
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan"])
+def test_the_other_modes_still_ask(bridge, tool, tool_input, card, mode):
+    bridge.permission_mode = mode
+    fut, requests = start(bridge, tool, tool_input)
+    waits_for_the_user(fut)
+    assert len(requests) == 1
+    bridge.answer_permission("s1", False)
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
+def test_the_eye_does_not_approve_actions(bridge, tool, tool_input, card):
+    bridge.companion = True  # looking is allowed; acting is not
+    bridge.auto_read_only = True
+    fut, requests = start(bridge, tool, tool_input)
+    waits_for_the_user(fut)
+    assert len(requests) == 1
+    bridge.answer_permission("s1", False)
+
+
+def test_read_only_setting_does_not_approve_actions(bridge):
+    assert bridge.auto_read_only is True
+    fut, requests = start(bridge, TYPE, {"text": "x"})
+    waits_for_the_user(fut)
+    bridge.answer_permission("s1", False)
+    assert len(requests) == 1
+
+
+def test_whatsapp_not_sent_says_so_on_the_card(bridge):
+    fut, requests = start(bridge, WHATSAPP, {"contact": "Jimmy", "message": "hola", "send": False})
+    waits_for_the_user(fut)
+    assert requests[0][2] == "Escribir a Jimmy por WhatsApp, sin enviar: «hola»"
+    bridge.answer_permission("s1", False)
+
+
+def test_the_actions_do_not_add_allowed_tools_or_change_the_hook(bridge, monkeypatch, tmp_path):
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    opts = bridge._options()
+    assert opts.allowed_tools == []
+    assert opts.hooks["PreToolUse"][0].matcher == "Bash|Monitor"

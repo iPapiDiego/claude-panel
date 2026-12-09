@@ -8,6 +8,16 @@ PANEL_SERVER = "panel"
 ACTIVE_CONTEXT = f"mcp__{PANEL_SERVER}__active_context"
 LOOK_AT_SCREEN = f"mcp__{PANEL_SERVER}__look_at_screen"
 PANEL_TOOLS = (ACTIVE_CONTEXT, LOOK_AT_SCREEN)
+# ...and to act in other apps. They always ask in "Preguntar", and the eye (companion mode) does not
+# approve them: only Auto and Bypass let them run alone (core/bridge.py).
+TYPE_TEXT = f"mcp__{PANEL_SERVER}__type_text"
+PRESS_KEYS = f"mcp__{PANEL_SERVER}__press_keys"
+WHATSAPP_SEND = f"mcp__{PANEL_SERVER}__whatsapp_send"
+ACTION_TOOLS = (TYPE_TEXT, PRESS_KEYS, WHATSAPP_SEND)
+MAX_SHOWN = 300  # characters of the text of an action on its card
+
+# The CLI's own bookkeeping tools: they tell the user nothing, so the chat does not show them.
+INTERNAL_TOOLS = frozenset({"ToolSearch", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"})
 
 # Companion mode puts what is in front before each message; the history takes it out again.
 # The SDK cuts long titles, so the closing bracket may be missing.
@@ -25,9 +35,52 @@ _VERBS = {
     "WebFetch": "Abriendo página",
     "ExitPlanMode": "Plan",
     "Skill": "Usando habilidad",
+    "MultiEdit": "Editando",
+    "NotebookEdit": "Editando cuaderno",
+    "Monitor": "Vigilando",
+    "Task": "Delegando",
+    "Agent": "Delegando",
     ACTIVE_CONTEXT: "Viendo qué app tienes delante",
     LOOK_AT_SCREEN: "Mirando tu pantalla",
+    TYPE_TEXT: "Escribiendo en una app",
+    PRESS_KEYS: "Pulsando teclas",
+    WHATSAPP_SEND: "Enviando por WhatsApp",
 }
+
+
+def is_internal(name: str) -> bool:
+    """A tool of the CLI itself (searching its own tool list, its to-do list…): not shown in the chat."""
+    return name in INTERNAL_TOOLS
+
+
+# What each tool asks on its permission card, in Spanish (the CLI's own sentence comes in English)
+_ASKS = {
+    "Read": "Claude quiere leer un archivo",
+    "Edit": "Claude quiere editar un archivo",
+    "MultiEdit": "Claude quiere editar un archivo",
+    "Write": "Claude quiere escribir un archivo",
+    "NotebookEdit": "Claude quiere editar un cuaderno",
+    "Glob": "Claude quiere buscar archivos",
+    "Grep": "Claude quiere buscar en tus archivos",
+    "WebFetch": "Claude quiere abrir una página web",
+    "WebSearch": "Claude quiere buscar en la web",
+    "Skill": "Claude quiere usar una habilidad",
+    "Task": "Claude quiere delegar una tarea a otro agente",
+    "Agent": "Claude quiere delegar una tarea a otro agente",
+    "Monitor": "Claude quiere vigilar un comando",
+    "ExitPlanMode": "Plan listo: ¿lo apruebo y empiezo?",
+}
+
+
+def permission_title(name: str) -> str:
+    """The heading of the card that asks for this tool: what Claude wants to do, in Spanish."""
+    if name in ACTION_TOOLS:
+        return "Claude quiere actuar en tus apps"
+    if name in PANEL_TOOLS:
+        return "Claude quiere ver tu escritorio"
+    if name in _ASKS:
+        return _ASKS[name]
+    return f"Claude quiere usar {verb(name) if name.startswith('mcp__') else name}"
 
 
 def clean_context(context: str) -> str:
@@ -45,17 +98,44 @@ def without_context(text: str) -> str:
     return text[match.end() :] if match else text
 
 
+def _shown(text) -> str:
+    """The text of an action for its card: one piece, not too long."""
+    text = str(text or "")
+    return text if len(text) <= MAX_SHOWN else text[: MAX_SHOWN - 1] + "…"
+
+
+def describe_action(name: str, tool_input: dict) -> str:
+    """One whole sentence of what an action does, for the permission card and the chat."""
+    app = str(tool_input.get("app") or "").strip()
+    where = f"en {app}" if app else "en la app que tienes delante"
+    if name == TYPE_TEXT:
+        enter = " y pulsar Enter" if tool_input.get("press_enter") else ""
+        return f"Escribir en {app or 'la app que tienes delante'}: «{_shown(tool_input.get('text'))}»{enter}"
+    if name == PRESS_KEYS:
+        return f"Pulsar {_shown(tool_input.get('keys'))} {where}"
+    contact, message = _shown(tool_input.get("contact")), _shown(tool_input.get("message"))
+    if tool_input.get("send", True) is False:
+        return f"Escribir a {contact} por WhatsApp, sin enviar: «{message}»"
+    return f"Enviar a {contact} por WhatsApp: «{message}»"
+
+
 def describe_tool(name: str, tool_input: dict) -> str:
     """The most relevant field of a tool call (command, path, URL…)."""
+    if name in ACTION_TOOLS:
+        return describe_action(name, tool_input)
     if name == ACTIVE_CONTEXT:
         return "Ver qué app tienes delante"
     if name == LOOK_AT_SCREEN:
         what = "pantalla completa" if tool_input.get("scope") == "screen" else "ventana activa"
         return f"Mirar tu pantalla ({what})"
-    if name == "Bash":
+    if name in ("Bash", "Monitor"):
         return tool_input.get("command", "")
-    if name in ("Edit", "Write", "Read", "NotebookEdit"):
+    if name in ("Edit", "MultiEdit", "Write", "Read", "NotebookEdit"):
         return tool_input.get("file_path", "") or tool_input.get("notebook_path", "")
+    if name in ("Glob", "Grep"):
+        return tool_input.get("pattern", "")
+    if name in ("Task", "Agent"):
+        return tool_input.get("description", "") or tool_input.get("prompt", "")
     if name == "WebFetch":
         return tool_input.get("url", "")
     if name == "WebSearch":
@@ -79,7 +159,7 @@ def verb(name: str) -> str:
 def summarize_tool(name: str, tool_input: dict, width: int = 60) -> str:
     """One short line, e.g. «Ejecutando  ls -la»."""
     detail = describe_tool(name, tool_input)
-    if name in PANEL_TOOLS:
+    if name in PANEL_TOOLS or name in ACTION_TOOLS:
         return detail  # already a whole sentence
     detail = detail.splitlines()[0] if detail else ""
     if len(detail) > width:

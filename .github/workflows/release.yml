@@ -32,6 +32,39 @@ jobs:
           uv venv --managed-python  # as the installer: a framework Python is another app
           uv pip install -e . pytest
           uv run --no-sync pytest -q -m ""
+      # Firma estable (docs/publicar-version.md, «Firma estable»): con el certificado en los secretos, macOS
+      # recuerda los permisos entre versiones. Sin él se firma ad hoc y se avisa.
+      - name: Comprobar si hay certificado de firma
+        id: cert
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+        run: |
+          if [ -n "$MACOS_SIGN_P12" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Sin los secretos MACOS_SIGN_P12 y MACOS_SIGN_PASSWORD: el .dmg se firma ad hoc y macOS volverá a pedir los permisos tras actualizar (scripts/make-signing-cert.sh)."
+          fi
+      - name: Importar el certificado de firma en un llavero temporal
+        if: steps.cert.outputs.present == 'true'
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/claude-panel-signing.keychain-db"
+          p12="$RUNNER_TEMP/claude-panel-signing.p12"
+          keychain_password=$(uuidgen)
+          printf '%s' "$MACOS_SIGN_P12" | base64 --decode > "$p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$MACOS_SIGN_PASSWORD" -T /usr/bin/codesign
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          {
+            echo "CLAUDE_PANEL_SIGN_KEYCHAIN=$keychain"
+            echo "CLAUDE_PANEL_REQUIRE_SIGNATURE=1"  # con certificado, nunca se baja a ad hoc sin avisar
+          } >> "$GITHUB_ENV"
       - name: Construir el .dmg
         run: scripts/build-dmg.sh
       - name: Arrancar la app empaquetada
@@ -45,3 +78,8 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
             --title "Claude Panel ${GITHUB_REF_NAME#v}" \
             dist/claude-panel-*-arm64.dmg dist/claude-panel-*-arm64.dmg.sha256
+      - name: Borrar el llavero temporal
+        if: always() && steps.cert.outputs.present == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/claude-panel-signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/claude-panel-signing.p12"

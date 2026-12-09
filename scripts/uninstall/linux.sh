@@ -9,6 +9,9 @@ ICONS_DIR="$HOME/.local/share/icons/custom"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 RULES="$CONFIG/kwinrulesrc"
 PIDF="${XDG_RUNTIME_DIR:-/tmp}/claude-panel.pid"  # written by scripts/toggle.sh
+# The service the app's "Activar" button (Ajustes > Ver y actuar) installs as root; only to look for it.
+SERVICE=claude-panel-ydotoold.service
+UNIT="${CLAUDE_PANEL_SYSTEMD_DIR:-/etc/systemd/system}/$SERVICE"
 DATA=(
   "${XDG_STATE_HOME:-$HOME/.local/state}/claude-panel"
   "$CONFIG/claude-panel"
@@ -96,6 +99,13 @@ fi
 
 rm -rf "$ROOT/venv"
 ok "venv"
+
+# That service belongs to root, so this script (which never uses sudo) cannot remove it: it says how.
+if [ -e "$UNIT" ]; then
+  warn "Queda el servicio $SERVICE (lo instaló «Activar» para escribir en otras apps; necesita root)."
+  echo "    Para quitarlo, con la ventana de contraseña del sistema:"
+  echo "    pkexec /bin/sh -c 'systemctl disable --now $SERVICE; rm -f /etc/systemd/system/$SERVICE /etc/modules-load.d/claude-panel-uinput.conf; systemctl daemon-reload'"
+fi
 
 if [ "$PURGE" = yes ]; then
   for dir in "${DATA[@]}"; do rm -rf "$dir"; ok "borrado $dir"; done

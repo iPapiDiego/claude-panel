@@ -4,7 +4,8 @@ Ventanita de chat con Claude para la barra superior de KDE Plasma 6 (Fedora) y l
 Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso
 (contexto, 5 h, semana), imágenes / captura de zona, historial y modos de permiso
 (Preguntar, Plan, Aceptar ediciones, Auto, Bypass). Además, [Claude ve tu pantalla](#claude-ve-tu-pantalla)
-cuando se lo pides o con el modo acompañar.
+cuando se lo pides o con el modo acompañar, y puede actuar en tus apps: escribir texto, pulsar atajos y mandar
+un mensaje por WhatsApp (en *Preguntar*, cada acción te muestra antes su tarjeta; ver [Permisos](#permisos)).
 
 El asistente puede trabajar en toda tu carpeta personal y tus bibliotecas de Steam, pedir
 root con `pkexec` (KDE te pide la contraseña en una ventana) y trae habilidades para KDE,
@@ -16,6 +17,23 @@ Usa también tus conectores de claude.ai y los MCP que agregues con `claude mcp 
 
 Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC.
 
+## Permisos
+
+Por defecto Claude **pregunta antes de cada acción**. Con el candado de la caja de escritura eliges otro modo:
+Preguntar, Plan (solo lee y te propone un plan), Aceptar ediciones, Auto o Bypass. El modo elegido se recuerda.
+
+**Permiso global (Bypass).** Claude actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,
+controla otras apps (escribir y enviar mensajes, hacer clic) y mira tu pantalla. Si lee una página, un archivo o un
+mensaje con instrucciones maliciosas, podría seguirlas. Antes de activarlo, una advertencia lo explica y hay que
+marcar «Entiendo los riesgos y los acepto».
+
+- Con «Recordarlo al abrir la app» (marcada por defecto) la app vuelve a arrancar en Bypass y te lo dice en el chat.
+  Sin ella, dura hasta que cierres la app.
+- Para dejarlo, elige «Preguntar» en el candado; para volver a Bypass hay que aceptar la advertencia otra vez.
+- Root sigue pidiendo tu contraseña en la ventana del sistema.
+- Bypass solo quita las preguntas de Claude Panel: macOS puede seguir pidiendo sus propios permisos (Automatización,
+  Accesibilidad, Grabación de pantalla, acceso a carpetas) la primera vez que haga falta cada uno.
+
 ## Claude ve tu pantalla
 
 Para trabajar juntos en un documento, un código o un ajuste sin pegar capturas a mano. Funciona en macOS y en
@@ -26,8 +44,9 @@ Claude lo necesita para responderte.
   de Finder o la dirección de la pestaña en Safari, Chrome, Brave, Edge y Arc). Es solo texto y no pide permiso,
   salvo que desactives en Ajustes > Permisos los comandos de solo lectura.
 - **Mirar la pantalla:** pídele «mira mi pantalla» o «¿qué ves aquí?». Captura la ventana que tienes delante (o la
-  pantalla completa si se lo pides; en macOS, la principal) y antes **te muestra la tarjeta de permiso**. En Fedora
-  la ventana se recorta de la pantalla: lo que la tape, también el panel, sale en la imagen.
+  pantalla completa si se lo pides; en macOS, la principal) y antes **te muestra la tarjeta de permiso**. Nunca
+  sale el propio panel: si va a salir en la imagen (pantalla completa en macOS; en Fedora, siempre, porque la ventana
+  se recorta de la pantalla), se oculta unos 300 ms durante la captura y vuelve a su sitio sin quitarte el teclado.
 - **Modo acompañar (el ojo de la cabecera):** encendido, cada mensaje lleva en una línea la app, el título y, en
   macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Claude puede mirar la
   pantalla **sin preguntar**.
@@ -37,10 +56,43 @@ La imagen y el texto viajan a Claude como parte de la conversación, igual que u
 en su historial. El modo de permisos del candado sigue mandando: en Bypass nada pregunta, tampoco esto.
 
 **El permiso de macOS.** Hace falta «Grabación de pantalla»: sin él, Claude no ve los títulos de las ventanas ni
-puede capturar. En *Ajustes* (de Claude Panel) > *Ver la pantalla* está el estado y el botón **Abrir Ajustes**;
+puede capturar. En *Ajustes* (de Claude Panel) > *Ver y actuar* está el estado y el botón **Abrir Ajustes**;
 activa Claude Panel en *Privacidad y seguridad > Grabación de pantalla y audio del sistema* y vuelve a abrir la
-app. Como no tiene firma de Apple, macOS puede volver a pedirlo después de actualizar. La primera vez que consulte
+app. Como no tiene firma de Apple, macOS puede volver a pedirlo después de actualizar, salvo que la versión venga
+con la firma estable (ver abajo). La primera vez que consulte
 la carpeta de Finder o la dirección del navegador, macOS pregunta aparte si Claude Panel puede controlar esa app.
+
+## Qué permisos pide la app y para qué
+
+Ninguno se pide al instalar: cada uno aparece la primera vez que hace falta. Si lo niegas, solo falla esa función.
+En *Ajustes* (de Claude Panel) > *Ver y actuar* está el estado de los que se pueden mirar, con un botón para abrir el
+apartado y **Restablecer permisos** si macOS los dejó mal.
+
+### macOS
+
+| Permiso (Ajustes del Sistema > Privacidad y seguridad) | Para qué | Si falta |
+|---|---|---|
+| **Grabación de pantalla y audio del sistema** | Capturar la pantalla o una ventana (`look_at_screen`, la captura de `whatsapp_send`) y leer los títulos de las ventanas. | Claude no ve títulos ni puede capturar; la herramienta explica cómo concederlo. |
+| **Accesibilidad** | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`), con System Events. | Esas tres herramientas devuelven un error con las instrucciones. |
+| **Automatización** (una vez por app) | Preguntar a Finder, Safari, Chrome, Brave, Edge o Arc la carpeta o la URL que tienes delante, y a System Events para actuar. | Claude sigue viendo la app y el título, pero no la carpeta ni la URL. |
+| **Contactos** | Buscar el teléfono de un contacto cuando le pides un mensaje de WhatsApp por su nombre. | Hay que dar el teléfono (`phone`) o Claude lo busca dentro de WhatsApp. |
+| **Archivos y carpetas** (Escritorio, Documentos, Descargas, unidades externas) | Leer y editar tus documentos cuando se lo pides. | macOS pregunta al tocar la carpeta; si dices que no, Claude no puede abrirla. |
+
+Como la app no tiene firma de Apple, macOS puede volver a pedir Grabación de pantalla y Accesibilidad tras
+actualizar, salvo que la versión venga con la firma estable (`docs/publicar-version.md`). Con el modo Bypass, Claude Panel
+deja de preguntar, pero macOS sigue pidiendo estos permisos.
+
+### Fedora KDE (Wayland)
+
+No hay ventanas de permisos como en macOS. Lo que sí hace falta:
+
+| Qué | Para qué | Cómo |
+|---|---|---|
+| **`ydotool`** (servicio `ydotoold`) | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`). | *Ajustes > Ver y actuar > Activar*: una sola vez, con la ventana de contraseña del sistema (`pkexec`, nunca `sudo`). Instala el servicio `claude-panel-ydotoold`; para quitarlo, mira «Desinstalar». |
+| **`wl-clipboard`** (`wl-copy` y `wl-paste`) | Pegar texto sin perder lo que tenías copiado. | Lo instala el mismo botón; `scripts/install.sh` avisa si falta. |
+| **Spectacle** y **KWin** | Capturas y saber qué ventana tienes delante. | Vienen con Plasma; no piden nada. |
+
+Sin `ydotool`, Claude sigue viendo la pantalla y las herramientas de actuar explican qué falta.
 
 ## Instalar en macOS
 
@@ -167,6 +219,14 @@ cd ~/.local/share/claude-panel && scripts/uninstall.sh
 Conserva tus notas, preferencias y caché; con `--purge-data` también las borra. El historial de chats lo guarda
 Claude Code en `~/.claude` y no se toca. En Fedora, el icono de la barra se quita a mano (clic derecho en el
 panel → «Entrar en modo de edición» → «Quitar» sobre el icono de Claude).
+
+En Fedora, si pulsaste **Activar** en *Ajustes > Ver y actuar*, quedó instalado el servicio `claude-panel-ydotoold` (con `/etc/modules-load.d/claude-panel-uinput.conf`), que es de root: el desinstalador no usa `sudo`, así que no lo quita y te avisa con el comando. Para quitarlo, con la ventana de contraseña del sistema:
+
+```bash
+pkexec /bin/sh -c 'systemctl disable --now claude-panel-ydotoold.service; rm -f /etc/systemd/system/claude-panel-ydotoold.service /etc/modules-load.d/claude-panel-uinput.conf; systemctl daemon-reload'
+```
+
+`ydotool` y `wl-clipboard` (paquetes de `dnf`) se quedan instalados; quítalos con `sudo dnf remove ydotool wl-clipboard` si no los usas para otra cosa.
 
 ## Acerca de y ayuda
 

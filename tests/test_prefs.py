@@ -1,3 +1,5 @@
+import pytest
+
 from claude_panel.core import prefs
 
 
@@ -17,3 +19,23 @@ def test_broken_file_gives_empty(tmp_path):
     f = tmp_path / "prefs.json"
     f.write_text("[1, 2]")
     assert prefs.load(f, legacy=None) == {}
+
+
+@pytest.mark.parametrize(
+    ("data", "mode"),
+    [
+        ({}, "default"),
+        ({"permission_mode": "acceptEdits"}, "acceptEdits"),
+        ({"permission_mode": "plan", "bypass_accepted": "2026-12-08"}, "plan"),
+        ({"permission_mode": "bypassPermissions", "bypass_accepted": "2026-12-08"}, "bypassPermissions"),
+        ({"bypass_accepted": "2026-12-08"}, "default"),
+        ({"permission_mode": "bypassPermissions"}, "default"),
+        ({"permission_mode": "bypassPermissions", "bypass_accepted": ""}, "default"),
+        ({"permission_mode": "bypassPermissions", "bypass_accepted": True}, "default"),
+        ({"permission_mode": "bypassPermissions", "bypass_accepted": "ayer"}, "default"),
+        ({"permission_mode": "yolo"}, "default"),
+        ({"permission_mode": ["bypassPermissions"]}, "default"),
+    ],
+)
+def test_startup_mode(data, mode):
+    assert prefs.startup_mode(data) == mode

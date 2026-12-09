@@ -19,6 +19,7 @@ venv/bin/ruff format src tests scripts # formato
 venv/bin/pytest -q                     # pruebas rápidas (sin interfaz, offscreen)
 venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores, hooks, self-test); es lo que corre CI
 scripts/build-dmg.sh                   # solo macOS (arm64): dist/claude-panel-X.Y.Z-arm64.dmg y .sha256
+scripts/make-signing-cert.sh           # solo macOS, una vez: certificado de firma para que los permisos sobrevivan a las actualizaciones
 
 # Linux
 scripts/install.sh                     # instalar o actualizar (detecta el sistema)
@@ -82,20 +83,24 @@ grep y leer archivos enteros quedan como respaldo.
 - `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets.
 - `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
   cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
-  (Objective-C con `ctypes`) y `single_instance.py`.
+  (Objective-C con `ctypes`) y `single_instance.py`. `desktop_actions.py` es lo que ejecuta las acciones en otras apps
+  (un `osascript` por acción en macOS; `ydotool`, `wl-copy` y KWin en Linux).
 - Empaquetada (`config.FROZEN`): `config.ROOT` es la carpeta de recursos dentro del `.app`; nunca asumas que `ROOT` es el repo
   ni que hay `.git`. `config.APP_BUNDLE` y `config.VERSION` (de `pyproject.toml`, única fuente). Lo que solo existe en la app
   empaquetada (primer arranque, actualizaciones) cuelga de `if config.APP_BUNDLE`.
-- `scripts/`: `build-dmg.sh` y `claude-panel.spec` construyen el `.dmg`. `install.sh` y `uninstall.sh` solo detectan el sistema (con `dispatch.sh`, en bash 3.2) y
+- `scripts/`: `build-dmg.sh` y `claude-panel.spec` construyen el `.dmg` (con el certificado de `make-signing-cert.sh` la firma es estable; sin él, ad hoc). `install.sh` y `uninstall.sh` solo detectan el sistema (con `dispatch.sh`, en bash 3.2) y
   ejecutan `install/{linux,macos}.sh` o `uninstall/{linux,macos}.sh`. `install/mac_setup.py` escribe las
   notas, el `.app` y el LaunchAgent. `toggle.sh` (solo Linux, KWin JS) abre, oculta y coloca la ventana.
 
 ## Reglas
 
 - **Permisos:** el modo lo elige el usuario en el botón del candado (`config.PERMISSION_MODES`).
-  La app arranca siempre en `default` (pregunta todo) y Bypass nunca se guarda en preferencias.
+  La app arranca en `default` (pregunta todo), salvo que haya un Bypass recordado: Bypass solo se
+  recuerda si el usuario lo acepta en la advertencia (`ui/components/bypass_dialog.py`) con «Recordarlo
+  al abrir la app», y solo se restaura si las preferencias tienen `permission_mode` y `bypass_accepted`
+  (`core/prefs.py:startup_mode`). El resto de modos se recuerdan sin más.
   En `default`, toda herramienta pasa por `ClaudeBridge._ask_permission`: nunca respondas
-  permisos solo ni metas herramientas en `allowed_tools`. Bypass pide confirmación.
+  permisos solo ni metas herramientas en `allowed_tools`.
   El CLI aprueba solo algunos comandos sin llamar a `can_use_tool`: el hook `PreToolUse`
   `ClaudeBridge._send_to_app` manda **todos** los comandos (`Bash` y `Monitor`) a `_ask_permission`,
   salvo en Auto y Bypass. No lo quites. `git` pregunta siempre.
@@ -104,10 +109,17 @@ grep y leer archivos enteros quedan como respaldo.
   Las herramientas propias (`mcp__panel__*`) también pasan por `_ask_permission`: `active_context`
   (solo texto) cuenta como solo lectura y sigue ese mismo ajuste; `look_at_screen` (captura) solo se
   aprueba sin tarjeta con el modo acompañar encendido (el ojo, `ClaudeBridge.companion`).
-  `tests/test_bridge_permissions.py` protege esto: debe seguir pasando.
+  Las **acciones** (`type_text`, `press_keys` y `whatsapp_send`, `core/tools.py:ACTION_TOOLS`, que actúan en otras apps con
+  `system/desktop_actions.py`) siempre muestran su tarjeta en Preguntar, con la frase de lo que van a hacer (`describe_tool`).
+  Pasan solas solo en Auto y Bypass (lo decide `_ask_permission`); ni el ojo ni `auto_read_only` las aprueban. No las metas
+  en `allowed_tools` ni les busques otro camino que salte `_ask_permission`.
+  `tests/test_bridge_permissions.py` protege esto: debe seguir pasando. `tests/test_docs.py` comprueba que esta sección
+  nombra cada herramienta `mcp__panel__*` (las de ver y las de actuar) y que la arquitectura nombra cada módulo que usa el SDK:
+  si añades una herramienta o un módulo con el SDK, actualiza este archivo.
 - **Root:** solo con la ventana de contraseña del sistema: `pkexec` en Linux y
   `osascript … with administrator privileges` en macOS. Nunca `sudo`, nunca guardar ni pedir
-  contraseñas en la app.
+  contraseñas en la app. Lo que deja instalado como root (el servicio `claude-panel-ydotoold` del botón «Activar»
+  en Linux) el desinstalador no lo quita: explica el comando con `pkexec`.
 - **Skills del asistente:** en `templates/skills/{common,linux,macos}/<nombre>/SKILL.md`. La sesión
   enlaza una por una las comunes y las de `config.PLATFORM` (`core/workspace.py:link_skills`), así que
   `git pull` las actualiza. Con el mismo nombre, gana la de la plataforma.

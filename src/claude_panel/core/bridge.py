@@ -56,12 +56,14 @@ from claude_panel.core import tools_server
 from claude_panel.core.images import image_message
 from claude_panel.core.readonly import is_read_only
 from claude_panel.core.tools import (
+    ACTION_TOOLS,
     ACTIVE_CONTEXT,
     LOOK_AT_SCREEN,
     PANEL_SERVER,
-    PANEL_TOOLS,
     clean_context,
     describe_tool,
+    is_internal,
+    permission_title,
     summarize_tool,
     verb,
     with_context,
@@ -72,6 +74,7 @@ from claude_panel.core.workspace import extra_dirs, link_skills, read_remote_mou
 # One JSON line from the CLI can carry a capture (the SDK's default is 1 MB and ends the session)
 MAX_MESSAGE_BYTES = 32 * 1024 * 1024
 _SLASH_COMMAND = re.compile(r"/[\w:-]+(\s|$)")  # "/compact", not "/etc/hosts"
+HIDE_TIMEOUT_S = 2.0  # most that a capture waits for the panel to get out of the way
 
 
 class ClaudeBridge(QObject):
@@ -91,6 +94,9 @@ class ClaudeBridge(QObject):
     mcp_status = Signal(object)  # [(name, status)] or None if unknown
     session_changed = Signal(str)  # the CLI gave the conversation an id (new chat or resumed)
     context_attached = Signal(str)  # companion mode: the desktop context sent with the message
+    # A capture is about to be taken (True) or is done (False). With a region (x, y, width, height) or
+    # None for the whole screen: the window hides if it is in the way and calls `panel_hidden`.
+    capture_privacy = Signal(bool, object)
 
     def __init__(
         self,
@@ -110,14 +116,17 @@ class ClaudeBridge(QObject):
         self._client: ClaudeSDKClient | None = None
         self._pending: dict[str, asyncio.Future] = {}
         self._conversation = 0  # +1 when another chat takes over: a message not sent yet is dropped
+        self._stops = 0  # +1 on «Detener»: a message still preparing (desktop context, connecting) is dropped
+        self._hidden: asyncio.Future | None = None  # the window's answer to capture_privacy(True, …)
         self.suspended = False
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
         self._connection: Future = self._submit(self._connect())
+        tools_server.set_cover(self)
 
     # ------------------------------------------------------------ public API (UI thread)
     def send(self, text: str, images: list[tuple[str, str]]) -> None:
-        self._submit(self._turn(text, images, self._conversation))
+        self._submit(self._turn(text, images, self._conversation, self._stops))
 
     def answer_permission(self, request_id: str, allowed: bool) -> None:
         fut = self._pending.get(request_id)
@@ -125,6 +134,7 @@ class ClaudeBridge(QObject):
             self._loop.call_soon_threadsafe(fut.set_result, allowed)
 
     def stop(self) -> None:
+        self._stops += 1  # also while the message is not with the CLI yet: _turn sees it and gives up
         if self._client:
             self._submit(self._client.interrupt())
 
@@ -183,6 +193,12 @@ class ClaudeBridge(QObject):
                 self._submit(self._client.disconnect()).result(timeout=3)
             except Exception:  # noqa: BLE001 - shutting down anyway
                 pass
+
+    def panel_hidden(self, hidden: bool) -> None:
+        """The window's answer to `capture_privacy(True, …)`: whether it got out of the way."""
+        fut = self._hidden
+        if fut is not None:
+            self._loop.call_soon_threadsafe(lambda: fut.done() or fut.set_result(hidden))
 
     # ------------------------------------------------------------ connection
     def _submit(self, coro) -> Future:
@@ -274,13 +290,10 @@ class ClaudeBridge(QObject):
             return PermissionResultAllow()  # only reads information (see core/readonly.py)
         if self.companion and tool_name == LOOK_AT_SCREEN:
             return PermissionResultAllow()  # the user turned the companion mode on
+        if tool_name in ACTION_TOOLS and self.permission_mode in ("auto", BYPASS_MODE):
+            return PermissionResultAllow()  # the user chose not to be asked; the eye does not count
         request_id = ctx.tool_use_id or str(uuid.uuid4())
-        if tool_name == "ExitPlanMode":
-            title = "Plan listo: ¿lo apruebo y empiezo?"
-        elif tool_name in PANEL_TOOLS:
-            title = "Claude quiere ver tu escritorio"
-        else:
-            title = ctx.title or f"Claude quiere usar {tool_name}"
+        title = permission_title(tool_name)  # the CLI's own sentence (ctx.title) comes in English
         fut = self._loop.create_future()
         self._pending[request_id] = fut
         self.permission_requested.emit(request_id, title, describe_tool(tool_name, tool_input))
@@ -297,6 +310,21 @@ class ClaudeBridge(QObject):
             return PermissionResultAllow()
         return PermissionResultDeny(message=f"{USER_NAME} denegó este permiso.")
 
+    # ------------------------------------------------------------ capture without the panel
+    async def hide(self, region: tuple | None) -> bool:
+        """Ask the window to get out of the way of a capture; True if it did (then call `show`)."""
+        fut = self._hidden = self._loop.create_future()
+        self.capture_privacy.emit(True, region)
+        try:
+            return await asyncio.wait_for(fut, HIDE_TIMEOUT_S)
+        except TimeoutError:
+            return False  # the window did not answer in time: it comes back anyway (show)
+        finally:
+            self._hidden = None
+
+    async def show(self) -> None:
+        self.capture_privacy.emit(False, None)
+
     # ------------------------------------------------------------ turns
     async def _desktop_context(self, text: str) -> str | None:
         """Companion mode: what is in front, to go with the message; it never holds the message back."""
@@ -308,13 +336,26 @@ class ClaudeBridge(QObject):
             return None
         return clean_context(context) if context else None
 
-    async def _turn(self, text: str, images: list[tuple[str, str]], conversation: int) -> None:
+    def _dropped(self, conversation: int, stops: int) -> bool:
+        """Whether the message must not go to the CLI any more.
+
+        Another chat took over (nothing to tell: the screen is already another one), or «Detener» was
+        pressed while it was preparing: the turn ends here, so the window stops waiting for it.
+        """
+        if conversation != self._conversation:
+            return True
+        if stops != self._stops:
+            self.finished.emit("")
+            return True
+        return False
+
+    async def _turn(self, text: str, images: list[tuple[str, str]], conversation: int, stops: int = 0) -> None:
         try:
             context = await self._desktop_context(text)  # before the client: a restart meanwhile replaces it
-            if conversation != self._conversation:
-                return  # «Nuevo chat» or another one meanwhile: this message was not for it
+            if self._dropped(conversation, stops):  # «Nuevo chat», «Detener»… meanwhile
+                return
             client = await self._ready_client()
-            if client is None or conversation != self._conversation:  # connecting takes a while too
+            if client is None or self._dropped(conversation, stops):  # connecting takes a while too
                 return
             if context:
                 text = with_context(context, text or ("Mira esta imagen." if images else ""))
@@ -348,11 +389,11 @@ class ClaudeBridge(QObject):
                 block = ev.get("content_block", {})
                 if block.get("type") in ("thinking", "redacted_thinking"):
                     self.activity.emit("Pensando")
-                elif block.get("type") == "tool_use":
+                elif block.get("type") == "tool_use" and not is_internal(block.get("name", "")):
                     self.activity.emit(verb(block.get("name", "")))
         elif isinstance(msg, AssistantMessage) and msg.parent_tool_use_id is None:
             for block in msg.content:
-                if isinstance(block, ToolUseBlock):
+                if isinstance(block, ToolUseBlock) and not is_internal(block.name):
                     self.tool_used.emit(summarize_tool(block.name, block.input))
         elif isinstance(msg, SystemMessage) and msg.subtype == "init":
             self._set_session(msg.data.get("session_id"))

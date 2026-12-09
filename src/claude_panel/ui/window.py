@@ -6,6 +6,7 @@ components' signals, and decides what to show.
 
 import os
 import time
+from datetime import date
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import (
@@ -21,6 +22,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFrame,
     QGraphicsDropShadowEffect,
     QMessageBox,
@@ -33,16 +35,18 @@ from claude_panel import config
 from claude_panel.core import history, last_session, prefs, updates, window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.usage import read_cache
-from claude_panel.system import active_window, bundle, login_item, macos
+from claude_panel.system import active_window, bundle, desktop_actions, login_item, macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
 from claude_panel.system.window_dbus import WindowDBus
 from claude_panel.theme.palette import ACCENT, ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
 from claude_panel.ui import app_updates, help_actions
+from claude_panel.ui.capture_cover import CaptureCover
 from claude_panel.ui.components.about_section import AboutSection
 from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
 from claude_panel.ui.components.app_section import AppSection
+from claude_panel.ui.components.bypass_dialog import BypassDialog
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
@@ -80,6 +84,8 @@ _RESIZE_CURSORS = {
 
 
 class MainWindow(QWidget):
+    _typing_setup = None  # Linux: the pkexec process that sets ydotool up while it runs
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Claude")
@@ -104,6 +110,7 @@ class MainWindow(QWidget):
         self._save_pos_timer.setSingleShot(True)
         self._save_pos_timer.setInterval(SAVE_DELAY_MS)
         self._save_pos_timer.timeout.connect(self._remember_position)
+        self.capture_cover = CaptureCover(self)  # out of the way of the captures Claude takes
         self._closed = False  # the CLI was already stopped
         self._claude_started = False  # no CLI until the window is first shown (see showEvent)
         self._resizing: tuple | None = None  # macOS: (edges, geometry, pointer) while stretching
@@ -116,10 +123,9 @@ class MainWindow(QWidget):
         self._app_section: AppSection | None = None
         model = self.prefs.get("model", self.prefs.get("modelo", config.DEFAULT_MODEL))
         effort = self.prefs.get("effort", self.prefs.get("esfuerzo", config.DEFAULT_EFFORT))
-        mode = self.prefs.get("permission_mode", config.DEFAULT_PERMISSION_MODE)
-        if mode == config.BYPASS_MODE or mode not in {m[1] for m in config.PERMISSION_MODES}:
-            mode = config.DEFAULT_PERMISSION_MODE  # bypass never survives a restart
+        mode = prefs.startup_mode(self.prefs)
         self._mode = mode
+        self._bypass_remembered = mode == config.BYPASS_MODE  # said in the chat when it first shows
         self._last_limits_event = 0.0
         self._queue: list[tuple[str, list, list]] = []  # (text, payload, thumbnails) written while busy
         self.account: AccountStatus | None = None  # None = not checked yet
@@ -221,6 +227,11 @@ class MainWindow(QWidget):
         self.settings.auto_read_only.setChecked(self.prefs.get("auto_read_only", True))
         self.settings.auto_read_only_changed.connect(self._set_auto_read_only)
         self.settings.screen_settings_requested.connect(self._open_screen_settings)
+        if config.PLATFORM == "macos":
+            self.settings.accessibility_settings_requested.connect(self._open_accessibility_settings)
+            self.settings.permissions_reset_requested.connect(self._reset_permissions)
+        else:
+            self.settings.typing_setup_requested.connect(self._enable_typing)
         self.pages.addWidget(self.chat)
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.settings)
@@ -481,6 +492,9 @@ class MainWindow(QWidget):
         b.mcp_status.connect(self.settings.show_mcp)
         b.session_changed.connect(last_session.save)
         b.context_attached.connect(self._on_context)
+        # The signals come from the asyncio thread: queued, so the window is touched from its own.
+        b.capture_privacy.connect(self.capture_cover.handle, Qt.QueuedConnection)
+        self.capture_cover.hidden.connect(b.panel_hidden)
 
     def set_status(self, text: str, color: str) -> None:
         if text != self._status_text:
@@ -612,6 +626,8 @@ class MainWindow(QWidget):
             self._resume_id = session_id
         elif session_id:
             last_session.save(None)
+        if self._bypass_remembered and self._mode == config.BYPASS_MODE:  # after the chat is in place
+            self.chat.add_note("Permisos: Bypass (recordado) — Claude actúa sin preguntar", "warning")
         self._ensure_bridge()
 
     def new_chat(self) -> None:
@@ -646,30 +662,26 @@ class MainWindow(QWidget):
             self.chat.add_note(self.composer.effort.currentText(), "check")
 
     def change_mode(self, mode: str) -> None:
-        if mode == config.BYPASS_MODE and not self._confirm_bypass():
-            return
+        remember = True
+        if mode == config.BYPASS_MODE:
+            dialog = BypassDialog(self)
+            if dialog.exec() != QDialog.Accepted:
+                return
+            remember = dialog.remember.isChecked()
+            if remember:  # without this date a restart does not restore it (prefs.startup_mode)
+                self.prefs["bypass_accepted"] = date.today().isoformat()
+            else:  # also forget one remembered before
+                self.prefs.pop("bypass_accepted", None)
+                prefs.save(self.prefs)
         self._mode = mode
         self.composer.set_mode(mode)
-        if mode != config.BYPASS_MODE:  # bypass is never remembered
+        if remember:
             self._save_pref("permission_mode", mode)
         if mode == config.BYPASS_MODE or self.bridge.permission_mode == config.BYPASS_MODE:
             self.set_status("aplicando", YELLOW)
         self.bridge.set_permission_mode(mode)
         label = next(m[0] for m in config.PERMISSION_MODES if m[1] == mode)
         self.chat.add_note(f"Permisos: {label}", "warning" if mode == config.BYPASS_MODE else "check")
-
-    def _confirm_bypass(self) -> bool:
-        answer = QMessageBox.warning(
-            self,
-            "Modo bypass",
-            "Claude ejecutará comandos y editará archivos SIN preguntarte.\n\n"
-            "Si lee una página o archivo con instrucciones maliciosas, podría seguirlas. "
-            f"Los comandos de root ({config.ROOT_PROMPT}) seguirán pidiendo tu contraseña.\n\n"
-            "Se desactiva al cerrar la app. ¿Activarlo?",
-            QMessageBox.Yes | QMessageBox.Cancel,
-            QMessageBox.Cancel,
-        )
-        return answer == QMessageBox.Yes
 
     def _on_mode_changed(self, mode: str) -> None:
         """The CLI changed the mode (a plan was approved)."""
@@ -694,12 +706,38 @@ class MainWindow(QWidget):
             self._bridge.companion = on
 
     def _refresh_screen_access(self) -> None:
+        """Settings > Ver y actuar: what macOS lets the app do, or whether ydotool answers on Linux."""
         if config.PLATFORM == "macos":
             self.settings.show_screen_access(active_window.screen_access())
+            self.settings.show_accessibility(desktop_actions.accessibility_access())
+        elif self._typing_setup is None:
+            self.settings.show_typing(desktop_actions.typing_ready())
 
     def _open_screen_settings(self) -> None:
         active_window.request_screen_access()  # macOS only lists the apps that have asked
         active_window.open_screen_settings()
+
+    def _open_accessibility_settings(self) -> None:
+        desktop_actions.request_accessibility()  # same: first ask, so that the app is in the list
+        desktop_actions.open_accessibility_settings()
+
+    def _reset_permissions(self) -> None:
+        """Forget what macOS was told about this app and ask for both permissions again."""
+        desktop_actions.reset_permissions()
+        active_window.request_screen_access()
+        desktop_actions.request_accessibility()
+        self._refresh_screen_access()
+
+    def _enable_typing(self) -> None:
+        """Linux: install what is missing and turn ydotoold on (one password window, from pkexec)."""
+        if self._typing_setup is not None:
+            return
+        self.settings.show_typing(False, busy=True)
+        self._typing_setup = desktop_actions.start_activation(self._typing_setup_done)
+
+    def _typing_setup_done(self, ok: bool, message: str) -> None:
+        self._typing_setup = None
+        self.settings.show_typing(desktop_actions.typing_ready(), error=message)
 
     def _save_pref(self, key: str, value) -> None:
         self.prefs[key] = value

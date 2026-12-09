@@ -1,7 +1,8 @@
 """Resident KWin script that says which window the user has in front (Linux, Wayland).
 
 The app loads it on start and unloads it on quit; it reports to window_dbus.SetActiveWindow.
-A kill leaves it loaded, calling nobody, until the next start replaces it.
+A kill leaves it loaded, calling nobody, until the next start replaces it. `run_once` loads a
+throwaway script the same way (desktop_actions uses it to bring a window to the front).
 """
 
 import json
@@ -12,6 +13,7 @@ from claude_panel import config
 from claude_panel.system import window_dbus
 
 NAME = "claude-panel-watch"
+ONE_SHOT_NAME = "claude-panel-once"
 CALL_TIMEOUT_MS = 2000
 
 # Besides activations: the title (another tab or file) and place of the window in front change too.
@@ -73,23 +75,57 @@ def _call(path: str, interface: str, method: str, *args) -> list | None:
     return reply.arguments() if reply.type() == QDBusMessage.MessageType.ReplyMessage else None
 
 
-def load() -> bool:
-    """Write the script and have KWin run it (replacing an older copy); False without KWin."""
-    path = config.CACHE_DIR / f"{NAME}.js"
+def _start(name: str, source: str) -> bool:
+    """Write a script and have KWin run it (replacing an older one of that name); False without KWin."""
+    path = config.CACHE_DIR / f"{name}.js"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(script(), encoding="utf-8")
+        path.write_text(source, encoding="utf-8")
     except OSError:
         return False
-    unload()
-    loaded = _call("/Scripting", "org.kde.kwin.Scripting", "loadScript", str(path), NAME)
+    _unload(name)
+    loaded = _call("/Scripting", "org.kde.kwin.Scripting", "loadScript", str(path), name)
     if not loaded or loaded[0] < 0:
         return False
     return _call(f"/Scripting/Script{loaded[0]}", "org.kde.kwin.Script", "run") is not None
 
 
+def _unload(name: str) -> None:
+    _call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", name)
+
+
+def unminimize_script(pid: int) -> str:
+    """A script that brings a minimized window of that process back without taking the keyboard.
+
+    Only the window that was in front when it runs gets it again (the user's app, not the panel).
+    """
+    return (
+        "const previous = workspace.activeWindow;\n"
+        "for (const w of workspace.windowList()) {\n"
+        f"  if (w.pid === {int(pid)}) w.minimized = false;\n"
+        "}\n"
+        f"if (previous && previous.pid !== {int(pid)}) workspace.activeWindow = previous;\n"
+    )
+
+
+def load() -> bool:
+    """Run the resident script (replacing an older copy); False without KWin."""
+    return _start(NAME, script())
+
+
 def unload() -> None:
-    _call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", NAME)
+    _unload(NAME)
+
+
+def run_once(source: str) -> bool:
+    """Run a script that does its job when loaded (bring a window to the front) and unload it.
+
+    Blocks on D-Bus: from the asyncio thread call it with asyncio.to_thread.
+    """
+    try:
+        return _start(ONE_SHOT_NAME, source)
+    finally:
+        _unload(ONE_SHOT_NAME)
 
 
 def start(app, endpoint: window_dbus.WindowDBus) -> bool:

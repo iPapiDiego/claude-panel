@@ -428,7 +428,17 @@ class Desktop:
         return path
 
     def uninstall(self, *args: str) -> subprocess.CompletedProcess:
-        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "XDG_RUNTIME_DIR": str(self.run_dir)}
+        return self.uninstall_with(*args)
+
+    def uninstall_with(self, *args: str, **env: str) -> subprocess.CompletedProcess:
+        env = {
+            "HOME": str(self.home),
+            "PATH": f"{self.bin}:/usr/bin:/bin",
+            "XDG_RUNTIME_DIR": str(self.run_dir),
+            # by default a folder with no service, so the real /etc of whoever runs the tests does not matter
+            "CLAUDE_PANEL_SYSTEMD_DIR": str(self.home / "none"),
+            **env,
+        }
         command = [BASH, str(self.repo / "scripts" / "uninstall" / "linux.sh"), *args]
         return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
 
@@ -501,6 +511,24 @@ def test_linux_uninstall_can_remove_the_data_too(desktop):
     for folder in (".local/state", ".config", ".cache"):
         assert not (desktop.home / folder / "claude-panel").exists()
     assert desktop.history.is_file() and desktop.rules.is_file()
+
+
+def test_linux_uninstall_says_how_to_remove_the_ydotoold_service(desktop):
+    # "Activar" installs it as root: the uninstaller never uses sudo, so it only explains
+    units = desktop.home / "units"
+    desktop.write(units / "claude-panel-ydotoold.service", "[Unit]\n")
+    out = desktop.uninstall_with(CLAUDE_PANEL_SYSTEMD_DIR=str(units))
+    assert out.returncode == 0 and out.stderr == "", out.stdout + out.stderr
+    assert "claude-panel-ydotoold.service" in out.stdout
+    assert "pkexec /bin/sh -c 'systemctl disable --now claude-panel-ydotoold.service;" in out.stdout
+    assert "sudo" not in out.stdout
+    assert (units / "claude-panel-ydotoold.service").is_file()  # it does not touch it
+    assert "claude-panel-ydotoold" not in desktop.calls()
+
+
+def test_linux_uninstall_without_the_ydotoold_service_says_nothing_about_it(desktop):
+    out = desktop.uninstall_with(CLAUDE_PANEL_SYSTEMD_DIR=str(desktop.home / "no-units"))
+    assert out.returncode == 0 and "ydotoold" not in out.stdout
 
 
 def test_linux_uninstall_unknown_option_removes_nothing(desktop):

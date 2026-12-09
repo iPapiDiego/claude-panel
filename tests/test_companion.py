@@ -1,4 +1,4 @@
-"""Companion mode in the window: the eye, the note with what was sent, and Ajustes > Ver la pantalla."""
+"""Companion mode in the window: the eye, the note with what was sent, and Ajustes > Ver y actuar."""
 
 import pytest
 import shiboken6
@@ -10,6 +10,7 @@ from claude_panel.core import bridge as bridge_mod
 from claude_panel.core.text import strip_soft_breaks
 from claude_panel.theme.palette import ACCENT, MUTED
 from claude_panel.ui import window
+from conftest import wait_for
 
 
 class FakeBridge(QObject):
@@ -31,9 +32,11 @@ class FakeBridge(QObject):
     mcp_status = Signal(object)
     session_changed = Signal(str)
     context_attached = Signal(str)
+    capture_privacy = Signal(bool, object)
 
     def __init__(self, *args, **kwargs):
         super().__init__()
+        self.hidden_answers = []
         self.companion = False
         self.auto_read_only = True
         self.suspended = False
@@ -45,6 +48,9 @@ class FakeBridge(QObject):
     def new_session(self):
         pass
 
+    def panel_hidden(self, hidden):
+        self.hidden_answers.append(hidden)
+
     def close(self):
         pass
 
@@ -52,7 +58,7 @@ class FakeBridge(QObject):
 @pytest.fixture
 def make_window(qapp, monkeypatch):
     made, saved, opened = [], {}, []
-    access = {"granted": False}
+    access = {"granted": False, "accessibility": False, "typing": False}
 
     class FakeDBus(QObject):
         position_changed = Signal(str)
@@ -66,6 +72,11 @@ def make_window(qapp, monkeypatch):
     monkeypatch.setattr(window.active_window, "screen_access", lambda: access["granted"])
     monkeypatch.setattr(window.active_window, "request_screen_access", lambda: opened.append("ask") or False)
     monkeypatch.setattr(window.active_window, "open_screen_settings", lambda: opened.append("open"))
+    monkeypatch.setattr(window.desktop_actions, "accessibility_access", lambda: access["accessibility"])
+    monkeypatch.setattr(window.desktop_actions, "typing_ready", lambda: access["typing"])
+    monkeypatch.setattr(window.desktop_actions, "request_accessibility", lambda: opened.append("ask-ax") or False)
+    monkeypatch.setattr(window.desktop_actions, "open_accessibility_settings", lambda: opened.append("open-ax"))
+    monkeypatch.setattr(window.desktop_actions, "reset_permissions", lambda: opened.append("reset") or True)
     monkeypatch.setattr(window.last_session, "save", lambda _: None)
     monkeypatch.setattr(bridge_mod, "ClaudeBridge", FakeBridge)
 
@@ -194,7 +205,7 @@ def open_settings(main):
 def test_settings_say_whether_macos_lets_it_see_the_screen(make_window):
     main = make_window()
     open_settings(main)
-    assert "Ver la pantalla" in labels(main.settings)
+    assert "Ver y actuar" in labels(main.settings)
     assert main.settings.screen_status.text() == "falta permiso"
     make_window.access["granted"] = True
     main.header.settings.setChecked(False)
@@ -226,4 +237,94 @@ def test_linux_has_no_screen_permission(make_window, monkeypatch):
     main = make_window(platform="linux")
     monkeypatch.setattr(window.active_window, "screen_access", lambda: pytest.fail("asked macOS"))
     open_settings(main)
-    assert "Ver la pantalla" not in labels(main.settings)
+    assert "Grabación de pantalla:" not in labels(main.settings)  # nothing to grant to see the screen
+
+
+# ------------------------------------------------------------ Ajustes > Ver y actuar: Accesibilidad (macOS)
+def test_settings_say_whether_macos_lets_it_press_keys(make_window):
+    main = make_window()
+    open_settings(main)
+    assert main.settings.accessibility_status.text() == "falta permiso"
+    make_window.access["accessibility"] = True
+    main.header.settings.setChecked(False)
+    open_settings(main)
+    assert main.settings.accessibility_status.text() == "concedido"
+
+
+def test_the_accessibility_button_asks_first_and_then_opens_the_settings(make_window):
+    main = make_window()
+    open_settings(main)
+    assert main.settings.accessibility_button.text() == "Abrir Ajustes"
+    assert make_window.opened == []  # looking at Ajustes asks macOS for nothing
+    main.settings.accessibility_button.click()
+    assert make_window.opened == ["ask-ax", "open-ax"]
+
+
+def test_resetting_the_permissions_needs_two_clicks_and_asks_for_both_again(make_window):
+    main = make_window()
+    open_settings(main)
+    main.settings.reset_button.click()
+    assert main.settings.reset_button.text() == "¿Seguro? Confirmar" and make_window.opened == []
+    main.settings.reset_button.click()
+    assert make_window.opened == ["reset", "ask", "ask-ax"]  # forgotten, then asked again
+    assert main.settings.reset_button.text() == "Restablecer permisos"
+
+
+# ------------------------------------------------------------ Ajustes > Ver y actuar: ydotool (Linux)
+def test_linux_settings_say_whether_typing_in_other_apps_is_ready(make_window):
+    main = make_window(platform="linux")
+    open_settings(main)
+    assert "Ver y actuar" in labels(main.settings) and "Escribir en otras apps:" in labels(main.settings)
+    assert main.settings.typing_status.text() == "sin activar"
+    assert main.settings.typing_button.text() == "Activar"
+    make_window.access["typing"] = True
+    main.header.settings.setChecked(False)
+    open_settings(main)
+    assert main.settings.typing_status.text() == "listo"
+
+
+def test_the_activate_button_runs_the_pkexec_setup_once(make_window, monkeypatch):
+    main = make_window(platform="linux")
+    open_settings(main)
+    started = []
+    monkeypatch.setattr(window.desktop_actions, "start_activation", lambda done: started.append(done) or object())
+    main.settings.typing_button.click()
+    main.settings.typing_button.click()  # disabled while the password window is open
+    assert len(started) == 1
+    assert main.settings.typing_status.text() == "activando…" and not main.settings.typing_button.isEnabled()
+    make_window.access["typing"] = True
+    started[0](True, "")
+    assert main.settings.typing_status.text() == "listo" and main.settings.typing_button.isEnabled()
+
+
+def test_a_failed_setup_says_why(make_window, monkeypatch):
+    main = make_window(platform="linux")
+    open_settings(main)
+    started = []
+    monkeypatch.setattr(window.desktop_actions, "start_activation", lambda done: started.append(done) or object())
+    main.settings.typing_button.click()
+    started[0](False, "ydotoold no creó su socket")
+    assert main.settings.typing_status.text() == "sin activar"
+    assert "ydotoold no creó su socket" in labels(main.settings)
+    assert main.settings.typing_button.isEnabled()
+
+
+def test_macos_has_no_ydotool_row(make_window):
+    main = make_window()
+    open_settings(main)
+    assert "Escribir en otras apps:" not in labels(main.settings)
+
+
+# ------------------------------------------------------------ captures without the panel
+def test_the_window_hides_for_a_capture_and_comes_back(make_window, monkeypatch):
+    from claude_panel.ui import capture_cover
+
+    monkeypatch.setattr(capture_cover, "HIDE_SETTLE_MS", 10)
+    main = make_window()
+    bridge = main.bridge
+    main.show()
+    bridge.capture_privacy.emit(True, None)  # queued, as from the asyncio thread
+    assert wait_for(lambda: bridge.hidden_answers == [True])
+    assert not main.isVisible()
+    bridge.capture_privacy.emit(False, None)
+    assert wait_for(main.isVisible)

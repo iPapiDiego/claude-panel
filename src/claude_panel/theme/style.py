@@ -10,7 +10,8 @@ def stylesheet(chevron: Path) -> str:
     return f"""
 * {{ font-family: '{ui_family()}'; }}
 QFrame#card {{ background: {BG}; border: 1px solid #3b3a36; border-radius: {RADIUS}px; }}
-QDialog#about {{ background: {BG}; }}
+QDialog#about, QDialog#bypass {{ background: {BG}; }}
+QDialog#bypass QCheckBox {{ color: {TEXT}; }}
 QFrame#header {{ background: transparent; border: none; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 2px; }}
@@ -62,6 +63,7 @@ QPushButton#danger {{ background: transparent; color: #ff9f8f; border: 1px solid
     padding: 6px 14px; font-weight: 600; }}
 QPushButton#danger:hover {{ background: #3b2a26; }}
 QPushButton:disabled {{ color: #66655f; }}
+QDialog#bypass QPushButton#danger:disabled {{ color: #66655f; border-color: {BORDER}; }}
 QListWidget {{ background: transparent; border: none; color: {TEXT}; outline: none; padding: 6px 10px; }}
 QListWidget::item {{ padding: 10px 12px; border-radius: 10px; margin: 1px 0; }}
 QListWidget::item:hover {{ background: {FIELD}; }}

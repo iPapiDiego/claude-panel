@@ -49,8 +49,16 @@ def test_no_steam(tmp_path):
 
 
 MARK = ".claude-panel-managed"
-LINUX_SKILLS = {"organizar-documentos", "kde-plasma", "fedora-paquetes", "juegos", "protondb", "diagnostico"}
-MACOS_SKILLS = {"organizar-documentos", "macos-ajustes", "homebrew", "diagnostico"}
+LINUX_SKILLS = {
+    "organizar-documentos",
+    "apps-y-documentos",
+    "kde-plasma",
+    "fedora-paquetes",
+    "juegos",
+    "protondb",
+    "diagnostico",
+}
+MACOS_SKILLS = {"organizar-documentos", "apps-y-documentos", "macos-ajustes", "homebrew", "diagnostico"}
 
 
 def make_skill(root, group, name):

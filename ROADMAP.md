@@ -16,8 +16,8 @@ para que un agente las aplique **una por una**.
 
 - **Permisos:** las herramientas nuevas pasan por `can_use_tool`, igual que las de
   Claude Code. El modo de permisos lo elige el usuario (candado del compositor); la app
-  arranca en `default` y Bypass nunca se guarda. No metas herramientas propias en
-  `allowed_tools`. `tests/test_bridge_permissions.py` debe seguir pasando.
+  arranca en `default`, salvo un Bypass que el usuario aceptó recordar en su advertencia.
+  No metas herramientas propias en `allowed_tools`. `tests/test_bridge_permissions.py` debe seguir pasando.
 - **Root con pkexec:** si algo necesita root, se ejecuta con `pkexec` y KDE pide la
   contraseña en su ventana. Nunca `sudo`, nunca guardar ni pedir contraseñas.
 - **Capas:** `core/` no importa QtWidgets, `ui/` no habla con el SDK y los comandos del
@@ -168,6 +168,65 @@ continua: nada se captura sin un mensaje tuyo o una petición de Claude. En Fedo
 - La etiqueta `v0.7.0` la crea el usuario (`docs/publicar-version.md`).
 - Pendiente de la fase: en Fedora, la captura de «ventana activa» se recorta de la pantalla, así que el panel (siempre
   encima) sale si la tapa, aunque la descripción de `look_at_screen` dice que nunca.
+
+### [x] V5. Permiso global recordado (Bypass) (2026-12-08; sale en la 0.8.0)
+- Advertencia propia (`ui/components/bypass_dialog.py`) con casilla obligatoria y «Recordarlo al abrir la app»;
+  `core/prefs.py:startup_mode` restaura Bypass solo con `bypass_accepted`, y el chat lo avisa al abrir.
+- **Criterios:** probado con pruebas y capturas offscreen. Falta probarlo en la app instalada (macOS) y en Fedora.
+- No se publicó una 0.7.1: V5 sale junto con la fase W, en la 0.8.0.
+
+---
+
+## Fase W · Agente en el escritorio (0.8.0)
+
+Claude actúa en las apps, y los permisos de macOS dejan de perderse al actualizar. Incluye V5 (Bypass recordado,
+arriba): preguntaba a cada paso. Todo sale junto en la 0.8.0.
+
+### [x] X1. Acciones en las apps (macOS y Linux) (2026-12-09)
+- `system/desktop_actions.py` (comandos puros por plataforma y las corrutinas que los ejecutan) y las herramientas
+  `type_text`, `press_keys` y `whatsapp_send` del servidor «panel». macOS: un `osascript` por acción, con espera
+  de 2 s como máximo comprobando que la app está al frente; Linux: `ydotool`, `wl-copy`/`wl-paste` y un script de
+  KWin de un solo uso (`kwin_watch.run_once`). Una tarjeta por acción en «Preguntar»; solas en Auto y Bypass; el ojo
+  no las aprueba.
+- Ajustes › «Ver y actuar»: Accesibilidad y «Restablecer permisos» (`tccutil`) en macOS; «Escribir en otras apps» y
+  «Activar» (script con `pkexec`) en Linux. `scripts/install/linux.sh` avisa de `ydotool` y `wl-clipboard`.
+  Skill `apps-y-documentos`.
+- **Criterios:** probado en el Mac con TextEdit (texto con comillas, `\`, saltos de línea, unicode y emoji; el
+  portapapeles vuelve a como estaba; ~0,85 s por acción). Falta probar en Fedora/KDE (KWin, `ydotoold`, `pkexec`,
+  WhatsApp Web) y en el Mac la búsqueda en Contactos y WhatsApp real.
+
+### [x] X3. Firma estable en macOS (2026-12-09)
+- `scripts/make-signing-cert.sh` (certificado autofirmado de firma de código, una vez, en
+  `~/.config/claude-panel/signing/`), firma con identidad en `scripts/build-dmg.sh` (ad hoc y aviso si no hay),
+  llavero temporal en `.github/workflows/release.yml` con los secretos `MACOS_SIGN_P12` y `MACOS_SIGN_PASSWORD`, y
+  la sección «Firma estable» de `docs/publicar-version.md`.
+- **Criterios:** dos builds firmados con el mismo certificado dan el mismo requisito designado (`certificate leaf`),
+  comprobado con un certificado y un llavero temporales. `system/updater.py` no cambia (solo verifica la integridad).
+  Falta que el usuario cree el certificado y suba los secretos, y probar el flujo en GitHub Actions; la primera
+  actualización a la versión firmada todavía pedirá los permisos una vez.
+
+### [x] X2. Pulido y bugs (2026-12-09)
+- «Detener» mientras se obtiene el contexto del escritorio (o se conecta) cancela el mensaje (`ClaudeBridge._stops`,
+  mismo patrón que `_conversation`; emite `finished("")`). Las capturas de Linux y las de pantalla completa en macOS
+  ocultan el panel unos 300 ms y lo devuelven a su sitio sin quitar el teclado (`ui/capture_cover.py`, señal
+  `capture_privacy` en cola). La línea «ToolSearch {…}» ya no sale en el chat: `core/tools.py:INTERNAL_TOOLS` filtra
+  las herramientas internas del CLI, también al reabrir un chat. Todas las tarjetas de «Preguntar» dicen en español qué
+  van a hacer (`permission_title`). README: permisos de macOS y de Linux (`ydotool`) y para qué sirve cada uno.
+- **Criterios:** probado con pruebas (`tests/test_bridge_stop.py`, `test_capture_cover.py`,
+  `test_bridge_internal_tools.py`). Falta probarlo en la app real: ocultar y devolver el panel en el Mac y en
+  Fedora/KDE (minimizar y desminimizar con KWin sin robar el foco; en Wayland se oculta aunque no se solape, porque
+  la app no sabe dónde está su ventana).
+
+---
+
+### [x] X4. Versión 0.8.0, ROADMAP y documentación final (2026-12-09)
+- `pyproject.toml` en 0.8.0 (V5 ya no es una 0.7.1). `CLAUDE.md`: reglas de permisos de las acciones
+  (`type_text`, `press_keys`, `whatsapp_send`) y `tests/test_docs.py` las comprueba como a las demás herramientas
+  `mcp__panel__*`. `docs/decisiones.md` y `docs/arquitectura.md`: firma estable con certificado autofirmado (ad hoc
+  como respaldo). `scripts/uninstall/linux.sh` y el README explican cómo quitar el servicio `claude-panel-ydotoold`
+  (necesita root: comando con `pkexec`).
+- **Criterios:** `ruff` y `pytest -m ""` en verde. Pendiente del usuario: crear el certificado y subir los secretos,
+  commit único, etiqueta `v0.8.0` y las pruebas en la app instalada y en Fedora que dejan X1–X3.
 
 ---
 
@@ -324,6 +383,34 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 - `claude-agent-sdk` va en el venv del usuario o vendorizado: decídelo y documéntalo en
   `docs/decisiones.md`.
 - Workflow de GitHub Actions que construye el RPM al crear un tag `v*`.
+
+---
+
+## Fase futura · Agente completo para los 3 sistemas
+
+Ideas para después de la 0.8.0. Aquí solo está la descripción: nada de esto está empezado.
+
+### [ ] F1. Versión de Windows
+- Tercer valor de `config.PLATFORM` (`windows`) y su rama en cada módulo de `system/`: ventana activa, captura,
+  notificaciones, abrir y ocultar la ventana desde la bandeja del sistema, y root con la ventana de permisos de
+  Windows (nunca guardar ni pedir contraseñas).
+- Teclado y portapapeles para `type_text`, `press_keys` y `whatsapp_send` (la app de WhatsApp o WhatsApp Web).
+- Instalador y paquete (`scripts/install/windows.ps1`, un `.exe` o `.msi`), actualizaciones, CI en `windows-latest`
+  y skills en `templates/skills/windows/`.
+- **Criterios:** las mismas reglas de permisos que en los otros dos sistemas, con las mismas pruebas.
+
+### [ ] F2. Varios proveedores de modelos
+- Una capa de «proveedores» entre `ClaudeBridge` y el modelo, para usar otros además de Claude: GPT (por ejemplo para
+  generar imágenes), Gemini, DeepSeek y OpenCode.
+- Cada proveedor declara qué sabe hacer (texto, imágenes, herramientas) y cómo se inicia sesión. Los permisos no
+  cambian: siguen pasando por `_ask_permission`, sin importar quién pide la herramienta. Las claves, si hacen falta,
+  van al llavero del sistema, nunca a `prefs.json`.
+- **Criterios:** sin un proveedor configurado, la app funciona como hoy.
+
+### [ ] F3. Elegir el modelo por tarea
+- Cada tipo de tarea (conversar, programar, mirar la pantalla, generar imágenes, resúmenes) puede usar un modelo
+  distinto, con uno por defecto y un ajuste para cambiarlo. Depende de F2.
+- **Criterios:** el modelo usado se ve en el chat, y el cambio de modelo no pierde la conversación.
 
 ---
 

@@ -2,6 +2,10 @@ venv/
 # scripts/build-dmg.sh
 /build/
 /dist/
+# signing certificate: scripts/make-signing-cert.sh leaves it in ~/.config/claude-panel/signing, outside the repo
+/signing/
+*.p12
+*.pfx
 __pycache__/
 *.egg-info/
 .pytest_cache/

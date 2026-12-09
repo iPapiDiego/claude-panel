@@ -38,7 +38,64 @@ scripts/build-dmg.sh   # dist/claude-panel-X.Y.Z-arm64.dmg y .sha256 (build/ y d
 ```
 
 Hace lo mismo que el flujo: entorno aparte en `build/venv` (Python 3.12 de `uv`, PyInstaller fijado), la app,
-firma ad hoc, prueba `--self-test` y el `.dmg`. Necesita una Mac con Apple silicon y `uv`.
+firma (con el certificado de la sección siguiente si lo tienes; si no, ad hoc y te avisa), prueba `--self-test` y el
+`.dmg`. Al firmar muestra el requisito designado (`codesign -d -r-`). Necesita una Mac con Apple silicon y `uv`.
+
+## Firma estable
+
+macOS recuerda los permisos de una app (Grabación de pantalla, Accesibilidad…) por el **requisito designado** de su
+firma. Con la firma ad hoc ese requisito es el `cdhash` del build, que cambia en cada versión: tras cada
+actualización macOS pide los permisos otra vez. Con un certificado propio el requisito es siempre el mismo
+(`identifier "io.github.claudepanel" and certificate leaf = H"…"`) y los permisos se conservan. No es una firma de
+Apple (no quita el aviso de «desarrollador no identificado»); solo hace estable la identidad de la app.
+
+**Una sola vez**, en tu Mac:
+
+1. Crea el certificado (autofirmado, firma de código, 10 años; usa `openssl`, sin `sudo` y sin tocar tu llavero):
+
+   ```bash
+   scripts/make-signing-cert.sh
+   ```
+
+   Deja `claude-panel-signing.p12` y `password.txt` en `~/.config/claude-panel/signing/` (fuera del repo, con permisos
+   600; `.gitignore` además ignora `*.p12` y `/signing/`). Si ya existen no los cambia. **Guarda una copia** (gestor de
+   contraseñas): con otro certificado el requisito cambia y macOS vuelve a pedir los permisos una vez.
+2. Para firmar en tu Mac, impórtalo en el llavero (el script imprime el comando exacto):
+
+   ```bash
+   security import ~/.config/claude-panel/signing/claude-panel-signing.p12 \
+     -k ~/Library/Keychains/login.keychain-db -P "$(cat ~/.config/claude-panel/signing/password.txt)" -T /usr/bin/codesign
+   ```
+
+   `scripts/build-dmg.sh` firma con la identidad «Claude Panel Self-Signed», o con la que digas en
+   `CLAUDE_PANEL_SIGN_IDENTITY` (si la pides y no está, falla en vez de firmar ad hoc).
+3. Para que el Release salga firmado, sube el certificado como secretos del repositorio:
+
+   ```bash
+   base64 -i ~/.config/claude-panel/signing/claude-panel-signing.p12 | gh secret set MACOS_SIGN_P12
+   gh secret set MACOS_SIGN_PASSWORD < ~/.config/claude-panel/signing/password.txt
+   ```
+
+**Qué hace el flujo `Release`:**
+
+- Con los dos secretos: crea un llavero temporal, importa el `.p12`, firma con él (`CLAUDE_PANEL_REQUIRE_SIGNATURE=1`:
+  si la identidad no aparece, el build falla en vez de bajar a ad hoc) y borra el llavero al final, también si algo falló
+  (`if: always()`). Los secretos solo llegan a los dos pasos que los necesitan.
+- Sin ellos: firma ad hoc y deja un aviso (`::warning::`) en el resumen de la ejecución. El Release sale igual.
+
+**La primera actualización a la versión firmada todavía pedirá los permisos una vez**: la app instalada tiene la firma
+ad hoc, y para macOS la firmada es otra app. A partir de esa versión, mientras uses el mismo certificado, ya no se
+vuelven a pedir. Si un permiso viejo no se aplica, restablécelo con `tccutil reset ScreenCapture io.github.claudepanel`
+(y `Accessibility` si hace falta).
+
+Para comprobar que dos builds comparten requisito:
+
+```bash
+codesign -d -r- "build/dist/Claude Panel.app" 2>&1 | grep designated   # debe decir «certificate leaf», no «cdhash»
+```
+
+El actualizador de la app (`system/updater.py`) no cambia: solo comprueba que la copia descargada esté completa
+(`codesign --verify --deep --strict`), y eso vale con cualquier firma.
 
 ## Probar una actualización sin publicar nada
 
