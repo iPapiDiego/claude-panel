@@ -188,6 +188,7 @@ def test_the_dbus_endpoint_is_only_for_linux(qapp, monkeypatch, platform, create
 
     class FakeDBus(QObject):
         position_changed = Signal(str)
+        command_requested = Signal(str)
 
         def __init__(self, parent):
             super().__init__(parent)

@@ -74,5 +74,6 @@ def main() -> None:
         from claude_panel.system import kwin_watch
 
         kwin_watch.start(app, window.window_dbus)  # which window is in front, for Claude
+        app.aboutToQuit.connect(window.shutdown)  # «Salir» in the tray menu: no close event comes
         window.show()
     sys.exit(app.exec())

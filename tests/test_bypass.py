@@ -79,6 +79,7 @@ def make_window(qapp, monkeypatch):
 
     class FakeDBus(QObject):
         position_changed = Signal(str)
+        command_requested = Signal(str)
 
     class ModeBridge(FakeBridge):
         def __init__(self, model, effort, mode, session_id=None):

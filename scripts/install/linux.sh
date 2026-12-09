@@ -138,13 +138,25 @@ Terminal=false
 Categories=Utility;
 StartupNotify=false
 X-KDE-Shortcuts=Meta+C
+Actions=new-chat;settings;quit;
+
+[Desktop Action new-chat]
+Name=Nuevo chat
+Icon=list-add
+Exec=$ROOT/scripts/toggle.sh new-chat
+
+[Desktop Action settings]
+Name=Ajustes
+Icon=configure
+Exec=$ROOT/scripts/toggle.sh settings
+
+[Desktop Action quit]
+Name=Cerrar Claude
+Icon=application-exit
+Exec=$ROOT/scripts/toggle.sh quit
 EOF
 kwriteconfig6 --file kglobalshortcutsrc --group services --group claude-panel.desktop --key _launch "Meta+C"
 kbuildsycoca6 >/dev/null 2>&1 || true
-# The panel icon applet keeps its own copy of the .desktop file: keep it in sync.
-for copy in "$HOME/.local/share/plasma_icons"/claude-panel*.desktop; do
-  [ -f "$copy" ] && sed -i -e "s|^Exec=.*|Exec=$ROOT/scripts/toggle.sh|" -e "s|^Icon=.*|Icon=$ICONS_DIR/claude-panel-icon.svg|" "$copy"
-done
 ok "lanzador instalado"
 
 echo "== Regla de ventana de KWin (encima, sin barra de tareas)"
@@ -162,9 +174,19 @@ if [ -z "$LIST" ]; then  # an old file has only count: its rules are the groups 
   COUNT=$(general count)
   for ((i = 1; i <= ${COUNT:-0}; i++)); do LIST="${LIST:+$LIST,}$i"; done
 fi
+# Plasma 6.8 keeps the list in Order: KWin reads it when there is no rules/count, and rewrites Order from
+# what it read. So Order is the list KWin reads only when the old keys are gone, and the list written
+# back must keep every rule of both (a rule left out is deleted).
+ORDER=$(general Order)
+READ_LIST="$LIST"
+[ -z "$LIST" ] && READ_LIST="$ORDER"
+IFS=, read -ra ORDERED <<< "$ORDER"
+for id in "${ORDERED[@]}"; do
+  case ",$LIST," in *",$id,"*) ;; *) LIST="${LIST:+$LIST,}$id" ;; esac
+done
 UNLISTED=""  # our rules that KWin is not reading
 for id in $IDS; do
-  case ",$LIST," in *",$id,"*) ;; *) UNLISTED="$UNLISTED $id" ;; esac
+  case ",$READ_LIST," in *",$id,"*) ;; *) UNLISTED="$UNLISTED $id" ;; esac
 done
 if [ -n "$IDS" ] && [ -z "$UNLISTED" ]; then
   ok "ya existía"
@@ -183,27 +205,38 @@ else
     rule skippager true; rule skippagerrule 2
     DONE="regla creada"
   fi
-  for id in $UNLISTED; do LIST="${LIST:+$LIST,}$id"; done
+  for id in $UNLISTED; do
+    case ",$LIST," in *",$id,"*) ;; *) LIST="${LIST:+$LIST,}$id" ;; esac
+  done
   set_general rules "$LIST"
+  [ -n "$ORDER" ] && set_general Order "$LIST"
   COMMAS=${LIST//[^,]/}
   set_general count "$((${#COMMAS} + 1))"
   qdbus-qt6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   ok "$DONE"
 fi
 
-echo "== Botón en la barra superior"
-read -rp "  ¿Agregar el icono de Claude a la barra de arriba? [S/n] " answer
-if [[ ! "$answer" =~ ^[nN] ]]; then
-  qdbus-qt6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
-    var ps = panels(), p = ps[0];
-    for (var i = 0; i < ps.length; i++) if (ps[i].location == 'top') p = ps[i];
-    var w = p.addWidget('org.kde.plasma.icon');
-    w.currentConfigGroup = ['General'];
-    w.writeConfig('url', 'file://$DESKTOP');
-    w.writeConfig('localPath', '$DESKTOP');
-  " >/dev/null && ok "icono agregado al final de la barra (muévelo en modo edición si quieres)"
+echo "== Icono en la bandeja del sistema"
+# While the app runs, its icon is in the system tray (click: open / hide; right click: menu), as in
+# the macOS menu bar. Older versions put a launcher in the top bar: take it out, with its copies.
+REMOVED=$(qdbus-qt6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+  var n = 0;
+  panels().forEach(function (p) {
+    p.widgets('org.kde.plasma.icon').forEach(function (w) {
+      w.currentConfigGroup = ['General'];
+      var where = String(w.readConfig('localPath', '')) + String(w.readConfig('url', ''));
+      if (where.indexOf('claude-panel') >= 0) { w.remove(); n++; }
+    });
+  });
+  print(n);
+" 2>/dev/null || true)
+rm -f "$HOME/.local/share/plasma_icons"/claude-panel*.desktop
+if [ -n "$REMOVED" ] && [ "$REMOVED" != 0 ]; then
+  ok "lanzador viejo quitado de la barra de arriba; el icono sale en la bandeja mientras Claude está abierto"
+else
+  ok "el icono sale en la bandeja mientras Claude está abierto"
 fi
 
 echo
-echo "Listo. Abre con el icono o con Meta+C."
+echo "Listo. Abre con Meta+C (o «Claude» en el menú de aplicaciones)."
 echo "Si Meta+C no responde, cierra sesión y vuelve a entrar."

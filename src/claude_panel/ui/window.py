@@ -37,7 +37,7 @@ from claude_panel.core import history, last_session, prefs, skills, updates, win
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.memory import MemoryStore
 from claude_panel.core.usage import read_cache
-from claude_panel.system import active_window, bundle, desktop_actions, login_item, macos
+from claude_panel.system import active_window, bundle, desktop_actions, kwin_watch, login_item, macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
@@ -101,7 +101,7 @@ class MainWindow(QWidget):
         if config.PLATFORM == "macos":  # on Linux the KWin rule keeps it above
             self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setMouseTracking(True)
-        self.setMinimumSize(window_size.MIN_WIDTH + 2 * SHADOW, 460)
+        self.setMinimumSize(window_size.MIN_WIDTH + 2 * SHADOW, window_size.SMALLEST_HEIGHT + 2 * SHADOW)
         self.prefs = prefs.load()
         # The app picks its size (Ajustes > Ventana). It is docked top-right by scripts/toggle.sh
         # (KWin) on Linux and by `_place` on macOS.
@@ -120,6 +120,7 @@ class MainWindow(QWidget):
         self._closed = False  # the CLI was already stopped
         self._claude_started = False  # no CLI until the window is first shown (see showEvent)
         self._resizing: tuple | None = None  # macOS: (edges, geometry, pointer) while stretching
+        self._by_hand = False  # the user pressed an edge: the sizes that follow are theirs, not KWin's
         self._activated_at = float("-inf")  # when the window last got the focus
         self._lost_focus_at = float("-inf")  # and when it last lost it
         self.tray: Tray | None = None  # menu bar icon (macOS)
@@ -172,13 +173,14 @@ class MainWindow(QWidget):
         if config.PLATFORM == "linux":  # KWin tells us where the user left the window
             self.window_dbus = WindowDBus(self)
             self.window_dbus.position_changed.connect(self._save_position)
+            self.window_dbus.command_requested.connect(self._run_command)
         self.auth = ClaudeAuth(self)
         self.auth.status_ready.connect(self._on_account)
         self.auth.login_finished.connect(self._after_login)
         self.auth.logout_finished.connect(self.auth.check)
         activate = macos.activate_app if config.PLATFORM == "macos" else lambda: None
         self.help = help_actions.Help(self, self.auth, QDesktopServices.openUrl, activate)
-        if config.PLATFORM == "macos" and Tray.available():
+        if Tray.available():  # macOS menu bar, Plasma system tray
             self._build_menu_bar()
         if config.PLATFORM == "macos" and config.APP_BUNDLE:
             self._build_app_section()
@@ -268,10 +270,12 @@ class MainWindow(QWidget):
         root.addWidget(self.queued)
         root.addWidget(self.composer)
 
-    # ------------------------------------------------------------ menu bar (macOS)
+    # ------------------------------------------------------------ menu bar (macOS) or system tray (Linux)
     def _build_menu_bar(self) -> None:
         """With the icon, the app stays running when the window is closed."""
-        self.tray = Tray(config.APP_ICON, macos.secondary_click, macos.popup_menu, bool(config.APP_BUNDLE), self)
+        mac = config.PLATFORM == "macos"
+        click, popup = (macos.secondary_click, macos.popup_menu) if mac else (lambda: False, None)
+        self.tray = Tray(config.APP_ICON, click, popup, bool(config.APP_BUNDLE), self)
         self.tray.toggle_requested.connect(self.toggle_window)
         self.tray.open_requested.connect(self.show_window)
         self.tray.new_chat_requested.connect(self._new_chat_from_menu)
@@ -286,6 +290,9 @@ class MainWindow(QWidget):
         )
         self.tray.quit_requested.connect(self.quit_app)
         self.tray.message_clicked.connect(self._notification_clicked)
+        if not mac:
+            self.header.set_close_hint("Ocultar (sigue en la bandeja del sistema)")
+            return
         self.header.set_close_hint("Ocultar (sigue en la barra de menús)")
         QShortcut(QKeySequence(QKeySequence.Close), self, self.dismiss)  # Cmd+W
         QShortcut(QKeySequence(QKeySequence.Quit), self, self.quit_app)  # Cmd+Q
@@ -459,7 +466,10 @@ class MainWindow(QWidget):
     def show_window(self) -> None:
         if not self.isVisible() and config.PLATFORM == "macos":
             self._place()
+        away = self.isMinimized() or not self.isVisible()
         self.showNormal()
+        if config.PLATFORM == "linux" and away:  # Wayland: an app cannot unminimize nor focus itself
+            kwin_watch.run_once(kwin_watch.show_script(os.getpid()))
         self._bring_to_front()
         self.composer.focus()
 
@@ -477,8 +487,10 @@ class MainWindow(QWidget):
             # away on the click on the icon, before telling us: one lost just now still counts.
             had_it = self.isActiveWindow() and macos.app_is_active()
             in_front = in_front and (had_it or time.monotonic() - self._lost_focus_at < CLICK_TAKES_FOCUS_S)
-        else:
-            in_front = in_front and self.isActiveWindow()
+        else:  # clicking the tray icon may take the focus too
+            in_front = in_front and (
+                self.isActiveWindow() or time.monotonic() - self._lost_focus_at < CLICK_TAKES_FOCUS_S
+            )
         if in_front:
             self._put_away()
         else:
@@ -503,16 +515,31 @@ class MainWindow(QWidget):
             self.close()
 
     def _put_away(self) -> None:
-        """The user hides the window: on macOS the keyboard goes back to the app they came from."""
-        self.hide()
+        """The user hides the window: on macOS the keyboard goes back to the app they came from.
+
+        On Linux it is minimized (the KWin rule keeps it off the taskbar): hidden, scripts/toggle.sh
+        (Meta+C) would not find it.
+        """
         if config.PLATFORM == "macos":
+            self.hide()
             macos.hide_app()
+        else:
+            self.showMinimized()
 
     def quit_app(self) -> None:
         """«Salir» and Cmd+Q. A downloaded update goes in now, if the user chose that."""
         if self.update_flow:
             self.update_flow.install_on_quit()
         QApplication.quit()
+
+    def _run_command(self, name: str) -> None:
+        """Linux: an option of the menu of the icon in the KDE top bar (scripts/toggle.sh)."""
+        if name == "new-chat":
+            self._new_chat_from_menu()
+        elif name == "settings":
+            self.show_settings()
+        elif name == "quit":
+            self.quit_app()
 
     def _new_chat_from_menu(self) -> None:
         self.show_window()
@@ -921,7 +948,7 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ screen capture
     def start_capture(self) -> None:
-        if self.tray:
+        if self.tray and config.PLATFORM == "macos":
             self.hide()  # without a Dock icon there is nowhere to minimize to
         else:
             self.showMinimized()
@@ -992,19 +1019,25 @@ class MainWindow(QWidget):
 
     def resizeEvent(self, e):
         # A size we did not ask for: the user stretched it by hand (or KWin clamped it).
-        # Keep it instead of snapping back: remember the width, and the height in "fixed" mode.
+        # Keep it instead of snapping back: remember the width, and a height stretched by hand as a
+        # fixed one ("full" and "auto" would grow it again with the next message).
         size = (self.width(), self.height())
         if self._requested_size != (0, 0) and size != self._requested_size:
             if size[0] != self._requested_size[0]:
                 self._custom_width = self.width() - 2 * SHADOW
-            if self._height_mode == "fixed":
+            if size[1] != self._requested_size[1] and (self._by_hand or self._height_mode == "fixed"):
                 self._fixed_height = self.height() - 2 * SHADOW
+                if self._height_mode != "fixed":
+                    self._height_mode = "fixed"
+                    self._save_pref("window_height", "fixed")
+                    self.settings.set_window_size(self._width_key, "fixed")
             self._requested_size = size
             self._save_size_timer.start()
         super().resizeEvent(e)
 
     def _save_position(self, text: str) -> None:
         """Saved so the window opens there again (scripts/toggle.sh on Linux, `_place` on macOS)."""
+        self._by_hand = False  # KWin says when a move or resize by the user ends
         pos = window_size.parse_position(text)
         if pos is not None and pos != tuple(self.prefs.get("window_pos") or ()):
             self._save_pref("window_pos", list(pos))
@@ -1051,6 +1084,7 @@ class MainWindow(QWidget):
     def mousePressEvent(self, e):
         edges = self._edges(e.position().toPoint())
         if e.button() == Qt.LeftButton and edges and self.windowHandle():
+            self._by_hand = True
             if config.PLATFORM == "macos":  # startSystemResize does nothing there
                 self._resizing = (edges, self.geometry(), e.globalPosition().toPoint())
             else:
@@ -1060,6 +1094,8 @@ class MainWindow(QWidget):
 
     def mouseReleaseEvent(self, e):
         self._resizing = None
+        if config.PLATFORM == "macos":  # on Linux KWin has the mouse until the end: see _save_position
+            self._by_hand = False
         super().mouseReleaseEvent(e)
 
     def _stretch(self, pointer) -> None:

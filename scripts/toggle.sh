@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Open / hide the Claude window (panel icon or Meta+C).
+# With an argument, an option of the icon's right-click menu: new-chat, settings or quit.
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 PIDF="${XDG_RUNTIME_DIR:-/tmp}/claude-panel.pid"
 PID=$(cat "$PIDF" 2>/dev/null)
+CMD="${1:-}"
+case "$CMD" in ""|new-chat|settings|quit) ;; *) echo "uso: $0 [new-chat|settings|quit]" >&2; exit 2 ;; esac
+
+command_app() {  # $1 = command for the running app (system/window_dbus.py)
+  qdbus-qt6 io.github.claudepanel /Window io.github.claudepanel.Window.Command "$1" >/dev/null 2>&1
+}
 
 kwin_js() {  # $1 = script name, stdin = JS code
   local js id
@@ -15,15 +22,24 @@ kwin_js() {  # $1 = script name, stdin = JS code
 }
 
 if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  if [ "$CMD" = quit ]; then
+    command_app quit
+    exit 0
+  fi
+  # opacity: a capture makes the window invisible for a moment (ui/capture_cover.py); never leave it so
+  if [ -n "$CMD" ]; then HIDE=false; else HIDE=true; fi
   kwin_js claude-panel-toggle <<JSEOF
 for (const w of workspace.windowList()) {
   if (w.pid !== $PID) continue;
-  if (workspace.activeWindow === w && !w.minimized) { w.minimized = true; }
+  w.opacity = 1;
+  if ($HIDE && workspace.activeWindow === w && !w.minimized) { w.minimized = true; }
   else { w.minimized = false; workspace.activeWindow = w; }
 }
 JSEOF
   qdbus-qt6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript claude-panel-toggle >/dev/null
+  [ -n "$CMD" ] && command_app "$CMD"
 else
+  [ "$CMD" = quit ] && exit 0  # nothing to close
   # Where the user left the window last time ("x, y"), or "null": top-right corner.
   SAVED=$(python3 - "${XDG_CONFIG_HOME:-$HOME/.config}/claude-panel/prefs.json" <<'PYEOF'
 import json, sys
@@ -84,4 +100,10 @@ JSEOF
   setsid "$ROOT/venv/bin/python" -m claude_panel \
     >"${XDG_RUNTIME_DIR:-/tmp}/claude-panel.log" 2>&1 &
   echo $! > "$PIDF"
+  if [ -n "$CMD" ]; then  # once the app answers on D-Bus
+    for _ in $(seq 50); do
+      sleep 0.2
+      command_app "$CMD" && break
+    done
+  fi
 fi

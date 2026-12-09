@@ -115,5 +115,5 @@ else
 fi
 echo "El historial de chats lo guarda Claude Code en ~/.claude y no se toca."
 echo
-echo "Falta una cosa a mano, el icono de la barra de arriba: clic derecho en el panel >"
+echo "Si una versión vieja dejó el icono de la barra de arriba, quítalo a mano: clic derecho en el panel >"
 echo "«Entrar en modo de edición», pasa el ratón por el icono de Claude y pulsa «Quitar»."

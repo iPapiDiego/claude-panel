@@ -17,6 +17,7 @@ DEFAULT_WIDTH = "compact"
 DEFAULT_HEIGHT = "fixed"
 MIN_WIDTH = WIDTHS["compact"][1]  # narrower than this the composer and the cards break
 MIN_HEIGHT = 600  # compact card height when the chat is short
+SMALLEST_HEIGHT = 436  # the shortest the user can stretch the card by hand (fixed mode)
 SCREEN_GAP = 50  # room left for the top panel and the margin below
 EDGE_GAP = 4  # below the menu bar (the card also has its transparent shadow around)
 
@@ -41,7 +42,7 @@ def target_height(mode: str, chrome: int, content: int, available: int, saved: i
         return tallest
     if mode == "auto":
         return max(MIN_HEIGHT, min(chrome + content, tallest))
-    return max(MIN_HEIGHT, min(saved, tallest))
+    return max(SMALLEST_HEIGHT, min(saved, tallest))
 
 
 def place(

@@ -1,4 +1,4 @@
-"""Menu bar icon (macOS): click to show or hide the window, right click for the menu."""
+"""Menu bar icon (macOS) or system tray icon (Linux): click to show or hide the window, right click for the menu."""
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -31,7 +31,7 @@ class Tray(QObject):
         self,
         logo: Path,
         secondary_click: Callable[[], bool],
-        popup: Callable[[Sequence[MenuEntry]], int | None],
+        popup: Callable[[Sequence[MenuEntry]], int | None] | None,
         packaged: bool = False,
         parent: QObject | None = None,
     ):
@@ -39,7 +39,7 @@ class Tray(QObject):
         self._secondary_click, self._popup = secondary_click, popup
         self._logo = QIcon(str(logo))
         self._updates = self._login = None  # only the packaged app has them
-        # What the menu has. It is never shown by Qt: `popup` shows it as a native menu.
+        # What the menu has. With `popup` (macOS) it is shown as a native menu; without it, Qt shows it.
         self.menu = QMenu()
         self._add(self.menu, "Abrir", self.open_requested)
         self._add(self.menu, "Nuevo chat", self.new_chat_requested)
@@ -57,7 +57,9 @@ class Tray(QObject):
         self._add(help_menu, "Abrir registros", self.logs_requested)
         self.menu.addSeparator()
         self._add(self.menu, "Salir", self.quit_requested)
-        self.icon = QSystemTrayIcon(template_icon(logo), self)
+        self.icon = QSystemTrayIcon(template_icon(logo) if popup else self._logo, self)
+        if popup is None:
+            self.icon.setContextMenu(self.menu)
         self.icon.setToolTip("Claude")
         self.icon.activated.connect(self._activated)
         self.icon.messageClicked.connect(self.message_clicked)
@@ -101,6 +103,8 @@ class Tray(QObject):
     def _activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.DoubleClick:
             return  # the first click already did it
+        if reason == QSystemTrayIcon.Context and self._popup is None:
+            return  # Qt already showed the menu
         if reason == QSystemTrayIcon.Context or self._secondary_click():
             actions: list[QAction] = []
             key = self._popup(self._entries(self.menu, actions))

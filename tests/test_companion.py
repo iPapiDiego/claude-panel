@@ -63,6 +63,7 @@ def make_window(qapp, monkeypatch):
 
     class FakeDBus(QObject):
         position_changed = Signal(str)
+        command_requested = Signal(str)
 
     monkeypatch.setattr(window, "WindowDBus", FakeDBus)
     monkeypatch.setattr(window.prefs, "save", lambda data: saved.update(data))

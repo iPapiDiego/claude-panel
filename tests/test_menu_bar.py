@@ -74,6 +74,16 @@ def test_the_icon_is_a_black_template(qapp):
     assert all((r, g, b) == (0, 0, 0) for r, g, b, a in colors if a)
 
 
+def test_without_a_native_popup_qt_shows_the_menu_and_a_click_toggles(qapp):
+    tray = tray_mod.Tray(config.APP_ICON, secondary_click=lambda: False, popup=None)
+    got = []
+    tray.toggle_requested.connect(lambda: got.append("toggle"))
+    assert tray.icon.contextMenu() is tray.menu
+    tray._activated(QSystemTrayIcon.Context)  # Qt (Plasma) already showed the menu
+    tray._activated(QSystemTrayIcon.Trigger)
+    assert got == ["toggle"]
+
+
 def titles(entries):
     return [(e.title, titles(e.children)) if e.children else e.title or "—" for e in entries]
 
@@ -312,7 +322,7 @@ class FakeBridge(QObject):
 def make_window(qapp, monkeypatch):
     made, saved_prefs, calls = [], {}, []
 
-    def make(platform="macos", prefs=None, can_post=False, started=None):
+    def make(platform="macos", prefs=None, can_post=False, started=None, tray=True):
         monkeypatch.setattr(config, "PLATFORM", platform)
         monkeypatch.setattr(window, "SAVE_DELAY_MS", 20)
         monkeypatch.setattr(window, "FIRST_PAINT_MS", 0)
@@ -325,7 +335,7 @@ def make_window(qapp, monkeypatch):
             monkeypatch.setattr(window.ClaudeAuth, "check", lambda _: started.append("auth status"))
             monkeypatch.setattr(window.MainWindow, "_ensure_bridge", lambda _: started.append("chat"))
             monkeypatch.setattr(window.last_session, "load", lambda: None)
-        monkeypatch.setattr(window.Tray, "available", staticmethod(lambda: True))
+        monkeypatch.setattr(window.Tray, "available", staticmethod(lambda: tray))
         monkeypatch.setattr(window.macos, "activate_app", lambda: calls.append("activate"))
         monkeypatch.setattr(window.macos, "own_the_edges", lambda view: calls.append("edges"))
         monkeypatch.setattr(window.macos, "hide_app", lambda: calls.append("hide app"), raising=False)
@@ -534,7 +544,7 @@ def test_linux_never_hides_the_app(make_window, monkeypatch):
     monkeypatch.setattr(main, "isActiveWindow", lambda: True)
     monkeypatch.setattr(window.macos, "app_is_active", lambda: False)  # not asked on Linux
     main.toggle_window()
-    assert not main.isVisible()
+    assert main.isMinimized()
     main.show()
     main.dismiss()
     assert "hide app" not in make_window.calls
@@ -607,8 +617,8 @@ def test_capture_hides_instead_of_minimizing(make_window, monkeypatch):
     assert main.isVisible() and main.pos() == QPoint(40, 50)
 
 
-def test_linux_has_no_icon_and_closes_as_before(make_window):
-    main = make_window("linux")
+def test_linux_without_a_tray_closes_as_before(make_window):
+    main = make_window("linux", tray=False)
     main._bridge = bridge = FakeBridge()
     main.show()
     assert main.tray is None and not main.windowFlags() & Qt.WindowStaysOnTopHint
@@ -617,6 +627,50 @@ def test_linux_has_no_icon_and_closes_as_before(make_window):
     assert not [s for s in main.findChildren(QShortcut)]
     main.header.close_button.click()
     assert not main.isVisible() and bridge.closed == 1
+
+
+@pytest.fixture
+def kwin(monkeypatch):
+    scripts = []
+    monkeypatch.setattr(window.kwin_watch, "run_once", lambda source: scripts.append(source) or True)
+    return scripts
+
+
+def test_linux_has_an_icon_in_the_system_tray_with_its_menu(make_window, kwin):
+    main = make_window("linux")
+    assert main.tray is not None
+    assert main.tray.icon.contextMenu() is main.tray.menu  # Plasma shows Qt's menu
+    assert not main.tray.icon.icon().isMask()  # the logo in color, not a macOS template
+    assert "bandeja" in main.header.close_button.toolTip()
+    assert not [s for s in main.findChildren(QShortcut)]
+
+
+def test_linux_the_x_puts_the_window_away_and_claude_keeps_running(make_window, kwin):
+    main = make_window("linux")
+    main._bridge = bridge = FakeBridge()
+    main.show()
+    main.header.close_button.click()
+    assert main.isMinimized() and bridge.closed == 0  # minimized: scripts/toggle.sh (Meta+C) finds it
+    assert "hide app" not in make_window.calls
+
+
+def test_linux_the_icon_brings_the_window_back_through_kwin(make_window, kwin, monkeypatch):
+    main = make_window("linux")
+    main.show()
+    main._put_away()
+    main.tray.toggle_requested.emit()
+    assert not main.isMinimized()
+    assert kwin and "w.minimized = false" in kwin[-1] and "workspace.activeWindow = w" in kwin[-1]
+    assert "w.opacity = 1" in kwin[-1]
+    monkeypatch.setattr(main, "isActiveWindow", lambda: True)
+    main.tray.toggle_requested.emit()  # in front: put away
+    assert main.isMinimized()
+
+
+def test_linux_menu_quit_quits(make_window, kwin):
+    main = make_window("linux")
+    main.tray.quit_requested.emit()
+    assert "quit" in make_window.calls
 
 
 @pytest.mark.skipif(shutil.which("osascript") is None, reason="needs the Objective-C runtime (macOS)")

@@ -1,4 +1,4 @@
-"""Resident KWin script that says which window the user has in front (Linux, Wayland).
+"""Resident KWin script that says which window the user has in front, and where the panel is (Linux, Wayland).
 
 The app loads it on start and unloads it on quit; it reports to window_dbus.SetActiveWindow.
 A kill leaves it loaded, calling nobody, until the next start replaces it. `run_once` loads a
@@ -54,6 +54,23 @@ workspace.windowRemoved.connect(function (w) {
 });
 workspace.windowActivated.connect(watch);
 watch(workspace.activeWindow);
+
+// Where our own window is: a capture only needs it out of the way when it covers what is taken.
+function reportPanel(w) {
+  const g = w.frameGeometry;
+  callDBus(SERVICE, PATH, INTERFACE, "SetPanelGeometry",
+           JSON.stringify(w.minimized ? null : { x: g.x, y: g.y, width: g.width, height: g.height }));
+}
+
+function own(w) {
+  if (!w || !w.normalWindow || String(w.resourceClass) !== APP_ID) return;
+  w.frameGeometryChanged.connect(function () { reportPanel(w); });
+  w.minimizedChanged.connect(function () { reportPanel(w); });
+  reportPanel(w);
+}
+
+workspace.windowAdded.connect(own);
+for (const w of workspace.windowList()) own(w);
 """
 
 
@@ -106,6 +123,24 @@ def unminimize_script(pid: int) -> str:
         "}\n"
         f"if (previous && previous.pid !== {int(pid)}) workspace.activeWindow = previous;\n"
     )
+
+
+def show_script(pid: int) -> str:
+    """A script that brings the windows of that process to the front: unminimized, visible, focused."""
+    return (
+        "for (const w of workspace.windowList()) {\n"
+        f"  if (w.pid !== {int(pid)}) continue;\n"
+        "  w.minimized = false; w.opacity = 1; workspace.activeWindow = w;\n"
+        "}\n"
+    )
+
+
+def opacity_script(pid: int, opacity: int) -> str:
+    """A script that makes the windows of that process invisible (0) or visible again (1).
+
+    They stay where they are, unminimized and with the keyboard where it was: only captures stop seeing them.
+    """
+    return f"for (const w of workspace.windowList()) {{ if (w.pid === {int(pid)}) w.opacity = {int(opacity)}; }}\n"
 
 
 def load() -> bool:

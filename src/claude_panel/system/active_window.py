@@ -49,6 +49,7 @@ class WindowInfo:
 
 _lock = threading.Lock()
 _kwin_window: WindowInfo | None = None
+_panel_geometry: tuple | None = None  # (x, y, width, height) of our window, as KWin last said
 
 
 def frontmost_window() -> WindowInfo | None:
@@ -79,6 +80,24 @@ def update_from_kwin(text: str) -> None:
         return  # ours: the one under it is still what matters
     with _lock:
         _kwin_window = info
+
+
+def update_panel_from_kwin(text: str) -> None:
+    """Where KWin says the panel is: {"x", "y", "width", "height"} as JSON, or null. Anything else is ignored."""
+    global _panel_geometry
+    try:
+        data = json.loads(text)
+        geometry = None if data is None else tuple(round(data[key]) for key in ("x", "y", "width", "height"))
+    except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        return
+    with _lock:
+        _panel_geometry = geometry
+
+
+def panel_geometry() -> tuple | None:
+    """(x, y, width, height) of the panel on Wayland, where the app cannot ask; None if KWin has not said."""
+    with _lock:
+        return _panel_geometry
 
 
 def describe(info: WindowInfo) -> str:

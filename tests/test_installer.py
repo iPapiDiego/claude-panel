@@ -315,7 +315,7 @@ class KWin:
             self.rules.write_text(rules)
 
     def install(self) -> str:
-        section = installer_section('echo "== Regla de ventana de KWin', 'echo "== Botón en la barra superior"')
+        section = installer_section('echo "== Regla de ventana de KWin', 'echo "== Icono en la bandeja del sistema"')
         section = section.replace("/proc/sys/kernel/random/uuid", str(self.uuid))
         env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin"}
         script = 'set -euo pipefail\nok() { echo "$*"; }\n' + section
@@ -359,7 +359,6 @@ def test_the_installer_adds_its_rule_to_the_list_kwin_reads(tmp_path, before, ru
     [
         # what the earlier installer left: the rule only in Order, which KWin does not read
         ("count=1\nrules=11111111-aaaa\nOrder=11111111-aaaa,22222222-bbbb\n", "11111111-aaaa,22222222-bbbb"),
-        ("Order=22222222-bbbb\n", "22222222-bbbb"),
     ],
 )
 def test_the_installer_repairs_a_rule_kwin_was_not_reading(tmp_path, general, rules):
@@ -372,6 +371,28 @@ def test_the_installer_repairs_a_rule_kwin_was_not_reading(tmp_path, general, ru
     text = kwin.rules.read_text()
     assert "ya existía" in kwin.install()  # running it again changes nothing
     assert kwin.rules.read_text() == text and not kwin.reconfigured()
+
+
+@pytest.mark.parametrize(
+    ("general", "rules"),
+    [
+        # Plasma 6.8 keeps the list only in Order: the other rules must stay in it (KWin drops what is not listed)
+        ("Order=11111111-aaaa\n", "11111111-aaaa,22222222-bbbb"),
+    ],
+)
+def test_the_installer_never_drops_the_rules_listed_in_order(tmp_path, general, rules):
+    kwin = KWin(tmp_path, f"{OTHER_RULE}\n{OUR_RULE}\n[General]\n{general}")
+    kwin.install()
+    assert kwin.general()["rules"] == rules and kwin.general()["Order"] == rules
+    assert kwin.ini()["11111111-aaaa"] and kwin.ini()["22222222-bbbb"]
+
+
+def test_a_rule_kwin_reads_from_order_is_left_alone(tmp_path):
+    """What broke a rule of the user: its rule was in Order, KWin read it, and the installer "repaired" it."""
+    before = f"{OTHER_RULE}\n{OUR_RULE}\n[General]\nOrder=22222222-bbbb,11111111-aaaa\n"
+    kwin = KWin(tmp_path, before)
+    assert "ya existía" in kwin.install()
+    assert kwin.rules.read_text() == before and not kwin.reconfigured()
 
 
 def test_install_and_uninstall_leave_the_rules_as_they_were(tmp_path):

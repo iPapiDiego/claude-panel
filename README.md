@@ -179,7 +179,9 @@ En otro Linux, o sin KDE Plasma, el instalador no toca nada (`--force` lo intent
 
 ### En Fedora
 
-Se abre con el icono de la barra o con **Meta+C**.
+Se abre con **Meta+C** (o «Claude» en el menú de aplicaciones). Mientras está abierta, su icono está en la bandeja
+del sistema, como en la barra de menús de macOS: clic para mostrarla u ocultarla, clic derecho para el menú (Nuevo chat,
+Ajustes, Salir). La ✕ solo la oculta; para cerrarla del todo, «Salir» en ese menú.
 
 ### En macOS
 
@@ -217,7 +219,8 @@ cd ~/.local/share/claude-panel && scripts/uninstall.sh
 ```
 
 Conserva tus notas, preferencias, skills, memoria y caché; con `--purge-data` también las borra. El historial de chats lo guarda
-Claude Code en `~/.claude` y no se toca. En Fedora, el icono de la barra se quita a mano (clic derecho en el
+Claude Code en `~/.claude` y no se toca. Si instalaste una versión vieja en Fedora, el icono que
+ponía en la barra de arriba lo quita el instalador actual; si desinstalas sin actualizar, quítalo a mano (clic derecho en el
 panel → «Entrar en modo de edición» → «Quitar» sobre el icono de Claude).
 
 En Fedora, si pulsaste **Activar** en *Ajustes > Ver y actuar*, quedó instalado el servicio `claude-panel-ydotoold` (con `/etc/modules-load.d/claude-panel-uinput.conf`), que es de root: el desinstalador no usa `sudo`, así que no lo quita y te avisa con el comando. Para quitarlo, con la ventana de contraseña del sistema:

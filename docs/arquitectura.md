@@ -285,7 +285,7 @@ La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM
 | Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (la ventana de Claude Panel se aparta antes: `ui/capture_cover.py`) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
 | Notificación | `notify-send` con «Abrir» | La del icono de la barra de menús (clic: abre la ventana); si macOS no la presenta o no hay `.app`, `osascript` (los textos van como argumentos, `on run argv`) |
 | Iniciar sesión | Konsole; la app espera a que se cierre | Terminal.app con un `.command` en una carpeta temporal privada; la app consulta `claude auth status` cada 3 s (máximo 5 min) |
-| Abrir / ocultar | `toggle.sh` (pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
+| Abrir / ocultar | Icono de la bandeja del sistema (minimiza; vuelve con un script de KWin, `kwin_watch.show_script`) y `toggle.sh` (Meta+C: pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
 | Posición de la ventana | D-Bus + KWin | La app la coloca y la guarda (`window_size.place`) |
 | Carpetas lentas | `/proc/self/mounts` | `mount`, `~/Library/CloudStorage/*` y `~/Library/Mobile Documents` |
 

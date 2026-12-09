@@ -12,7 +12,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QWidget
 
 from claude_panel import config
-from claude_panel.system import kwin_watch
+from claude_panel.system import active_window, kwin_watch
 from claude_panel.system.capture import rects_overlap
 
 HIDE_SETTLE_MS = 300  # the window needs this long to be gone from the screen before the capture
@@ -25,6 +25,7 @@ class CaptureCover(QObject):
         super().__init__(window)
         self._window = window
         self._away = False  # we hid it: only then do we show it again
+        self._faded = False  # Linux: hidden by making it invisible through KWin, not by minimizing it
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(lambda: self.hidden.emit(True))
@@ -41,7 +42,11 @@ class CaptureCover(QObject):
         if not window.isVisible() or window.isMinimized():
             return False
         if config.PLATFORM != "macos":
-            return True  # on Wayland the app cannot tell where its window is: if it is shown, it may cover
+            # On Wayland only KWin knows where the panel is (system/kwin_watch.py tells us)
+            panel = active_window.panel_geometry()
+            if panel is None or region is None:  # unknown, or the whole desktop: it may cover
+                return True
+            return rects_overlap(panel, region)
         panel = window.frameGeometry().getRect()
         target = region or QGuiApplication.primaryScreen().geometry().getRect()  # screencapture -m
         return rects_overlap(panel, target)
@@ -53,8 +58,10 @@ class CaptureCover(QObject):
         self._away = True
         if config.PLATFORM == "macos":
             self._window.hide()  # Qt keeps where it was
+        elif kwin_watch.run_once(kwin_watch.opacity_script(os.getpid(), 0)):
+            self._faded = True  # invisible for a moment: no minimize animation, nothing moves
         else:
-            self._window.showMinimized()  # KWin keeps where it was; hide() would place it again
+            self._window.showMinimized()  # without KWin scripts; hide() would place it again
         self._timer.start(HIDE_SETTLE_MS)
 
     def restore(self) -> None:
@@ -62,6 +69,10 @@ class CaptureCover(QObject):
         if not self._away:
             return
         self._away = False
+        if self._faded:
+            self._faded = False
+            kwin_watch.run_once(kwin_watch.opacity_script(os.getpid(), 1))
+            return
         window = self._window
         window.setAttribute(Qt.WA_ShowWithoutActivating, True)  # the user's app keeps the keyboard
         try:

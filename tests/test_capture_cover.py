@@ -102,15 +102,72 @@ def test_a_panel_that_is_already_hidden_is_not_touched(panel, monkeypatch):
     assert not panel.widget.isVisible() and panel.answers == [False]  # the user had hidden it
 
 
-def test_linux_minimizes_and_restores_through_kwin_without_stealing_the_keyboard(panel, monkeypatch):
+def test_opacity_script_fades_only_our_windows():
+    script = kwin_watch.opacity_script(4321, 0)
+    assert "w.pid === 4321" in script and "w.opacity = 0" in script
+    assert "w.opacity = 1" in kwin_watch.opacity_script(4321, 1)
+
+
+def test_the_kwin_watch_reports_where_the_panel_is():
+    script = kwin_watch.script()
+    assert "SetPanelGeometry" in script and "windowAdded" in script
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('{"x": 1986.4, "y": 34, "width": 574, "height": 1000}', (1986, 34, 574, 1000)),
+        ("null", None),
+        ("{roto", "unchanged"),
+        ('{"x": 1}', "unchanged"),
+    ],
+)
+def test_panel_geometry_from_kwin(monkeypatch, text, expected):
+    monkeypatch.setattr(active_window, "_panel_geometry", (5, 5, 5, 5))
+    active_window.update_panel_from_kwin(text)
+    assert active_window.panel_geometry() == ((5, 5, 5, 5) if expected == "unchanged" else expected)
+
+
+def test_linux_fades_the_panel_through_kwin_without_minimizing_it(panel, monkeypatch):
     monkeypatch.setattr(config, "PLATFORM", "linux")
-    panel.cover.handle(True, (10, 10, 50, 50))  # Wayland does not tell the panel's place: shown = may cover
+    monkeypatch.setattr(active_window, "_panel_geometry", (0, 0, 300, 300))
+    panel.cover.handle(True, (10, 10, 50, 50))  # under the panel
+    assert not panel.widget.isMinimized() and panel.widget.isVisible()  # no close-and-open animation
+    assert len(panel.kwin) == 1 and "w.opacity = 0" in panel.kwin[0]
+    assert wait_for(lambda: panel.answers == [True])
+    panel.cover.handle(False, None)
+    assert len(panel.kwin) == 2 and "w.opacity = 1" in panel.kwin[1]
+    assert "activeWindow" not in panel.kwin[1]  # the keyboard stays where the user has it
+
+
+def test_linux_leaves_a_panel_that_is_not_over_the_captured_window(panel, monkeypatch):
+    monkeypatch.setattr(config, "PLATFORM", "linux")
+    monkeypatch.setattr(active_window, "_panel_geometry", (2000, 30, 500, 1000))
+    panel.cover.handle(True, (0, 30, 1900, 1000))
+    assert panel.answers == [False] and panel.kwin == []
+    panel.cover.handle(False, None)
+    assert panel.kwin == []
+
+
+@pytest.mark.parametrize(("geometry", "region"), [(None, (0, 0, 50, 50)), ((2000, 30, 500, 1000), None)])
+def test_linux_steps_aside_when_it_cannot_know_or_the_whole_screen_is_taken(panel, monkeypatch, geometry, region):
+    monkeypatch.setattr(config, "PLATFORM", "linux")
+    monkeypatch.setattr(active_window, "_panel_geometry", geometry)
+    panel.cover.handle(True, region)
+    assert wait_for(lambda: panel.answers == [True])
+    assert "w.opacity = 0" in panel.kwin[0]
+
+
+def test_linux_without_kwin_minimizes_as_before(panel, monkeypatch):
+    monkeypatch.setattr(config, "PLATFORM", "linux")
+    monkeypatch.setattr(active_window, "_panel_geometry", None)
+    monkeypatch.setattr(kwin_watch, "run_once", lambda source: panel.kwin.append(source) and False)
+    panel.cover.handle(True, (10, 10, 50, 50))
     assert panel.widget.isMinimized()
     assert wait_for(lambda: panel.answers == [True])
-    assert panel.kwin == []
     panel.cover.handle(False, None)
     assert not panel.widget.isMinimized()
-    assert len(panel.kwin) == 1 and "workspace.activeWindow = previous" in panel.kwin[0]
+    assert "workspace.activeWindow = previous" in panel.kwin[-1]
 
 
 def test_restoring_before_the_settle_time_ends_cancels_the_answer(panel, monkeypatch):
