@@ -45,6 +45,8 @@ def info_plist(version: str, icon: bool) -> dict:
         "NSDesktopFolderUsageDescription": asks,
         "NSDocumentsFolderUsageDescription": asks,
         "NSDownloadsFolderUsageDescription": asks,
+        "NSScreenCaptureUsageDescription": "Claude mira tu pantalla para ayudarte con lo que tienes delante: "
+        "cuando lo apruebas o con el modo acompañar encendido. No graba de forma continua.",
     }
     if icon:
         info["CFBundleIconFile"] = ICON_NAME

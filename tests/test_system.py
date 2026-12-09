@@ -3,6 +3,7 @@
 The system programs are replaced by small shell scripts, so nothing opens on screen.
 """
 
+import asyncio
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,8 @@ import pytest
 from PySide6.QtGui import QColor, QImage
 
 from claude_panel import config
-from claude_panel.system import capture, claude_auth, notify
+from claude_panel.system import active_window, capture, claude_auth, notify
+from claude_panel.system.active_window import WindowInfo
 from conftest import program, settle, wait_for
 
 
@@ -40,6 +42,112 @@ def test_mac_capture(qapp, tmp_path, monkeypatch, cancelled):
     assert (flags, interactive) == ("-i", "-x") and target.endswith(".png")
     assert got[0].isNull() if cancelled else (got[0].width(), got[0].height()) == (4, 3)
     assert not Path(target).exists()
+
+
+# ------------------------------------------------------------ capture without asking
+def test_window_capture_commands():
+    info = WindowInfo("App", "", 1, window_id=42)
+    path = Path("/t/a.png")
+    command = capture.window_capture_command
+    assert command("macos", path, info, "window") == (capture.SCREENCAPTURE, ["-x", "-o", "-l", "42", "/t/a.png"])
+    assert command("macos", path, None, "screen") == (capture.SCREENCAPTURE, ["-x", "-m", "/t/a.png"])
+    for scope in ("window", "screen"):
+        assert command("linux", path, info, scope) == ("spectacle", ["-b", "-n", "-f", "-o", "/t/a.png"])
+
+
+@pytest.mark.parametrize(
+    ("geometry", "screen", "size", "rect"),
+    [
+        ((100, 50, 800, 600), (0, 0, 1920, 1080), (1920, 1080), (100, 50, 800, 600)),
+        ((100, 40, 800, 600), (0, 0, 1536, 864), (1920, 1080), (125, 50, 1000, 750)),  # scaled 125 %
+        ((2000, 0, 500, 500), (0, 0, 3840, 1080), (7680, 2160), (4000, 0, 1000, 1000)),  # 2nd screen, 200 %
+        ((-1900, 10, 100, 100), (-1920, 0, 3840, 1080), (3840, 1080), (20, 10, 100, 100)),
+        ((-50, -20, 200, 100), (0, 0, 1000, 500), (1000, 500), (0, 0, 150, 80)),  # partly outside
+        ((900, 450, 500, 500), (0, 0, 1000, 500), (1000, 500), (900, 450, 100, 50)),
+        ((2000, 0, 10, 10), (0, 0, 1000, 500), (1000, 500), None),  # outside
+        ((0, 0, 0, 10), (0, 0, 1000, 500), (1000, 500), None),
+        ((0, 0, 10, 10), (0, 0, 0, 0), (1000, 500), None),
+    ],
+)
+def test_crop_rect(geometry, screen, size, rect):
+    assert capture.crop_rect(geometry, screen, size) == rect
+
+
+def fake_grab(tmp_path, monkeypatch, platform, scope, info=None, body=None):
+    """`grab` with a fake screenshot program that writes an 40x20 image: left half red, right blue."""
+    shot = QImage(40, 20, QImage.Format_RGB32)
+    shot.fill(QColor("red"))
+    for x in range(20, 40):
+        for y in range(20):
+            shot.setPixelColor(x, y, QColor("blue"))
+    assert shot.save(str(tmp_path / "shot.png"))
+    # the file is the last argument
+    body = body or f'for last; do :; done; cp "{tmp_path}/shot.png" "$last"'
+    fake = program(tmp_path / "shooter", f'echo "$@" > "{tmp_path}/args"\n{body}')
+    monkeypatch.setattr(config, "PLATFORM", platform)
+    monkeypatch.setattr(capture, "SCREENCAPTURE" if platform == "macos" else "SPECTACLE", fake)
+    return asyncio.run(capture.grab(scope, info))
+
+
+def captured_args(tmp_path):
+    *flags, target = (tmp_path / "args").read_text().split()
+    assert not Path(target).exists() and not Path(target).parent.exists()  # nothing left behind
+    return flags
+
+
+def test_grab_mac_window(qapp, tmp_path, monkeypatch):
+    front = WindowInfo("App", "", 1, window_id=9)
+    monkeypatch.setattr(active_window, "frontmost_window", lambda: front)
+    image = fake_grab(tmp_path, monkeypatch, "macos", "window")
+    assert (image.width(), image.height()) == (40, 20)
+    assert captured_args(tmp_path) == ["-x", "-o", "-l", "9"]
+
+
+def test_grab_mac_screen_needs_no_window(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(active_window, "frontmost_window", lambda: pytest.fail("not needed"))
+    assert fake_grab(tmp_path, monkeypatch, "macos", "screen").width() == 40
+    assert captured_args(tmp_path) == ["-x", "-m"]
+
+
+def test_grab_linux_crops_the_window(qapp, tmp_path, monkeypatch):
+    # the right half of a 20x10 desktop, captured at 200 %
+    info = WindowInfo("code", "", 1, geometry=(10, 0, 10, 10), screen=(0, 0, 20, 10))
+    image = fake_grab(tmp_path, monkeypatch, "linux", "window", info)
+    assert (image.width(), image.height()) == (20, 20)
+    assert {image.pixelColor(x, 0).name() for x in range(20)} == {"#0000ff"}
+    assert captured_args(tmp_path) == ["-b", "-n", "-f", "-o"]
+
+
+def test_grab_linux_screen_is_not_cropped(qapp, tmp_path, monkeypatch):
+    assert fake_grab(tmp_path, monkeypatch, "linux", "screen").width() == 40
+
+
+@pytest.mark.parametrize(
+    ("platform", "info"),
+    [
+        ("macos", None),
+        ("macos", WindowInfo("App", "", 1)),
+        ("linux", None),
+        ("linux", WindowInfo("App", "", 1)),
+    ],
+)
+def test_grab_never_shows_more_than_the_window_asked(qapp, tmp_path, monkeypatch, platform, info):
+    monkeypatch.setattr(active_window, "frontmost_window", lambda: None)
+    assert fake_grab(tmp_path, monkeypatch, platform, "window", info) is None
+    assert not (tmp_path / "args").exists()  # nothing was captured
+    assert fake_grab(tmp_path, monkeypatch, platform, "otra cosa", info) is None  # unknown scope: the window
+
+
+def test_grab_linux_window_out_of_the_capture(qapp, tmp_path, monkeypatch):
+    info = WindowInfo("code", "", 1, geometry=(500, 0, 10, 10), screen=(0, 0, 20, 10))
+    assert fake_grab(tmp_path, monkeypatch, "linux", "window", info) is None
+
+
+@pytest.mark.parametrize("body", ["exit 1", "exit 0", "exec sleep 10"])
+def test_grab_fails_quietly(qapp, tmp_path, monkeypatch, body):
+    monkeypatch.setattr(capture, "GRAB_TIMEOUT_S", 0.3)
+    assert fake_grab(tmp_path, monkeypatch, "macos", "screen", body=body) is None
+    captured_args(tmp_path)
 
 
 # ------------------------------------------------------------ notifications

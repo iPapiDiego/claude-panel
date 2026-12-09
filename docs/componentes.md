@@ -4,9 +4,10 @@
 
 | Módulo | Qué hace |
 |---|---|
-| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `activity` (pensando / herramienta que empieza), `mode_changed`, `mode_failed`, `mcp_status`. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. Un hook `PreToolUse` (`_send_to_app`) hace que todo comando pase por `_ask_permission` (ver arquitectura). |
+| `bridge.py` · `ClaudeBridge` | Conexión con el SDK. Señales: `ready`, `turn_started`, `text_delta`, `tool_used`, `permission_requested`, `finished`, `context_usage`, `rate_limits`, `warning`, `model_failed`, `activity` (pensando / herramienta que empieza), `mode_changed`, `mode_failed`, `mcp_status`, `context_attached` (modo acompañar: el contexto que acaba de acompañar a un mensaje). `companion` activa ese modo y aprueba `look_at_screen` sin tarjeta. Si se llama a `new_session` o `resume` antes de que un mensaje llegue a salir, ese mensaje se descarta. Métodos: `send`, `answer_permission`, `stop`, `set_model`, `set_effort`, `set_permission_mode`, `request_mcp_status`, `new_session`, `resume`, `suspend` / `wake` (apaga y reanuda el CLI en reposo), `close`. Un hook `PreToolUse` (`_send_to_app`) hace que todo comando pase por `_ask_permission` (ver arquitectura). |
 | `usage.py` | `Gauge(percent, detail)`. `context_gauge`, `rate_limit_gauges` (de `RateLimitEvent`), `read_cache` (de la statusline), `reset_text`. |
-| `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). |
+| `tools.py` | `describe_tool` (comando, ruta o URL de una herramienta) y `summarize_tool` («Ejecutando  ls»). Nombres de las herramientas propias (`mcp__panel__*`) y la marca del contexto del escritorio (`with_context` / `without_context`, que `history.py` quita al listar y reabrir chats). |
+| `tools_server.py` | Servidor MCP dentro de la app con `active_context` (app, título y carpeta o URL, en texto) y `look_at_screen(scope)` (captura de la ventana o la pantalla, en JPEG de 1568 px como máximo). `desktop_context()` es la línea que usa el modo acompañar. Corren en el hilo de asyncio del bridge; si pasan sin tarjeta lo decide `ClaudeBridge._ask_permission` ([arquitectura](arquitectura.md#herramientas-propias-mcp__panel__)). |
 | `images.py` | `prepare_image(QImage) -> PreparedImage` (escala a 1568 px, PNG/JPEG en base64, miniatura) e `image_message` (mensaje para el SDK). |
 | `history.py` | `list_entries`, `load_transcript`, `messages_to_items` (transcripción a `TranscriptItem`). |
 | `last_session.py` | `load()` / `save(id)`: el último chat de esta app (`~/.local/state/claude-panel/last_session`). Al arrancar, `MainWindow._restore_last_chat` lo reabre solo si su transcripción está en `SESSION_DIR`, así nunca toma chats de otros CLI de Claude. «Nuevo chat» lo borra; `ClaudeBridge.session_changed` lo actualiza. |
@@ -26,7 +27,7 @@
 
 | Widget | Qué es | Señales / API |
 |---|---|---|
-| `Header` | Logo, título, estado y botones historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `set_close_hint(text)`, `set_update_badge(bool)` (punto de «hay versión nueva» en el icono de Ajustes), `show_chat()` |
+| `Header` | Logo, título, estado y botones ojo (modo acompañar, naranja mientras está encendido; no se bloquea cuando Claude trabaja) / historial / ajustes / nuevo / cerrar. Arrastrarla mueve la ventana. | `companion_toggled(bool)` (la ventana lo guarda en la preferencia `companion`; solo un `true` lo enciende), `history_toggled(bool)`, `settings_toggled(bool)`, `new_chat`, `close_requested`, `set_status(text, color)`, `set_close_hint(text)`, `set_update_badge(bool)` (punto de «hay versión nueva» en el icono de Ajustes), `show_chat()` |
 | `AppSection` (solo la app empaquetada) | Ajustes > Aplicación: «Abrir al iniciar sesión», «Instalar actualizaciones automáticamente», versión, «Buscar actualizaciones», aviso «Versión X disponible» con sus notas (texto plano) y «Actualizar». | `login_toggled(bool)`, `auto_update_toggled(bool)`, `check_requested`, `install_requested`, `set_start_at_login(bool)` y `set_auto_update(bool)` (no emiten), `show_available`, `show_ready`, `show_up_to_date`, `show_status`, `disable(reason)` |
 | `AboutSection` (las dos plataformas) | Ajustes > Acerca de, al final: versión, autor y botones «Acerca de…», «Notas de la versión», «Reportar un problema» y «Abrir registros». Sin app empaquetada dice cómo actualizar (`git pull && scripts/install.sh`). | `about_requested`, `release_notes_requested`, `report_requested`, `logs_requested` |
 | `AboutDialog` | «Acerca de Claude Panel»: icono, versión, autor, licencia y repositorio (enlaces), versiones y «Copiar información». | `set_info(Info)` |
@@ -37,7 +38,7 @@
 | `AttachmentStrip` | Miniaturas pendientes con ✕. | `add`, `take`, `len()` |
 | `CompactCombo` | Combo del ancho del texto elegido. | `select_data(value, quiet)` |
 | `ClaudeReply` / `ClaudeText` | Respuesta en serif con Markdown. Botones copiar al pasar el ratón. Menú contextual. | `append(delta)`, `finish()`, `raw` |
-| `UserMessage` | Burbuja oscura a la derecha con miniaturas. | `set_max_width` |
+| `UserMessage` | Burbuja oscura a la derecha con miniaturas. En modo acompañar, debajo, «👁 app — título» con el contexto que se envió (texto plano; no aparece al reabrir un chat). | `set_max_width`, `set_context(text)` |
 | `Note` | Línea gris con icono (herramienta, aviso, ajuste). | — |
 | `LoginCard` | Aviso en el chat cuando la PC no tiene sesión de Claude Code. Botón «Iniciar sesión». | `login_requested`, `reset(msg)` |
 | `ActivityIndicator` | Fila con estrella animada sobre el compositor: «Pensando…», «Ejecutando ls…», «Esperando tu permiso…» y los segundos. Se oculta cuando llega texto. | `show_activity(text)`, `stop()` |
@@ -52,10 +53,10 @@ Scroll suave: `ui/components/smooth_scroll.py` · `SmoothScroll(area)` anima la 
 
 | Vista | Qué es |
 |---|---|
-| `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
+| `ChatView` | Scroll de la conversación. `add_user_message`, `append_delta` (devuelve `True` si empieza una respuesta), `finish_reply`, `add_note`, `add_context` (bajo tu último mensaje), `load_transcript`, `show_welcome` / `hide_welcome`, `clear`. |
 | `HistoryView` | Lista de sesiones. `show_entries(entries, current_id, error)` y la señal `session_chosen(id)`. |
-| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Conectores (MCP)» con su estado. `add_section(widget)` añade al final una sección (la app empaquetada pone `AppSection`; después va `AboutSection`); `reveal(widget)` hace scroll hasta ella. | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
-| `Welcome` | Logo y «Buenas tardes, Nombre». |
+| `SettingsView` | Ajustes. Sección «Cuenta de Claude»: email, organización, plan, caducidad; botones iniciar o cambiar de cuenta y cerrar sesión (con doble clic de confirmación). Sección «Ventana» (ancho y alto). Sección «Ver la pantalla» (solo macOS): estado del permiso de «Grabación de pantalla», que se vuelve a mirar al abrir Ajustes o volver a la ventana, y botón «Abrir Ajustes» (antes pide el permiso, para que macOS ponga la app en la lista). Sección «Conectores (MCP)» con su estado. `add_section(widget)` añade al final una sección (la app empaquetada pone `AppSection`; después va `AboutSection`); `reveal(widget)` hace scroll hasta ella. | `show_status(status)`, `show_mcp(servers)`, `set_window_size`, `window_size_changed(width, height)`, `show_screen_access(bool)`, `screen_settings_requested`, `login_requested`, `logout_requested`, `mcp_refresh_requested` |
+| `Welcome` | Logo, «Buenas tardes, Nombre» y una pista de qué pedir (menciona el ojo). |
 
 ## `ui/app_updates.py` · `UpdateFlow`
 
@@ -102,10 +103,12 @@ sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, 
 - `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`, y el menú nativo: `MenuEntry`, `native_menu(entries)`, `popup_menu(entries)`.
 - `host.py`: `system_name()` para «Acerca de».
 - `logs.py`: `redirect_output(log)` y `trim(log)` (app empaquetada).
-- `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`).
+- `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`). `SetActiveWindow(json)` guarda en `active_window` la ventana que el usuario tiene delante.
+- `active_window.py`: la ventana que hay delante, sin contar el panel. `frontmost_window()` devuelve un `WindowInfo` o `None` (macOS: CoreGraphics con `ctypes`; Linux: lo último que dijo KWin, con candado porque se lee desde el hilo de asyncio). `describe(info)` la resume en una línea; `await location(info)` da la carpeta de Finder o la URL del navegador (solo macOS, `osascript`, 1,5 s como máximo). `screen_access()` y `request_screen_access()`: el permiso de «Grabación de pantalla», sin el cual macOS no da los títulos; `open_screen_settings()` abre ese apartado de Ajustes del Sistema.
+- `kwin_watch.py` (solo Linux): `start(app, endpoint)` carga el script residente de KWin `claude-panel-watch`, que avisa de la ventana activa y de sus cambios de título y posición; lo descarga al salir.
 - `bundle.py`: `BUNDLE_ID`, `APP_NAME`, `EXECUTABLE`; `info(app)` (su `Info.plist`), `is_misplaced(app)` (desde el `.dmg` o con App Translocation) e `is_writable(app)`.
 - `session_notes.py` (macOS): `write_session_notes` (crea `SESSION/CLAUDE.md` solo si falta) y `system_summary`; los usan el script de instalación y `first_run`.
 - `login_item.py` (macOS): `launch_agent(app, log)` y `set_enabled(enabled, app)`, que escribe o quita el LaunchAgent con `--hidden`.
 - `first_run.py` (macOS, app empaquetada): `setup(app, misplaced)` en cada arranque, antes de la ventana: notas si faltan y LaunchAgent la primera vez.
 - `updater.py` (macOS, app empaquetada): `Updater` (`check`, `install`, `apply`; señales `checked`, `staged`, `failed`), `stage(dmg, app, version)`, `write_swap_script`. Ver [arquitectura](arquitectura.md#actualizaciones-solo-la-app-empaquetada).
-- `capture.py`: `RegionCapture` usa `spectacle -b -n -r`; en macOS, `screencapture -i -x`. La señal `done(QImage)` lleva una imagen nula si se cancela.
+- `capture.py`: `RegionCapture` usa `spectacle -b -n -r`; en macOS, `screencapture -i -x`. La señal `done(QImage)` lleva una imagen nula si se cancela. `await grab(scope)` captura sin preguntar la ventana de delante (`"window"`) o la pantalla (`"screen"`): en macOS, `screencapture -l` o `-m`; en Linux, `spectacle -f` y recorte con `crop_rect`. Devuelve `None` si falla; nunca cambia una ventana por la pantalla entera.

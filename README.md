@@ -3,7 +3,8 @@
 Ventanita de chat con Claude para la barra superior de KDE Plasma 6 (Fedora) y la barra de menús de macOS.
 Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso
 (contexto, 5 h, semana), imágenes / captura de zona, historial y modos de permiso
-(Preguntar, Plan, Aceptar ediciones, Auto, Bypass).
+(Preguntar, Plan, Aceptar ediciones, Auto, Bypass). Además, [Claude ve tu pantalla](#claude-ve-tu-pantalla)
+cuando se lo pides o con el modo acompañar.
 
 El asistente puede trabajar en toda tu carpeta personal y tus bibliotecas de Steam, pedir
 root con `pkexec` (KDE te pide la contraseña en una ventana) y trae habilidades para KDE,
@@ -14,6 +15,32 @@ habilidades para los ajustes de macOS, Homebrew, diagnóstico y organizar docume
 Usa también tus conectores de claude.ai y los MCP que agregues con `claude mcp add --scope user`.
 
 Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC.
+
+## Claude ve tu pantalla
+
+Para trabajar juntos en un documento, un código o un ajuste sin pegar capturas a mano. Funciona en macOS y en
+Fedora KDE (Wayland). No graba ni captura de forma continua: solo se captura cuando
+Claude lo necesita para responderte.
+
+- **Qué app tienes delante:** Claude puede preguntar la app y el título de la ventana (en macOS, también la carpeta
+  de Finder o la dirección de la pestaña en Safari, Chrome, Brave, Edge y Arc). Es solo texto y no pide permiso,
+  salvo que desactives en Ajustes > Permisos los comandos de solo lectura.
+- **Mirar la pantalla:** pídele «mira mi pantalla» o «¿qué ves aquí?». Captura la ventana que tienes delante (o la
+  pantalla completa si se lo pides; en macOS, la principal) y antes **te muestra la tarjeta de permiso**. En Fedora
+  la ventana se recorta de la pantalla: lo que la tape, también el panel, sale en la imagen.
+- **Modo acompañar (el ojo de la cabecera):** encendido, cada mensaje lleva en una línea la app, el título y, en
+  macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Claude puede mirar la
+  pantalla **sin preguntar**.
+  La app recuerda el ojo al reiniciarse: apágalo si vas a tener delante algo que no quieres que vea.
+
+La imagen y el texto viajan a Claude como parte de la conversación, igual que una captura que adjuntes tú, y quedan
+en su historial. El modo de permisos del candado sigue mandando: en Bypass nada pregunta, tampoco esto.
+
+**El permiso de macOS.** Hace falta «Grabación de pantalla»: sin él, Claude no ve los títulos de las ventanas ni
+puede capturar. En *Ajustes* (de Claude Panel) > *Ver la pantalla* está el estado y el botón **Abrir Ajustes**;
+activa Claude Panel en *Privacidad y seguridad > Grabación de pantalla y audio del sistema* y vuelve a abrir la
+app. Como no tiene firma de Apple, macOS puede volver a pedirlo después de actualizar. La primera vez que consulte
+la carpeta de Finder o la dirección del navegador, macOS pregunta aparte si Claude Panel puede controlar esa app.
 
 ## Instalar en macOS
 
@@ -116,7 +143,8 @@ pedirá permiso para leer esa carpeta.
 - **Atajo de teclado:** en Atajos, un atajo con la acción «Abrir app» → Claude Panel y una tecla; en Raycast,
   un *Hotkey* para «Claude Panel». Volver a abrirla muestra u oculta la ventana.
 - **Permisos de macOS:** pulsa «Permitir» cuando pregunte por las notificaciones (hasta entonces los avisos
-  salen a nombre de «Editor de Scripts»). La captura necesita «Grabación de pantalla».
+  salen a nombre de «Editor de Scripts»). Las capturas y los títulos de las ventanas necesitan «Grabación de
+  pantalla» (ver [«Claude ve tu pantalla»](#claude-ve-tu-pantalla)).
 - **Registros:** *Ayuda > Abrir registros* (ver [«Acerca de y ayuda»](#acerca-de-y-ayuda)).
 
 ## Actualizar
@@ -160,7 +188,7 @@ src/claude_panel/
   core/        lógica: puente con el SDK, uso, imágenes, historial (sin widgets)
   ui/          components/ (piezas), views/ (pantallas), window.py (las une)
   theme/       colores, iconos y estilo
-  system/      notificaciones y captura
+  system/      notificaciones, captura y ventana activa
 scripts/       install.sh y uninstall.sh (detectan el sistema; lo de cada uno en install/ y uninstall/),
                toggle.sh (abrir/ocultar con KWin), build-dmg.sh y claude-panel.spec (el .dmg de macOS)
 docs/          arquitectura, componentes, cómo agregar funciones y decisiones

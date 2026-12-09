@@ -1,12 +1,15 @@
-"""D-Bus endpoint the KWin script calls when the user moves or stretches the window.
+"""D-Bus endpoint the KWin scripts call: where our window was left and which one is in front.
 
-On Wayland the app cannot read its own position: only KWin knows it. scripts/toggle.sh
-installs a KWin script that calls SavePosition("x,y") when a move/resize ends, and
-places the window there the next time it opens.
+On Wayland the app cannot read its own position nor see other windows: only KWin can.
+scripts/toggle.sh installs a KWin script that calls SavePosition("x,y") when a move/resize
+ends, and places the window there the next time it opens. system/kwin_watch.py loads the one
+that calls SetActiveWindow(json).
 """
 
 from PySide6.QtCore import ClassInfo, QObject, Signal, Slot
 from PySide6.QtDBus import QDBusConnection
+
+from claude_panel.system import active_window
 
 SERVICE = "io.github.claudepanel"
 PATH = "/Window"
@@ -29,3 +32,7 @@ class WindowDBus(QObject):
     @Slot(str)
     def SavePosition(self, position: str) -> None:  # noqa: N802 (D-Bus method name)
         self.position_changed.emit(position)
+
+    @Slot(str)
+    def SetActiveWindow(self, data: str) -> None:  # noqa: N802
+        active_window.update_from_kwin(data)

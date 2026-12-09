@@ -36,6 +36,7 @@ class SettingsView(QWidget):
     refresh_requested = Signal()
     mcp_refresh_requested = Signal()
     auto_read_only_changed = Signal(bool)
+    screen_settings_requested = Signal()  # macOS only
     window_size_changed = Signal(str, str)  # (width key, height mode)
 
     def __init__(self):
@@ -102,6 +103,8 @@ class SettingsView(QWidget):
         lay.addWidget(section)
         lay.addWidget(self._build_window())
         lay.addWidget(self._build_permissions())
+        if config.PLATFORM == "macos":  # Linux asks no permission to look at the screen
+            lay.addWidget(self._build_screen())
         lay.addWidget(self._build_mcp())
         lay.addStretch()
         self._sections = lay
@@ -208,6 +211,44 @@ class SettingsView(QWidget):
         note.setWordWrap(True)
         col.addWidget(note)
         return section
+
+    def _build_screen(self) -> QFrame:
+        section = QFrame()
+        section.setObjectName("section")
+        col = QVBoxLayout(section)
+        col.setContentsMargins(14, 12, 14, 12)
+        col.setSpacing(6)
+        head = QHBoxLayout()
+        pic = QLabel()
+        pic.setPixmap(icon("eye", ACCENT, 16).pixmap(16, 16))
+        heading = QLabel("Ver la pantalla")
+        heading.setObjectName("sectionTitle")
+        head.addWidget(pic)
+        head.addWidget(heading, 1)
+        col.addLayout(head)
+        row = QHBoxLayout()
+        self.screen_status = QLabel("")
+        self.screen_button = QPushButton("Abrir Ajustes")
+        self.screen_button.setObjectName("secondary")
+        self.screen_button.setCursor(Qt.PointingHandCursor)
+        self.screen_button.clicked.connect(self.screen_settings_requested)
+        row.addWidget(QLabel("Grabación de pantalla:"))
+        row.addWidget(self.screen_status, 1)
+        row.addWidget(self.screen_button)
+        col.addLayout(row)
+        note = QLabel(
+            "Sin ese permiso Claude no ve los títulos de las ventanas ni puede mirar la pantalla. "
+            "Después de concederlo, vuelve a abrir la app. Como no está firmada por Apple, tras actualizarla "
+            "macOS puede volver a pedir el permiso."
+        )
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        col.addWidget(note)
+        return section
+
+    def show_screen_access(self, granted: bool) -> None:
+        self.screen_status.setText("concedido" if granted else "falta permiso")
+        self.screen_status.setStyleSheet(f"color:{GREEN if granted else YELLOW};")
 
     def _build_mcp(self) -> QFrame:
         section = QFrame()

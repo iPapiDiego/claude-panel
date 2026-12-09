@@ -328,6 +328,7 @@ def make_window(qapp, monkeypatch):
         monkeypatch.setattr(window.macos, "hide_app", lambda: calls.append("hide app"), raising=False)
         monkeypatch.setattr(window.macos, "app_is_active", lambda: True, raising=False)
         monkeypatch.setattr(window.macos, "secondary_click", lambda: False)
+        monkeypatch.setattr(window.active_window, "screen_access", lambda: True)  # Linux has no CoreGraphics
         monkeypatch.setattr(window.macos, "can_post_notifications", lambda: can_post)
         monkeypatch.setattr(window.QApplication, "quit", staticmethod(lambda: calls.append("quit")))
         monkeypatch.setattr(window, "notify", lambda *a, **k: calls.append(("osascript", a[0])))

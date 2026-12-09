@@ -1,6 +1,6 @@
 ---
 name: macos-ajustes
-description: Leer y cambiar ajustes de macOS (Dock, Finder, modo oscuro, fondo, capturas de pantalla, energía y suspensión, atajos de teclado). Úsalo cuando el usuario pida personalizar o arreglar algo del escritorio o del sistema.
+description: Leer y cambiar ajustes de macOS (Dock, Finder, modo oscuro, fondo, capturas de pantalla, permiso de Grabación de pantalla, energía y suspensión, atajos de teclado). Úsalo cuando el usuario pida personalizar o arreglar algo del escritorio o del sistema.
 ---
 
 # Ajustes de macOS
@@ -31,6 +31,19 @@ description: Leer y cambiar ajustes de macOS (Dock, Finder, modo oscuro, fondo, 
 - Dock: `killall Dock` (avisa antes: desaparece un momento).
 - Finder: `killall Finder` (avisa antes: puede cerrar sus ventanas).
 - Capturas y barra de menús: `killall SystemUIServer`.
+
+## Permiso de Grabación de pantalla (para ver la pantalla)
+Sin él, `active_context` no trae los títulos de las ventanas y `look_at_screen` y la captura de zona no funcionan.
+Solo el usuario puede concederlo: no lo intentes con comandos, `tccutil` ni editando la base de datos de permisos.
+
+1. Abre el apartado: `open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"`
+   (o que pulse **Abrir Ajustes** en los Ajustes de Claude Panel > «Ver la pantalla», que además dice si ya está concedido).
+2. En *Privacidad y seguridad > Grabación de pantalla y audio del sistema*, que active **Claude Panel**.
+   Si no sale en la lista, con «+» se añade la app (`/Applications` o `~/Applications`).
+3. Que cierre Claude Panel con «Salir» y la vuelva a abrir: el permiso se aplica al arrancar.
+
+Tras actualizar la app (no tiene firma de Apple), macOS puede volver a pedirlo: si aparece activada pero no funciona,
+que la quite de la lista con «−» y la añada otra vez.
 
 ## Energía (`pmset`)
 - Leer: `pmset -g` (en uso), `pmset -g custom` (batería y cargador), `pmset -g assertions` (qué impide dormir).

@@ -71,5 +71,8 @@ def main() -> None:
             if misplaced:
                 window.show_move_notice()
     else:
+        from claude_panel.system import kwin_watch
+
+        kwin_watch.start(app, window.window_dbus)  # which window is in front, for Claude
         window.show()
     sys.exit(app.exec())

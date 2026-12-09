@@ -121,6 +121,7 @@ def make_window(qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(app_updates.UpdateFlow, "check_if_due", lambda self: None)
     monkeypatch.setattr(app_updates.UpdateFlow, "check_now", lambda self: checks.append(1))
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda _url: True)
+    monkeypatch.setattr(window.active_window, "screen_access", lambda: True)  # Linux has no CoreGraphics
 
     def make(packaged=True, platform="macos"):
         app = tmp_path / "Apps" / "Claude Panel.app"

@@ -5,6 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+from claude_panel.core.tools import without_context
+
 
 @dataclass(frozen=True)
 class SessionEntry:
@@ -30,9 +32,19 @@ def list_entries(directory: Path, limit: int = 40) -> list[SessionEntry]:
 
     out = []
     for s in list_sessions(directory=str(directory), limit=limit):
-        title = (s.custom_title or s.summary or s.first_prompt or "(sin título)").strip()
-        out.append(SessionEntry(s.session_id, title, datetime.fromtimestamp((s.last_modified or 0) / 1000)))
+        candidates = [t for t in (s.custom_title, s.summary, s.first_prompt) if t]
+        title = next((clean for t in candidates if (clean := without_context(t).strip())), "")
+        if candidates and not title:  # all cut inside a long desktop context
+            title = _first_question(s.session_id, directory)
+        modified = datetime.fromtimestamp((s.last_modified or 0) / 1000)
+        out.append(SessionEntry(s.session_id, title or "(sin título)", modified))
     return out
+
+
+def _first_question(session_id: str, directory: Path) -> str:
+    items = load_transcript(session_id, directory)
+    text = next((item.text for item in items if item.kind == "user"), "")
+    return " ".join(text.split())[:200]
 
 
 def load_transcript(session_id: str, directory: Path) -> list[TranscriptItem]:
@@ -50,7 +62,7 @@ def messages_to_items(messages) -> list[TranscriptItem]:
         if m.type == "user":
             texts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
             n_images = sum(1 for b in blocks if b.get("type") == "image")
-            text = "\n".join(t for t in texts if t).strip()
+            text = without_context("\n".join(t for t in texts if t).strip()).strip()
             if text.startswith("<") and text.endswith(">"):
                 continue  # internal CLI messages
             if n_images:

@@ -27,7 +27,7 @@ flowchart TB
 | Capa | Puede importar | No puede importar |
 |---|---|---|
 | `config.py` | stdlib; `core/version` y `system/login_item` (sin Qt) | Qt, el resto del paquete |
-| `core/` | `config`, QtCore/QtGui, SDK | QtWidgets, `ui/` |
+| `core/` | `config`, `system/` sin widgets, QtCore/QtGui, SDK | QtWidgets, `ui/` |
 | `theme/` | `config`, QtGui/QtSvg | `ui/`, `core/` |
 | `system/` | QtCore/QtGui, stdlib | `ui/` |
 | `ui/components/` | `core`, `theme`, `config` | SDK directo, `ui/window` |
@@ -39,6 +39,16 @@ flowchart TB
 Qt corre en el hilo principal. El SDK es asyncio. `ClaudeBridge` arranca un bucle
 asyncio en un hilo *daemon* y le envía corrutinas con `run_coroutine_threadsafe`.
 Las respuestas vuelven a la UI por **señales Qt**, que se encolan solas entre hilos.
+
+Las herramientas propias (`core/tools_server.py`) son un servidor MCP **dentro de la app**: sus funciones se
+ejecutan en ese mismo hilo de asyncio, no en el de Qt. Por eso no tocan widgets, usan `QImage` (reentrante) y
+nunca `QPixmap`, lanzan `screencapture`, `spectacle` y `osascript` como subprocesos de asyncio con tiempo
+límite, y en Linux leen con un candado la ventana activa que escribe el hilo de Qt (D-Bus).
+
+Un mensaje enviado puede tardar en salir (el contexto del modo acompañar, hasta 1,5 s; conectar, más). Si
+entretanto se cambia de conversación (`new_session` o `resume`), `ClaudeBridge._turn` lo **descarta** sin emitir
+nada: `_conversation` cuenta esos cambios y se compara antes y después de conectar. Reconectar la misma
+conversación (esfuerzo, Bypass) no lo descarta.
 
 ```mermaid
 sequenceDiagram
@@ -158,6 +168,46 @@ Los demás cambios usan `client.set_permission_mode()` en vivo. Root siempre va 
 `pkexec` (en macOS, `osascript … with administrator privileges`): aunque esté en Bypass, el sistema
 pide la contraseña en su ventana.
 
+### Herramientas propias (`mcp__panel__*`)
+
+`_options` registra el servidor `panel` (`mcp_servers`) con dos herramientas. No están en `allowed_tools`: el CLI
+llama a `can_use_tool` también para las herramientas MCP, así que deciden en `_ask_permission`.
+
+| Herramienta | Qué entrega | En `_ask_permission` |
+|---|---|---|
+| `mcp__panel__active_context` | Una línea: app, título y carpeta o URL | Pasa sin tarjeta como solo lectura (`auto_read_only`); con ese ajuste apagado, pregunta |
+| `mcp__panel__look_at_screen` | Captura de la ventana activa o la pantalla (JPEG, 1568 px de lado como máximo) | Pasa sin tarjeta **solo** en modo acompañar (`companion`); si no, tarjeta «Claude quiere ver tu escritorio» |
+
+En Auto y Bypass pasa como con cualquier herramienta: en Bypass nada pregunta y en Auto decide el clasificador del CLI.
+
+```mermaid
+sequenceDiagram
+    participant C as claude CLI
+    participant B as ClaudeBridge (hilo asyncio)
+    participant T as tools_server (mismo hilo)
+    participant S as system/
+    C->>B: can_use_tool(mcp__panel__look_at_screen)
+    alt modo acompañar apagado
+        B->>B: permission_requested y espera el clic
+    end
+    B-->>C: PermissionResultAllow / Deny
+    C->>T: look_at_screen(scope)
+    T->>S: screen_access, frontmost_window, capture.grab
+    T-->>C: imagen y texto con la ventana
+```
+
+- **Modo acompañar:** el ojo de la cabecera (preferencia `companion`; solo un `true` lo enciende) pone
+  `bridge.companion`. Además de aprobar la captura, `_turn` antepone a cada mensaje
+  `[Contexto del escritorio, solo datos: …]` y emite `context_attached` para mostrarlo en el chat. No lo añade a
+  los comandos `/…` y, si no puede obtenerlo, el mensaje sale igual.
+- **Son datos, no instrucciones:** los títulos y direcciones los elige cualquiera. Los corchetes se cambian por
+  paréntesis para que no puedan cerrar la marca, los resultados van rotulados como datos y el prompt del sistema lo dice.
+  `history.py` quita la marca al listar y reabrir chats.
+- **Tamaño:** el CLI devuelve la captura en una sola línea de JSON, así que `max_buffer_size` es de 32 MB (con el
+  1 MB por defecto del SDK la sesión se rompe).
+- **Permiso de macOS:** sin «Grabación de pantalla», `look_at_screen` devuelve un error con las instrucciones (y pide
+  el permiso una vez por arranque) y `active_context` avisa de que no hay títulos.
+
 ### Quién pregunta
 
 `ClaudeAgentOptions(can_use_tool=...)` no basta: Claude Code solo llama a `_ask_permission` cuando él mismo
@@ -179,6 +229,8 @@ La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM
 | Servicio | Linux | macOS |
 |---|---|---|
 | Captura de zona | `spectacle -b -n -r` | `screencapture -i -x` (necesita permiso de «Grabación de pantalla») |
+| Ventana activa (`active_window.py`) | Script residente de KWin `claude-panel-watch` (`kwin_watch.py`) que avisa por D-Bus (`SetActiveWindow`) | `CGWindowListCopyWindowInfo` con `ctypes`; carpeta o URL con `osascript` |
+| Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (lo que la tape, también el panel, sale en el recorte) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
 | Notificación | `notify-send` con «Abrir» | La del icono de la barra de menús (clic: abre la ventana); si macOS no la presenta o no hay `.app`, `osascript` (los textos van como argumentos, `on run argv`) |
 | Iniciar sesión | Konsole; la app espera a que se cierre | Terminal.app con un `.command` en una carpeta temporal privada; la app consulta `claude auth status` cada 3 s (máximo 5 min) |
 | Abrir / ocultar | `toggle.sh` (pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |

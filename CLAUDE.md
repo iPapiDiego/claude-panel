@@ -74,8 +74,9 @@ grep y leer archivos enteros quedan como respaldo.
 
 ## Arquitectura (resumen)
 
-- `src/claude_panel/core/`: lógica. **Nunca importa QtWidgets.** `bridge.py` es el único
-  módulo que habla con el SDK.
+- `src/claude_panel/core/`: lógica. **Nunca importa QtWidgets.** Con el SDK solo hablan
+  `bridge.py` (la sesión), `tools_server.py` (el servidor MCP «panel», dentro de la app: las
+  herramientas `mcp__panel__*` con las que Claude ve el escritorio) y `history.py` (lee las transcripciones).
 - `src/claude_panel/ui/`: widgets. Habla con Claude solo a través de las señales de `ClaudeBridge`.
   `components/` son piezas reutilizables y `views/` son pantallas. `window.py` solo conecta.
 - `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets.
@@ -100,6 +101,9 @@ grep y leer archivos enteros quedan como respaldo.
   salvo en Auto y Bypass. No lo quites. `git` pregunta siempre.
   Excepción: comandos de solo lectura (`core/readonly.py`, desactivable en Ajustes). Ante la
   duda, `is_read_only` debe devolver False: añade un caso a `tests/test_readonly.py`.
+  Las herramientas propias (`mcp__panel__*`) también pasan por `_ask_permission`: `active_context`
+  (solo texto) cuenta como solo lectura y sigue ese mismo ajuste; `look_at_screen` (captura) solo se
+  aprueba sin tarjeta con el modo acompañar encendido (el ojo, `ClaudeBridge.companion`).
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando.
 - **Root:** solo con la ventana de contraseña del sistema: `pkexec` en Linux y
   `osascript … with administrator privileges` en macOS. Nunca `sudo`, nunca guardar ni pedir

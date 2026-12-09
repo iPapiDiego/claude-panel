@@ -135,6 +135,42 @@ Programa un agente (Sonnet) y revisa otro; cada tarea se marca `[x]` al aprobars
 
 ---
 
+## Fase V · Ver la pantalla (0.7.0) · hecha (2026-12-08)
+
+Claude sabe qué app tienes delante y puede mirarla sin que pegues capturas. No hay grabación ni captura
+continua: nada se captura sin un mensaje tuyo o una petición de Claude. En Fedora KDE (Wayland) y en macOS.
+
+### [x] V1. Capa de plataforma: ventana activa y captura sin interacción (2026-12-08)
+- `system/active_window.py`, `system/kwin_watch.py`, `SetActiveWindow` en `system/window_dbus.py` y
+  `grab`/`crop_rect` en `system/capture.py`.
+- **Criterios:** el panel nunca cuenta como la ventana de delante; si la ventana no se puede saber, no se captura la
+  pantalla en su lugar. Falta probar en Fedora (KWin, D-Bus y Spectacle van simulados) y, en macOS, con el permiso de
+  «Grabación de pantalla» concedido.
+
+### [x] V2. Herramientas para Claude (2026-12-08)
+- `core/tools_server.py` con `active_context` y `look_at_screen(scope)` (`mcp__panel__*`); permisos y
+  `companion` en `core/bridge.py`; textos en `core/tools.py` y `config.system_prompt_append`.
+- **Criterios:** `look_at_screen` muestra la tarjeta con el modo acompañar apagado; `allowed_tools == []` y el
+  matcher `"Bash|Monitor"` no cambian. Comprobado en macOS con el CLI real (ventana y captura simuladas). Falta
+  probar una captura de verdad con el permiso concedido, y Fedora.
+
+### [x] V3. Modo acompañar en la interfaz (2026-12-08)
+- Ojo en la cabecera (se recuerda en la preferencia `companion`), nota con el contexto enviado, sección «Ver la
+  pantalla» en Ajustes (macOS) y `NSScreenCaptureUsageDescription` en el `Info.plist`.
+- **Criterios:** con el ojo encendido cada mensaje lleva el contexto y se ve qué se envió. Aspecto comprobado en
+  macOS (offscreen y app real desde el repositorio). Falta probarlo con el permiso de «Grabación de pantalla»
+  concedido, el `.app` instalado y Fedora.
+
+### [x] V4. Documentación y versión 0.7.0 (2026-12-08)
+- `docs/`, `README.md` («Claude ve tu pantalla»), `CLAUDE.md`, la skill `macos-ajustes` y `pyproject.toml` en 0.7.0.
+- De la revisión: «Abrir Ajustes» pide antes el permiso, y un mensaje que aún no salió se descarta al cambiar de
+  conversación.
+- La etiqueta `v0.7.0` la crea el usuario (`docs/publicar-version.md`).
+- Pendiente de la fase: en Fedora, la captura de «ventana activa» se recorta de la pantalla, así que el panel (siempre
+  encima) sale si la tapa, aunque la descripción de `look_at_screen` dice que nunca.
+
+---
+
 ## Fase 1 · Asistente de escritorio (prioridad alta)
 
 ### [ ] R1. Acciones rápidas de KDE

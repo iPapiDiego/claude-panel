@@ -10,7 +10,14 @@ from claude_panel.core.text import soft_breaks
 from claude_panel.theme import fonts
 from claude_panel.theme.icons import hover_icon, icon
 from claude_panel.theme.palette import ACCENT, BG, GREEN, MUTED, TEXT, USER_BUBBLE
-from claude_panel.ui.helpers import copy_text, icon_button, markdown_to_html, rounded, with_caret
+from claude_panel.ui.helpers import (
+    copy_text,
+    icon_button,
+    markdown_to_html,
+    no_window_drag,
+    rounded,
+    with_caret,
+)
 
 
 class ClaudeText(QLabel):
@@ -176,6 +183,7 @@ class UserMessage(QWidget):
             self.bubble.customContextMenuRequested.connect(self._menu)
             row.addWidget(self.bubble)
             lay.addLayout(row)
+        self.context: QLabel | None = None  # companion mode, see set_context
 
         # Copy button under the bubble, shown on hover (like Claude's answers).
         self.text = text
@@ -207,6 +215,21 @@ class UserMessage(QWidget):
             menu.addAction(icon("copy"), "Copiar selección", lambda: copy_text(self.bubble.selectedText()))
         menu.addAction(icon("copy"), "Copiar mensaje", lambda: copy_text(self.text))
         menu.exec(self.bubble.mapToGlobal(pos))
+
+    def set_context(self, context: str) -> None:
+        """Companion mode: under the message, what went to Claude along with it."""
+        if self.context is None:
+            self.context = QLabel()
+            self.context.setObjectName("muted")
+            self.context.setTextFormat(Qt.PlainText)  # whoever made the window chose its title
+            self.context.setWordWrap(True)
+            self.context.setAlignment(Qt.AlignRight)
+            self.context.setContentsMargins(6, 0, 6, 0)
+            self.context.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            layout = self.layout()
+            layout.insertWidget(layout.indexOf(self.actions), self.context)
+            no_window_drag(self.context)
+        self.context.setText(f"👁 {soft_breaks(context)}")
 
     def set_max_width(self, width: int) -> None:
         if self.bubble:

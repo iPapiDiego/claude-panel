@@ -72,6 +72,11 @@ class ChatView(QScrollArea):
         self._user_messages.append(msg)
         self.add(msg, animate)
 
+    def add_context(self, context: str) -> None:
+        """Companion mode: what went along with the latest message."""
+        if self._user_messages:
+            self._user_messages[-1].set_context(context)
+
     def add_note(self, text: str, icon_name: str = "tool", color: str = MUTED) -> None:
         self.finish_reply()
         self.add(Note(text, icon_name, color))

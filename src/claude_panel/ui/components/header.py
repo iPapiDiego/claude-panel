@@ -6,11 +6,13 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
 from claude_panel.config import APP_ICON
 from claude_panel.theme import fonts
-from claude_panel.theme.palette import ACCENT, MUTED
+from claude_panel.theme.icons import hover_icon
+from claude_panel.theme.palette import ACCENT, MUTED, TEXT
 from claude_panel.ui.helpers import icon_button
 
 
 class Header(QFrame):
+    companion_toggled = Signal(bool)
     history_toggled = Signal(bool)
     settings_toggled = Signal(bool)
     new_chat = Signal()
@@ -20,8 +22,8 @@ class Header(QFrame):
         super().__init__()
         self.setObjectName("header")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 10, 8, 6)
-        lay.setSpacing(4)
+        lay.setContentsMargins(14, 10, 6, 6)
+        lay.setSpacing(0)  # tight: at the compact width a long status must fit beside five buttons
         logo = QLabel()
         logo.setPixmap(QIcon(str(APP_ICON)).pixmap(18, 18))
         title = QLabel("Claude")
@@ -29,6 +31,9 @@ class Header(QFrame):
         self._dot = QLabel("●")
         self._status = QLabel("")
         self._status.setObjectName("status")
+        self.companion = icon_button("eye", "Modo acompañar: Claude sabe qué app tienes delante y puede mirarla")
+        self.companion.setCheckable(True)
+        self.companion.toggled.connect(self._companion_changed)
         self.history = icon_button("history", "Conversaciones anteriores")
         self.history.setCheckable(True)
         self.history.toggled.connect(self.history_toggled.emit)
@@ -45,16 +50,23 @@ class Header(QFrame):
         self.close_button = icon_button("close", "Cerrar (el chat se termina)", "close", 16, MUTED, "#ffffff")
         self.close_button.clicked.connect(self.close_requested.emit)
         lay.addWidget(logo)
-        lay.addSpacing(4)
+        lay.addSpacing(6)
         lay.addWidget(title)
-        lay.addSpacing(8)
+        lay.addSpacing(7)
         lay.addWidget(self._dot)
+        lay.addSpacing(3)
         lay.addWidget(self._status)
         lay.addStretch()
+        lay.addWidget(self.companion)
         lay.addWidget(self.history)
         lay.addWidget(self.settings)
         lay.addWidget(new)
         lay.addWidget(self.close_button)
+
+    def _companion_changed(self, on: bool) -> None:
+        colors = (ACCENT, ACCENT) if on else (MUTED, TEXT)  # it stays orange while it is on
+        self.companion.setIcon(hover_icon("eye", *colors))
+        self.companion_toggled.emit(on)
 
     def set_close_hint(self, text: str) -> None:
         self.close_button.setToolTip(text)

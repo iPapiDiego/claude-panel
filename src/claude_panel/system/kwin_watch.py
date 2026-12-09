@@ -1,0 +1,100 @@
+"""Resident KWin script that says which window the user has in front (Linux, Wayland).
+
+The app loads it on start and unloads it on quit; it reports to window_dbus.SetActiveWindow.
+A kill leaves it loaded, calling nobody, until the next start replaces it.
+"""
+
+import json
+
+from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+
+from claude_panel import config
+from claude_panel.system import window_dbus
+
+NAME = "claude-panel-watch"
+CALL_TIMEOUT_MS = 2000
+
+# Besides activations: the title (another tab or file) and place of the window in front change too.
+_SCRIPT = """\
+let front = null;
+const watched = [];
+
+function report(data) {
+  callDBus(SERVICE, PATH, INTERFACE, "SetActiveWindow", JSON.stringify(data));
+}
+
+function send(w) {
+  if (w !== front) return;
+  if (w.minimized) { report(null); return; }
+  const g = w.frameGeometry, v = workspace.virtualScreenGeometry;
+  report({ caption: String(w.caption), resourceClass: String(w.resourceClass), pid: w.pid,
+           x: g.x, y: g.y, width: g.width, height: g.height,
+           vx: v.x, vy: v.y, vw: v.width, vh: v.height });
+}
+
+function watch(w) {
+  if (!w || !w.normalWindow || String(w.resourceClass) === APP_ID) return;
+  front = w;
+  if (watched.indexOf(w) < 0) {
+    watched.push(w);
+    w.captionChanged.connect(function () { send(w); });
+    w.minimizedChanged.connect(function () { send(w); });
+    w.frameGeometryChanged.connect(function () { if (!w.move && !w.resize) send(w); });
+    w.interactiveMoveResizeFinished.connect(function () { send(w); });
+  }
+  send(w);
+}
+
+workspace.windowRemoved.connect(function (w) {
+  const index = watched.indexOf(w);
+  if (index >= 0) watched.splice(index, 1);
+  if (w === front) { front = null; report(null); }
+});
+workspace.windowActivated.connect(watch);
+watch(workspace.activeWindow);
+"""
+
+
+def script() -> str:
+    constants = {
+        "APP_ID": config.APP_ID,
+        "SERVICE": window_dbus.SERVICE,
+        "PATH": window_dbus.PATH,
+        "INTERFACE": window_dbus.INTERFACE,
+    }
+    return "".join(f"const {name} = {json.dumps(value)};\n" for name, value in constants.items()) + _SCRIPT
+
+
+def _call(path: str, interface: str, method: str, *args) -> list | None:
+    """What KWin answers, or None (no KWin, no D-Bus)."""
+    message = QDBusMessage.createMethodCall("org.kde.KWin", path, interface, method)
+    message.setArguments(list(args))
+    reply = QDBusConnection.sessionBus().call(message, QDBus.CallMode.Block, CALL_TIMEOUT_MS)
+    return reply.arguments() if reply.type() == QDBusMessage.MessageType.ReplyMessage else None
+
+
+def load() -> bool:
+    """Write the script and have KWin run it (replacing an older copy); False without KWin."""
+    path = config.CACHE_DIR / f"{NAME}.js"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(script(), encoding="utf-8")
+    except OSError:
+        return False
+    unload()
+    loaded = _call("/Scripting", "org.kde.kwin.Scripting", "loadScript", str(path), NAME)
+    if not loaded or loaded[0] < 0:
+        return False
+    return _call(f"/Scripting/Script{loaded[0]}", "org.kde.kwin.Script", "run") is not None
+
+
+def unload() -> None:
+    _call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", NAME)
+
+
+def start(app, endpoint: window_dbus.WindowDBus) -> bool:
+    """Load it while `app` runs; not if nobody would receive what it says."""
+    if not endpoint.registered or not load():
+        return False
+    app.aboutToQuit.connect(unload)
+    return True

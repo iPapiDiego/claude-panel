@@ -33,7 +33,7 @@ from claude_panel import config
 from claude_panel.core import history, last_session, prefs, updates, window_size
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.usage import read_cache
-from claude_panel.system import bundle, login_item, macos
+from claude_panel.system import active_window, bundle, login_item, macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
@@ -198,6 +198,9 @@ class MainWindow(QWidget):
         root.setSpacing(0)
 
         self.header = Header()
+        # Only a real True: with the eye on, Claude looks at the screen without asking.
+        self.header.companion.setChecked(self.prefs.get("companion") is True)
+        self.header.companion_toggled.connect(self._set_companion)
         self.header.history_toggled.connect(self.toggle_history)
         self.header.settings_toggled.connect(self.toggle_settings)
         self.header.new_chat.connect(self.new_chat)
@@ -217,6 +220,7 @@ class MainWindow(QWidget):
         self.settings.mcp_refresh_requested.connect(lambda: self.bridge.request_mcp_status())
         self.settings.auto_read_only.setChecked(self.prefs.get("auto_read_only", True))
         self.settings.auto_read_only_changed.connect(self._set_auto_read_only)
+        self.settings.screen_settings_requested.connect(self._open_screen_settings)
         self.pages.addWidget(self.chat)
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.settings)
@@ -454,6 +458,7 @@ class MainWindow(QWidget):
 
             self._bridge = ClaudeBridge(self._model, self._effort, self._mode, session_id=self._resume_id)
             self._bridge.auto_read_only = self.prefs.get("auto_read_only", True)
+            self._bridge.companion = self.header.companion.isChecked()
             self._connect_bridge()
         return self._bridge
 
@@ -475,6 +480,7 @@ class MainWindow(QWidget):
         b.mode_failed.connect(self._on_mode_failed)
         b.mcp_status.connect(self.settings.show_mcp)
         b.session_changed.connect(last_session.save)
+        b.context_attached.connect(self._on_context)
 
     def set_status(self, text: str, color: str) -> None:
         if text != self._status_text:
@@ -547,6 +553,10 @@ class MainWindow(QWidget):
         if self.composer.busy:
             self.bridge.stop()
             self.set_status("deteniendo", YELLOW)
+
+    def _on_context(self, context: str) -> None:
+        if self.composer.busy:  # not after «Nuevo chat»: that message is gone from the screen
+            self.chat.add_context(context)
 
     def _on_activity(self, text: str) -> None:
         if self.composer.busy:
@@ -678,6 +688,19 @@ class MainWindow(QWidget):
         if self._bridge is not None:
             self._bridge.auto_read_only = on
 
+    def _set_companion(self, on: bool) -> None:
+        self._save_pref("companion", on)
+        if self._bridge is not None:
+            self._bridge.companion = on
+
+    def _refresh_screen_access(self) -> None:
+        if config.PLATFORM == "macos":
+            self.settings.show_screen_access(active_window.screen_access())
+
+    def _open_screen_settings(self) -> None:
+        active_window.request_screen_access()  # macOS only lists the apps that have asked
+        active_window.open_screen_settings()
+
     def _save_pref(self, key: str, value) -> None:
         self.prefs[key] = value
         prefs.save(self.prefs)
@@ -724,6 +747,7 @@ class MainWindow(QWidget):
             self.pages.setCurrentIndex(SETTINGS_PAGE)
             self.auth.check()
             self.settings.request_mcp()
+            self._refresh_screen_access()
         elif not self.header.history.isChecked():
             self.pages.setCurrentIndex(CHAT_PAGE)
 
@@ -941,6 +965,8 @@ class MainWindow(QWidget):
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self._activated_at = time.monotonic()
             self._idle.start()
+            if self.pages.currentWidget() is self.settings:  # back from System Settings
+                self._refresh_screen_access()
             if self._bridge is not None and self._bridge.suspended:
                 self.set_status("conectando", YELLOW)
                 self._bridge.wake()

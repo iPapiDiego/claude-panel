@@ -1,0 +1,229 @@
+"""Companion mode in the window: the eye, the note with what was sent, and Ajustes > Ver la pantalla."""
+
+import pytest
+import shiboken6
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtWidgets import QLabel
+
+from claude_panel import config
+from claude_panel.core import bridge as bridge_mod
+from claude_panel.core.text import strip_soft_breaks
+from claude_panel.theme.palette import ACCENT, MUTED
+from claude_panel.ui import window
+
+
+class FakeBridge(QObject):
+    """The signals and methods the window uses; no SDK, no CLI."""
+
+    ready = Signal()
+    turn_started = Signal()
+    text_delta = Signal(str)
+    activity = Signal(str)
+    tool_used = Signal(str)
+    permission_requested = Signal(str, str, str)
+    finished = Signal(str)
+    context_usage = Signal(object)
+    rate_limits = Signal(dict, float)
+    warning = Signal(str)
+    model_failed = Signal(str)
+    mode_changed = Signal(str)
+    mode_failed = Signal(str)
+    mcp_status = Signal(object)
+    session_changed = Signal(str)
+    context_attached = Signal(str)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__()
+        self.companion = False
+        self.auto_read_only = True
+        self.suspended = False
+        self.sent = []
+
+    def send(self, text, images):
+        self.sent.append(text)
+
+    def new_session(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def make_window(qapp, monkeypatch):
+    made, saved, opened = [], {}, []
+    access = {"granted": False}
+
+    class FakeDBus(QObject):
+        position_changed = Signal(str)
+
+    monkeypatch.setattr(window, "WindowDBus", FakeDBus)
+    monkeypatch.setattr(window.prefs, "save", lambda data: saved.update(data))
+    monkeypatch.setattr(window.ClaudeAuth, "check", lambda _: None)  # no CLI
+    monkeypatch.setattr(window.MainWindow, "_restore_last_chat", lambda _: None)
+    monkeypatch.setattr(window.Tray, "available", staticmethod(lambda: False))
+    monkeypatch.setattr(window.macos, "own_the_edges", lambda _: None)
+    monkeypatch.setattr(window.active_window, "screen_access", lambda: access["granted"])
+    monkeypatch.setattr(window.active_window, "request_screen_access", lambda: opened.append("ask") or False)
+    monkeypatch.setattr(window.active_window, "open_screen_settings", lambda: opened.append("open"))
+    monkeypatch.setattr(window.last_session, "save", lambda _: None)
+    monkeypatch.setattr(bridge_mod, "ClaudeBridge", FakeBridge)
+
+    def make(prefs=None, platform="macos"):
+        monkeypatch.setattr(config, "PLATFORM", platform)
+        monkeypatch.setattr(config, "APP_BUNDLE", None)
+        monkeypatch.setattr(window.prefs, "load", lambda: dict(prefs or {}))
+        made.append(window.MainWindow())
+        return made[-1]
+
+    make.saved, make.opened, make.access = saved, opened, access
+    yield make
+    for main in made:
+        main.hide()
+        shiboken6.delete(main)
+
+
+def labels(widget):
+    return [strip_soft_breaks(label.text()) for label in widget.findChildren(QLabel)]
+
+
+def context_notes(main):
+    return [text for text in labels(main.chat) if text.startswith("👁")]
+
+
+def icon_colors(button):
+    image = button.icon().pixmap(18, 18).toImage()
+    pixels = (image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height()))
+    return {color.name() for color in pixels if color.alpha() == 255}
+
+
+# ------------------------------------------------------------ the eye
+def test_the_eye_is_off_by_default_and_sits_before_history(make_window):
+    main = make_window()
+    header = main.header
+    assert header.companion.isCheckable() and not header.companion.isChecked()
+    assert header.companion.toolTip() == "Modo acompañar: Claude sabe qué app tienes delante y puede mirarla"
+    layout = header.layout()
+    assert layout.indexOf(header.companion) == layout.indexOf(header.history) - 1
+    assert icon_colors(header.companion) == {MUTED}
+    assert main.bridge.companion is False
+
+
+def test_the_eye_is_orange_while_on(make_window):
+    main = make_window()
+    main.header.companion.click()
+    assert icon_colors(main.header.companion) == {ACCENT}
+    main.header.companion.click()
+    assert icon_colors(main.header.companion) == {MUTED}
+
+
+def test_the_eye_is_remembered_and_reaches_the_bridge(make_window):
+    main = make_window()
+    bridge = main.bridge
+    main.header.companion.click()
+    assert make_window.saved["companion"] is True and bridge.companion is True
+    main.header.companion.click()
+    assert make_window.saved["companion"] is False and bridge.companion is False
+
+
+def test_a_remembered_eye_starts_on_and_the_bridge_gets_it_when_created(make_window):
+    main = make_window(prefs={"companion": True})
+    assert main.header.companion.isChecked() and icon_colors(main.header.companion) == {ACCENT}
+    assert main._bridge is None  # reading the preference starts no CLI
+    assert main.bridge.companion is True
+
+
+def test_the_eye_clicked_before_the_bridge_exists(make_window):
+    main = make_window()
+    main.header.companion.click()
+    assert main._bridge is None
+    assert main.bridge.companion is True
+
+
+@pytest.mark.parametrize("junk", ["false", 1, [], None])
+def test_only_a_true_preference_turns_it_on(make_window, junk):
+    main = make_window(prefs={"companion": junk})  # it lets captures run without asking
+    assert not main.header.companion.isChecked() and main.bridge.companion is False
+
+
+def test_the_eye_stays_usable_while_claude_works(make_window):
+    main = make_window()
+    main.set_busy(True)
+    assert not main.header.history.isEnabled() and main.header.companion.isEnabled()
+    main.header.companion.click()
+    assert main.bridge.companion is True
+
+
+# ------------------------------------------------------------ what was sent
+def test_the_context_shows_under_your_message(make_window):
+    main = make_window(prefs={"companion": True})
+    main.send("¿en qué estoy?", [])
+    main.bridge.context_attached.emit("Visual Studio Code — main.py")
+    assert context_notes(main) == ["👁 Visual Studio Code — main.py"]
+    message = main.chat._user_messages[-1]
+    assert message.bubble.text() == "¿en qué estoy?"  # only what you wrote
+    note = message.context
+    assert note.objectName() == "muted" and note.parentWidget() is message
+    layout = message.layout()
+    assert layout.indexOf(note) == 1  # right after the bubble, before the copy button
+
+
+def test_window_titles_are_shown_as_plain_text(make_window):
+    main = make_window()
+    main.send("hola", [])
+    main.bridge.context_attached.emit('Safari — <img src="x"> · URL: https://example.com/' + "a/" * 60)
+    note = main.chat._user_messages[-1].context
+    assert note.textFormat() == Qt.PlainText and note.wordWrap()
+    assert '<img src="x">' in strip_soft_breaks(note.text())
+
+
+def test_a_context_that_arrives_after_a_new_chat_is_dropped(make_window):
+    main = make_window()
+    main.send("hola", [])
+    bridge = main.bridge
+    main.new_chat()
+    bridge.context_attached.emit("Finder — Descargas")
+    assert context_notes(main) == []
+
+
+# ------------------------------------------------------------ Ajustes > Ver la pantalla
+def open_settings(main):
+    main.header.settings.setChecked(True)
+
+
+def test_settings_say_whether_macos_lets_it_see_the_screen(make_window):
+    main = make_window()
+    open_settings(main)
+    assert "Ver la pantalla" in labels(main.settings)
+    assert main.settings.screen_status.text() == "falta permiso"
+    make_window.access["granted"] = True
+    main.header.settings.setChecked(False)
+    open_settings(main)
+    assert main.settings.screen_status.text() == "concedido"
+    assert any("volver a pedir" in text for text in labels(main.settings))
+
+
+def test_settings_refresh_the_permission_when_you_come_back(make_window, monkeypatch):
+    main = make_window()
+    open_settings(main)
+    make_window.access["granted"] = True  # granted in System Settings meanwhile
+    monkeypatch.setattr(main, "isActiveWindow", lambda: True)
+    main.changeEvent(QEvent(QEvent.ActivationChange))
+    assert main.settings.screen_status.text() == "concedido"
+
+
+def test_the_button_opens_the_system_settings(make_window):
+    main = make_window()
+    open_settings(main)
+    assert main.settings.screen_button.text() == "Abrir Ajustes"
+    assert make_window.opened == []  # looking at Ajustes asks macOS for nothing
+    main.settings.screen_button.click()
+    # asking first is what puts the app in the list of «Grabación de pantalla»
+    assert make_window.opened == ["ask", "open"]
+
+
+def test_linux_has_no_screen_permission(make_window, monkeypatch):
+    main = make_window(platform="linux")
+    monkeypatch.setattr(window.active_window, "screen_access", lambda: pytest.fail("asked macOS"))
+    open_settings(main)
+    assert "Ver la pantalla" not in labels(main.settings)

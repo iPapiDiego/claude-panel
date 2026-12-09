@@ -64,6 +64,7 @@ def test_info_plist():
     assert info["CFBundleShortVersionString"] == "1.2.3" and info["CFBundleIconFile"] == "AppIcon"
     # what Claude does from this app (osascript to Finder, files) is asked in the app's name
     assert info["NSAppleEventsUsageDescription"] and info["NSDocumentsFolderUsageDescription"]
+    assert "pantalla" in info["NSScreenCaptureUsageDescription"]  # companion mode and captures
     assert "CFBundleIconFile" not in mac_setup.info_plist("1", icon=False)
 
 

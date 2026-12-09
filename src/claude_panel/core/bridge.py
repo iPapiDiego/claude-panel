@@ -19,6 +19,7 @@ To save RAM, the window calls `suspend()` after a while without use: the
 
 import asyncio
 import contextlib
+import re
 import threading
 import time
 import uuid
@@ -51,11 +52,26 @@ from claude_panel.config import (
     SYSTEM_PROMPT_APPEND,
     USER_NAME,
 )
+from claude_panel.core import tools_server
 from claude_panel.core.images import image_message
 from claude_panel.core.readonly import is_read_only
-from claude_panel.core.tools import describe_tool, summarize_tool, verb
+from claude_panel.core.tools import (
+    ACTIVE_CONTEXT,
+    LOOK_AT_SCREEN,
+    PANEL_SERVER,
+    PANEL_TOOLS,
+    clean_context,
+    describe_tool,
+    summarize_tool,
+    verb,
+    with_context,
+)
 from claude_panel.core.usage import context_gauge, rate_limit_gauges
 from claude_panel.core.workspace import extra_dirs, link_skills, read_remote_mounts
+
+# One JSON line from the CLI can carry a capture (the SDK's default is 1 MB and ends the session)
+MAX_MESSAGE_BYTES = 32 * 1024 * 1024
+_SLASH_COMMAND = re.compile(r"/[\w:-]+(\s|$)")  # "/compact", not "/etc/hosts"
 
 
 class ClaudeBridge(QObject):
@@ -74,6 +90,7 @@ class ClaudeBridge(QObject):
     mode_failed = Signal(str)  # message; bridge.permission_mode was reverted
     mcp_status = Signal(object)  # [(name, status)] or None if unknown
     session_changed = Signal(str)  # the CLI gave the conversation an id (new chat or resumed)
+    context_attached = Signal(str)  # companion mode: the desktop context sent with the message
 
     def __init__(
         self,
@@ -87,10 +104,12 @@ class ClaudeBridge(QObject):
         self.effort = effort
         self.permission_mode = permission_mode
         self.auto_read_only = True  # run info-only shell commands (free, df, ps…) without asking
+        self.companion = False  # say what is in front with each message and look at it without asking
         self._mode_before_plan = DEFAULT_PERMISSION_MODE if permission_mode == "plan" else permission_mode
         self.session_id: str | None = session_id
         self._client: ClaudeSDKClient | None = None
         self._pending: dict[str, asyncio.Future] = {}
+        self._conversation = 0  # +1 when another chat takes over: a message not sent yet is dropped
         self.suspended = False
         self._loop = asyncio.new_event_loop()
         threading.Thread(target=self._loop.run_forever, daemon=True).start()
@@ -98,7 +117,7 @@ class ClaudeBridge(QObject):
 
     # ------------------------------------------------------------ public API (UI thread)
     def send(self, text: str, images: list[tuple[str, str]]) -> None:
-        self._submit(self._turn(text, images))
+        self._submit(self._turn(text, images, self._conversation))
 
     def answer_permission(self, request_id: str, allowed: bool) -> None:
         fut = self._pending.get(request_id)
@@ -131,10 +150,12 @@ class ClaudeBridge(QObject):
         self._submit(self._emit_mcp_status())
 
     def new_session(self) -> None:
+        self._conversation += 1
         self.session_id = None
         self._restart()
 
     def resume(self, session_id: str) -> None:
+        self._conversation += 1
         self.session_id = session_id
         self._restart()
 
@@ -192,6 +213,8 @@ class ClaudeBridge(QObject):
             env={"CLAUDE_CODE_SHELL": "/bin/bash"} if PLATFORM == "macos" else {},
             system_prompt={"type": "preset", "preset": "claude_code", "append": append},
             include_partial_messages=True,
+            max_buffer_size=MAX_MESSAGE_BYTES,
+            mcp_servers={PANEL_SERVER: tools_server.create_server()},
             can_use_tool=self._ask_permission,
             hooks={"PreToolUse": [HookMatcher(matcher="Bash|Monitor", hooks=[self._send_to_app])]},
         )
@@ -245,11 +268,17 @@ class ClaudeBridge(QObject):
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}}
 
     async def _ask_permission(self, tool_name, tool_input, ctx):
-        if self.auto_read_only and tool_name == "Bash" and is_read_only(tool_input.get("command", "")):
+        if self.auto_read_only and (
+            tool_name == ACTIVE_CONTEXT or (tool_name == "Bash" and is_read_only(tool_input.get("command", "")))
+        ):
             return PermissionResultAllow()  # only reads information (see core/readonly.py)
+        if self.companion and tool_name == LOOK_AT_SCREEN:
+            return PermissionResultAllow()  # the user turned the companion mode on
         request_id = ctx.tool_use_id or str(uuid.uuid4())
         if tool_name == "ExitPlanMode":
             title = "Plan listo: ¿lo apruebo y empiezo?"
+        elif tool_name in PANEL_TOOLS:
+            title = "Claude quiere ver tu escritorio"
         else:
             title = ctx.title or f"Claude quiere usar {tool_name}"
         fut = self._loop.create_future()
@@ -269,11 +298,27 @@ class ClaudeBridge(QObject):
         return PermissionResultDeny(message=f"{USER_NAME} denegó este permiso.")
 
     # ------------------------------------------------------------ turns
-    async def _turn(self, text: str, images: list[tuple[str, str]]) -> None:
+    async def _desktop_context(self, text: str) -> str | None:
+        """Companion mode: what is in front, to go with the message; it never holds the message back."""
+        if not self.companion or _SLASH_COMMAND.match(text):  # a command must stay first
+            return None
         try:
+            context = await tools_server.desktop_context()
+        except Exception:  # noqa: BLE001 - the context is an extra
+            return None
+        return clean_context(context) if context else None
+
+    async def _turn(self, text: str, images: list[tuple[str, str]], conversation: int) -> None:
+        try:
+            context = await self._desktop_context(text)  # before the client: a restart meanwhile replaces it
+            if conversation != self._conversation:
+                return  # «Nuevo chat» or another one meanwhile: this message was not for it
             client = await self._ready_client()
-            if client is None:
+            if client is None or conversation != self._conversation:  # connecting takes a while too
                 return
+            if context:
+                text = with_context(context, text or ("Mira esta imagen." if images else ""))
+                self.context_attached.emit(context)
             if images:
 
                 async def stream():
@@ -344,7 +389,9 @@ class ClaudeBridge(QObject):
             client = await self._ready_client()
             status = await client.get_mcp_status() if client else None
             servers = (status or {}).get("mcpServers") or []
-            self.mcp_status.emit([(s.get("name", "?"), s.get("status", "?")) for s in servers])
+            self.mcp_status.emit(
+                [(s.get("name", "?"), s.get("status", "?")) for s in servers if s.get("name") != PANEL_SERVER]
+            )
         except Exception:  # noqa: BLE001 - optional info
             self.mcp_status.emit(None)
 
