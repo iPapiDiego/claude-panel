@@ -1247,12 +1247,19 @@ def _resolve(word: _Word, cwd: Path | None) -> str | None:
     return None if cwd is None else os.path.normpath(cwd / word.text)
 
 
+def _is_built_in(path: str) -> bool:
+    """A script that exists must really be in the repo's skills of this system, not behind a session link
+    to the user's own. One that does not exist cannot run, so it is not a way in."""
+    real = os.path.realpath(path)
+    return real.startswith(os.path.realpath(SKILLS_DIR / PLATFORM) + os.sep) or not os.path.exists(real)
+
+
 def _is_read_only_script(words: list[_Word], cwd: Path | None) -> bool:
     """`python3 <skill script> [N]`: e.g. the exact RAM per app of the diagnostic skill."""
     if words[0].text.rsplit("/", 1)[-1] not in ("python3", "python") or not 2 <= len(words) <= 3:
         return False
     path = _resolve(words[1], cwd)
-    return path in _read_only_scripts() and (len(words) == 2 or words[2].text.isdigit())
+    return path in _read_only_scripts() and _is_built_in(path) and (len(words) == 2 or words[2].text.isdigit())
 
 
 # The only assignments allowed before a command: they change how it prints, not what it does.

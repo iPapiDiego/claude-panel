@@ -7,6 +7,7 @@ components' signals, and decides what to show.
 import os
 import time
 from datetime import date
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import (
@@ -32,8 +33,9 @@ from PySide6.QtWidgets import (
 )
 
 from claude_panel import config
-from claude_panel.core import history, last_session, prefs, updates, window_size
+from claude_panel.core import history, last_session, prefs, skills, updates, window_size
 from claude_panel.core.account import AccountStatus
+from claude_panel.core.memory import MemoryStore
 from claude_panel.core.usage import read_cache
 from claude_panel.system import active_window, bundle, desktop_actions, login_item, macos
 from claude_panel.system.capture import RegionCapture
@@ -50,7 +52,9 @@ from claude_panel.ui.components.bypass_dialog import BypassDialog
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.login_card import LoginCard
+from claude_panel.ui.components.memory_section import MemorySection
 from claude_panel.ui.components.permission_card import PermissionCard
+from claude_panel.ui.components.skills_section import SkillsSection
 from claude_panel.ui.components.tray import Tray
 from claude_panel.ui.components.usage import UsageStrip
 from claude_panel.ui.helpers import no_window_drag
@@ -62,6 +66,8 @@ CHAT_PAGE, HISTORY_PAGE, SETTINGS_PAGE = 0, 1, 2
 IDLE_SUSPEND_MS = 5 * 60 * 1000  # stop the claude CLI after 5 min without use
 SHOW_ELAPSED_AFTER_S = 5  # long steps show "trabajando · 42 s" so the app does not look frozen
 SAVE_DELAY_MS = 800  # save a drag or a stretch once it ends, not every pixel
+MEMORY_IDLE_MS = 10 * 60 * 1000  # 10 min without use: the chat is over for the memory (it is reviewed)
+PENDING_REVIEW_MS = 5000  # chats left pending when the app closed are reviewed once the start is over
 FIRST_PAINT_MS = 150  # let the window paint before restoring the last chat
 NOTICE_CHECK_MS = 2000  # macOS: by then a notification it is going to show is on screen
 JUST_ACTIVATED_S = 0.4  # macOS: an activation this recent came from opening the app, not from the user's focus
@@ -133,6 +139,8 @@ class MainWindow(QWidget):
         self._reconnect_after_check = False
 
         self._model, self._effort = model, effort
+        self.memory = MemoryStore()  # what the panel learned about the user (core/memory.py)
+        self._learned: list[str] = []  # «Aprendí…» notes waiting for the answer in progress to end
         self._bridge = None  # created right after the window shows (see _ensure_bridge)
         self._resume_id: str | None = None  # chat the bridge resumes when it is created
 
@@ -155,6 +163,10 @@ class MainWindow(QWidget):
         self._idle.setSingleShot(True)
         self._idle.setInterval(IDLE_SUSPEND_MS)
         self._idle.timeout.connect(self._on_idle)
+        self._memory_idle = QTimer(self)
+        self._memory_idle.setSingleShot(True)
+        self._memory_idle.setInterval(MEMORY_IDLE_MS)
+        self._memory_idle.timeout.connect(self._on_memory_idle)
         self.capture = RegionCapture(self)
         self.capture.done.connect(self._capture_done)
         if config.PLATFORM == "linux":  # KWin tells us where the user left the window
@@ -170,6 +182,8 @@ class MainWindow(QWidget):
             self._build_menu_bar()
         if config.PLATFORM == "macos" and config.APP_BUNDLE:
             self._build_app_section()
+        self._build_memory_section()
+        self._build_skills_section()
         self._build_about_section()
 
         self._refresh_limits_from_cache()
@@ -277,6 +291,75 @@ class MainWindow(QWidget):
         QShortcut(QKeySequence(QKeySequence.Quit), self, self.quit_app)  # Cmd+Q
 
     # ------------------------------------------------------------ about and help
+    def _build_memory_section(self) -> None:
+        """Ajustes > «Lo que el panel sabe de ti»: the switch and what was learned (core/memory.py)."""
+        section = self.memory_section = MemorySection(self._memory_on())
+        section.enabled_changed.connect(self._set_memory_enabled)
+        section.edit_requested.connect(self._edit_memory)
+        section.forget_requested.connect(self._forget_memory)
+        section.clear_requested.connect(self._clear_memory)
+        self.settings.add_section(section)
+        self._refresh_memory()
+
+    def _refresh_memory(self) -> None:
+        self.memory_section.set_facts(list(self.memory.facts))
+
+    def _edit_memory(self, key: str, text: str) -> None:
+        self.memory.edit(key, text)
+        self._refresh_memory()
+
+    def _forget_memory(self, key: str) -> None:
+        self.memory.forget(key)
+        self._refresh_memory()
+
+    def _clear_memory(self) -> None:
+        self.memory.clear()
+        self._refresh_memory()
+
+    def _build_skills_section(self) -> None:
+        """Ajustes > Skills: the built-in ones and the user's own (core/skills.py), before «Acerca de»."""
+        section = self.skills_section = SkillsSection(config.PLATFORM)
+        section.skill_toggled.connect(self._set_skill_enabled)
+        section.import_requested.connect(self._import_skill)
+        section.delete_requested.connect(self._delete_skill)
+        self.settings.add_section(section)
+        self._refresh_skills()
+
+    def _refresh_skills(self) -> None:
+        built_in = [s for s in skills.list_skills(config.PLATFORM) if s.builtin]
+        self.skills_section.set_skills(built_in + skills.list_user_skills(), set(self.prefs.get("skills_disabled", [])))
+
+    def _apply_skills_to_bridge(self) -> None:
+        """The session links are rebuilt now; Claude picks the skills up from the next chat."""
+        if self._bridge is not None:
+            self._bridge.skills_disabled = list(self.prefs.get("skills_disabled", []))
+            self._bridge.relink_skills()
+
+    def _set_skill_enabled(self, name: str, enabled: bool) -> None:
+        disabled = [n for n in self.prefs.get("skills_disabled", []) if n != name]
+        if not enabled:
+            disabled.append(name)
+        self._save_pref("skills_disabled", disabled)
+        self._apply_skills_to_bridge()
+
+    def _import_skill(self, folder: str) -> None:
+        try:
+            skill = skills.import_skill(Path(folder))
+        except (skills.SkillError, OSError) as error:
+            self.skills_section.show_message(f"No pude agregarla: {error}")
+            return
+        self.skills_section.show_message(f"«{skill.name}» agregada. La verá Claude desde el próximo chat.")
+        self._refresh_skills()
+        self._apply_skills_to_bridge()
+
+    def _delete_skill(self, name: str) -> None:
+        skills.delete_skill(name)
+        if name in self.prefs.get("skills_disabled", []):
+            self._save_pref("skills_disabled", [n for n in self.prefs["skills_disabled"] if n != name])
+        self.skills_section.show_message(f"«{name}» borrada.")
+        self._refresh_skills()
+        self._apply_skills_to_bridge()
+
     def _build_about_section(self) -> None:
         section = AboutSection(config.VERSION, packaged=config.APP_BUNDLE is not None)
         self.settings.add_section(section)
@@ -470,7 +553,11 @@ class MainWindow(QWidget):
             self._bridge = ClaudeBridge(self._model, self._effort, self._mode, session_id=self._resume_id)
             self._bridge.auto_read_only = self.prefs.get("auto_read_only", True)
             self._bridge.companion = self.header.companion.isChecked()
+            self._bridge.skills_disabled = list(self.prefs.get("skills_disabled", []))
+            self._bridge.memory = self.memory
+            self._bridge.memory_enabled = self._memory_on()
             self._connect_bridge()
+            QTimer.singleShot(PENDING_REVIEW_MS, self._review_pending)
         return self._bridge
 
     def _connect_bridge(self) -> None:
@@ -492,6 +579,7 @@ class MainWindow(QWidget):
         b.mcp_status.connect(self.settings.show_mcp)
         b.session_changed.connect(last_session.save)
         b.context_attached.connect(self._on_context)
+        b.memory_learned.connect(self._on_learned)
         # The signals come from the asyncio thread: queued, so the window is touched from its own.
         b.capture_privacy.connect(self.capture_cover.handle, Qt.QueuedConnection)
         self.capture_cover.hidden.connect(b.panel_hidden)
@@ -542,6 +630,7 @@ class MainWindow(QWidget):
     def _dispatch(self, text: str, payload: list) -> None:
         self.set_busy(True)
         self._idle.start()
+        self._memory_idle.start()
         self.set_status("pensando", ACCENT)
         self.activity.show_activity("Pensando")
         self.chat.finish_reply()
@@ -600,9 +689,11 @@ class MainWindow(QWidget):
         if error:
             self.show_error(error)
         self.set_busy(False)
+        self._flush_learned()  # the notes that waited for the answer to end
         if self._send_queued():
             return
         self._idle.start()
+        self._memory_idle.start()
         self.set_status("listo", GREEN)
         self.composer.focus()
         self._notify("Claude terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
@@ -631,6 +722,7 @@ class MainWindow(QWidget):
         self._ensure_bridge()
 
     def new_chat(self) -> None:
+        previous = self._current_chat_id()
         last_session.save(None)
         self.header.show_chat()
         self.chat.clear()
@@ -640,6 +732,7 @@ class MainWindow(QWidget):
         self.set_busy(False)
         self.set_status("conectando", YELLOW)
         self.usage.context.clear()
+        self._review_memory(previous)  # the chat that ends: what the user said in it is read
         self.bridge.new_session()
         self.chat.show_welcome()
 
@@ -765,6 +858,7 @@ class MainWindow(QWidget):
             self.pages.setCurrentIndex(CHAT_PAGE)
 
     def open_session(self, session_id: str) -> None:
+        previous = self._current_chat_id()
         self.header.show_chat()
         self.chat.clear()
         self._cancel_queue()
@@ -776,6 +870,8 @@ class MainWindow(QWidget):
             self.show_error(f"No pude abrir esa conversación: {e}")
         self.set_status("retomando", YELLOW)
         last_session.save(session_id)
+        if previous != session_id:
+            self._review_memory(previous)
         self.bridge.resume(session_id)
 
     # ------------------------------------------------------------ account
@@ -783,6 +879,8 @@ class MainWindow(QWidget):
         if show:
             self.header.history.setChecked(False)
             self.pages.setCurrentIndex(SETTINGS_PAGE)
+            self._refresh_skills()  # the folder may have changed by hand
+            self._refresh_memory()  # and the memory by a review
             self.auth.check()
             self.settings.request_mcp()
             self._refresh_screen_access()
@@ -989,6 +1087,53 @@ class MainWindow(QWidget):
             super().keyPressEvent(e)
 
     # ------------------------------------------------------------ idle: free the CLI's memory
+    # ------------------------------------------------------------ memory (core/memory.py)
+    def _memory_on(self) -> bool:
+        return self.prefs.get("memory_enabled", True) is not False  # on from the factory
+
+    def _current_chat_id(self) -> str | None:
+        if self._bridge is None:
+            return self._resume_id
+        return getattr(self._bridge, "session_id", None)
+
+    def _review_memory(self, chat_id: str | None) -> None:
+        """Haiku reads what the user wrote in that chat (nothing if the memory is off)."""
+        if chat_id and self._bridge is not None and self._memory_on():
+            self._bridge.review_memory(chat_id)
+
+    def _on_memory_idle(self) -> None:
+        if self.composer.busy:
+            self._memory_idle.start()
+            return
+        self._review_memory(self._current_chat_id())
+
+    def _review_pending(self) -> None:
+        if self._bridge is None or not self._memory_on():
+            return
+        for chat_id in list(self.memory.pending):
+            self._bridge.review_memory(chat_id)
+
+    def _on_learned(self, text: str) -> None:
+        if not self._memory_on():
+            return
+        previous = getattr(self._bridge, "learned_from_previous", False)
+        self._learned.append(("Aprendí del chat anterior: " if previous else "Aprendí: ") + text)
+        self._refresh_memory()
+        if not self.composer.busy:  # add_note closes the answer being written: it waits for it to end
+            self._flush_learned()
+
+    def _flush_learned(self) -> None:
+        while self._learned:
+            self.chat.add_note(self._learned.pop(0), "sparkles")
+
+    def _set_memory_enabled(self, on: bool) -> None:
+        self._save_pref("memory_enabled", on)
+        if not on:
+            self._learned.clear()
+        if self._bridge is not None:
+            self._bridge.memory_enabled = on
+        self.memory_section.set_enabled(on)
+
     def _on_idle(self) -> None:
         if self.composer.busy or self._bridge is None:
             self._idle.start()
@@ -1003,6 +1148,7 @@ class MainWindow(QWidget):
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self._activated_at = time.monotonic()
             self._idle.start()
+            self._memory_idle.start()
             if self.pages.currentWidget() is self.settings:  # back from System Settings
                 self._refresh_screen_access()
             if self._bridge is not None and self._bridge.suspended:
@@ -1017,6 +1163,8 @@ class MainWindow(QWidget):
             self._remember_position()
         if self._bridge is not None and not self._closed:
             self._closed = True
+            if self._memory_on() and (chat_id := self._current_chat_id()):
+                self.memory.add_pending(chat_id)  # not now (Haiku takes longer than the 3 s we have): next start
             self._bridge.close()
 
     def closeEvent(self, e):

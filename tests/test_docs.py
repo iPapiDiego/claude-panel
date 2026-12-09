@@ -3,7 +3,7 @@
 import re
 
 from claude_panel import config
-from claude_panel.core.tools import ACTION_TOOLS, PANEL_TOOLS
+from claude_panel.core.tools import ACTION_TOOLS, MEMORY_TOOLS, PANEL_TOOLS, SKILL_TOOLS
 from claude_panel.core.tools_server import TOOLS
 
 NOTES = (config.ROOT / "CLAUDE.md").read_text(encoding="utf-8")
@@ -28,7 +28,7 @@ def test_the_architecture_names_every_module_that_uses_the_sdk():
 def test_the_permission_rules_cover_the_panel_tools():
     rules = section("Reglas")
     assert "mcp__panel__" in rules
-    for tool in PANEL_TOOLS + ACTION_TOOLS:
+    for tool in PANEL_TOOLS + ACTION_TOOLS + SKILL_TOOLS + MEMORY_TOOLS:
         assert tool.rsplit("__", 1)[1] in rules
 
 
@@ -38,5 +38,18 @@ def test_the_permission_rules_say_what_the_actions_need():
     assert "ni el ojo" in rules  # the eye (companion mode) does not approve them
 
 
+def test_the_permission_rules_say_that_the_memory_tool_only_reads():
+    rules = " ".join(section("Reglas").split())
+    assert "consultar_memoria" in rules and "solo lectura" in rules and "memoria apagada" in rules
+    assert not set(MEMORY_TOOLS) & set(ACTION_TOOLS)
+
+
+def test_the_permission_rules_say_that_creating_a_skill_always_asks():
+    rules = " ".join(section("Reglas").split())
+    assert "crear_skill" in rules and "siempre pregunta" in rules and "Bypass" in rules
+    assert not set(SKILL_TOOLS) & set(ACTION_TOOLS)  # in ACTION_TOOLS it would run alone in Auto and Bypass
+
+
 def test_the_server_gives_exactly_the_tools_the_rules_know():
-    assert {tool.name for tool in TOOLS} == {name.rsplit("__", 1)[1] for name in PANEL_TOOLS + ACTION_TOOLS}
+    known = PANEL_TOOLS + ACTION_TOOLS + SKILL_TOOLS + MEMORY_TOOLS
+    assert {tool.name for tool in TOOLS} == {name.rsplit("__", 1)[1] for name in known}

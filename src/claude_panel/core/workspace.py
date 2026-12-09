@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 # Cloud and network filesystems: slow (each stat may hit the network). The assistant
@@ -109,9 +110,17 @@ def skill_folders(skills_root: Path, platform: str) -> dict[str, Path]:
     return found
 
 
-def link_skills(session_dir: Path, skills_root: Path, platform: str) -> list[str] | None:
+def link_skills(
+    session_dir: Path,
+    skills_root: Path,
+    platform: str,
+    user_root: Path | None = None,
+    disabled: Iterable[str] = (),
+) -> list[str] | None:
     """Keep SESSION/.claude/skills with one link per skill into the repo, so `git pull` updates them.
 
+    With `user_root`, the user's own skills for this `platform` (those not in `disabled`) are linked too;
+    a built-in skill keeps its name. A skill that was turned off or deleted loses its link on the next call.
     Returns the linked names, or None if that folder is the user's own (no mark): left alone.
     """
     folder = session_dir / ".claude" / "skills"
@@ -122,6 +131,11 @@ def link_skills(session_dir: Path, skills_root: Path, platform: str) -> list[str
     folder.mkdir(parents=True, exist_ok=True)
     (folder / MANAGED_MARK).touch()
     wanted = skill_folders(skills_root, platform)
+    if user_root is not None:
+        from claude_panel.core.skills import user_skill_folders  # skills.py imports this module
+
+        for name, source in user_skill_folders(user_root, platform, disabled).items():
+            wanted.setdefault(name, source)
     for entry in folder.iterdir():
         if entry.is_symlink() and (entry.name not in wanted or entry.readlink() != wanted[entry.name]):
             entry.unlink()

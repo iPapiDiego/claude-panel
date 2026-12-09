@@ -24,6 +24,7 @@ def bridge(monkeypatch):
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_connect", no_connect)
     b = bridge_mod.ClaudeBridge("haiku", "low")
     yield b
+    b._connection.result(2)  # let the loop run (and await) the _connect of the constructor before it stops
     b._loop.call_soon_threadsafe(b._loop.stop)
 
 
@@ -426,3 +427,99 @@ def test_the_actions_do_not_add_allowed_tools_or_change_the_hook(bridge, monkeyp
     opts = bridge._options()
     assert opts.allowed_tools == []
     assert opts.hooks["PreToolUse"][0].matcher == "Bash|Monitor"
+
+
+# ------------------------------------------------------------ crear_skill: asks by itself, in every mode
+
+SKILL = {
+    "nombre": "ordenar-fotos",
+    "descripcion": "Ordenar las fotos del usuario por fecha",
+    "instrucciones": "1. Mirar la carpeta\n2. Mover cada foto",
+    "sistemas": ["linux", "macos"],
+}
+CREATE_SKILL = "mcp__panel__crear_skill"
+
+
+@pytest.fixture
+def user_skills(tmp_path, monkeypatch):
+    mine = tmp_path / "mias"
+    for owner in (config, bridge_mod):
+        monkeypatch.setattr(owner, "USER_SKILLS_DIR", mine)
+    monkeypatch.setattr(config, "SKILLS_DIR", tmp_path / "serie")
+    monkeypatch.setattr(bridge_mod, "SKILLS_DIR", tmp_path / "serie")
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "session")
+    return mine
+
+
+def create_skill(b, args=None):
+    requests = []
+    b.permission_requested.connect(lambda rid, t, d: requests.append((rid, t, d)), Qt.DirectConnection)
+    fut = asyncio.run_coroutine_threadsafe(tools_server.crear_skill(args or SKILL), b._loop)
+    return fut, requests
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto", "bypassPermissions"])
+def test_creating_a_skill_asks_in_every_mode(bridge, user_skills, mode):
+    """Even in Bypass, where the CLI never calls can_use_tool: the card comes from the tool itself."""
+    bridge.permission_mode = mode
+    fut, requests = create_skill(bridge)
+    waits_for_the_user(fut)
+    [(request_id, title, detail)] = requests
+    assert title == "Claude quiere crear una skill"
+    assert "ordenar-fotos" in detail and "Ordenar las fotos" in detail
+    assert not user_skills.exists()  # nothing written while the card is open
+    bridge.answer_permission(request_id, True)
+    result = fut.result(timeout=2)
+    assert not result.get("is_error")
+    assert (user_skills / "ordenar-fotos/SKILL.md").is_file()
+    assert (bridge_mod.SESSION_DIR / ".claude/skills/ordenar-fotos").is_symlink()  # and linked for the next chat
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto", "bypassPermissions"])
+def test_denying_the_card_of_a_skill_writes_nothing(bridge, user_skills, mode):
+    bridge.permission_mode = mode
+    fut, requests = create_skill(bridge)
+    waits_for_the_user(fut)
+    bridge.answer_permission(requests[0][0], False)
+    assert fut.result(timeout=2).get("is_error") is True
+    assert not user_skills.exists()
+
+
+def test_a_restart_denies_a_skill_that_was_waiting(bridge, user_skills, monkeypatch):
+    async def no_reconnect(self):
+        return None
+
+    monkeypatch.setattr(bridge_mod.ClaudeBridge, "_reconnect", no_reconnect)
+    fut, _requests = create_skill(bridge)
+    waits_for_the_user(fut)
+    bridge._restart()
+    assert fut.result(timeout=2).get("is_error") is True and not user_skills.exists()
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto", "bypassPermissions"])
+def test_the_cli_permission_of_crear_skill_adds_no_second_card(bridge, mode):
+    bridge.permission_mode = mode
+    fut, requests = start(bridge, CREATE_SKILL, SKILL)
+    assert isinstance(fut.result(timeout=2), PermissionResultAllow) and requests == []  # the handler asks
+
+
+def test_crear_skill_is_not_an_action_and_asks_with_its_own_title(bridge, monkeypatch, tmp_path):
+    from claude_panel.core.tools import ACTION_TOOLS, SKILL_TOOLS, describe_tool, permission_title
+
+    assert SKILL_TOOLS == (CREATE_SKILL,) and CREATE_SKILL not in ACTION_TOOLS
+    assert permission_title(CREATE_SKILL) == "Claude quiere crear una skill"
+    assert describe_tool(CREATE_SKILL, SKILL).splitlines()[0] == "Crear la skill «ordenar-fotos» (linux, macos)"
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    assert bridge._options().allowed_tools == []  # not pre-approved
+
+
+def test_confirm_waits_for_the_users_answer(bridge):
+    requests = []
+    bridge.permission_requested.connect(lambda rid, t, d: requests.append((rid, t, d)), Qt.DirectConnection)
+    fut = asyncio.run_coroutine_threadsafe(bridge.confirm("Título", "Detalle"), bridge._loop)
+    waits_for_the_user(fut)
+    [(request_id, title, detail)] = requests
+    assert (title, detail) == ("Título", "Detalle")
+    bridge.answer_permission(request_id, True)
+    assert fut.result(timeout=2) is True
+    assert bridge._pending == {}

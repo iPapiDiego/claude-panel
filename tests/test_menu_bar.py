@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 import shiboken6
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QImage, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtWidgets import QSystemTrayIcon
 
@@ -297,8 +297,11 @@ def test_second_launch_exits_without_a_window(monkeypatch):
 
 
 # ------------------------------------------------------------ the window
-class FakeBridge:
+class FakeBridge(QObject):
+    memory_learned = Signal(str)
+
     def __init__(self):
+        super().__init__()
         self.closed = 0
 
     def close(self):

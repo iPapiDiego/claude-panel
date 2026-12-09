@@ -138,6 +138,32 @@ def test_skill_scripts(cmd, expected, monkeypatch):
     assert readonly.is_read_only(cmd) is expected
 
 
+def test_a_users_skill_script_is_not_read_only(tmp_path, monkeypatch):
+    """The session link of a skill can point to the user's own folder: only the built-in script is approved."""
+    built_in, mine, session = tmp_path / "repo/skills", tmp_path / "config/skills", tmp_path / "session"
+    for folder in (built_in / "linux/diagnostico", mine / "diagnostico", mine / "recetas"):
+        folder.mkdir(parents=True)
+        (folder / "memoria-por-app.py").write_text("print('ram')")
+    monkeypatch.setattr(readonly, "SKILLS_DIR", built_in)
+    monkeypatch.setattr(readonly, "SESSION_DIR", session)
+    (session / ".claude/skills").mkdir(parents=True)
+    link = session / ".claude/skills/diagnostico"
+    run = f"cd {link} && python3 memoria-por-app.py"
+    by_path = f"python3 {link}/memoria-por-app.py 5"
+
+    link.symlink_to(built_in / "linux/diagnostico", target_is_directory=True)
+    assert is_read_only(run) is True and is_read_only(by_path) is True  # the built-in one
+
+    link.unlink()
+    link.symlink_to(mine / "diagnostico", target_is_directory=True)  # the user's, with that same name
+    assert is_read_only(run) is False and is_read_only(by_path) is False
+    assert is_read_only(f"python3 {mine}/diagnostico/memoria-por-app.py") is False
+
+    other = session / ".claude/skills/recetas"  # a user's skill with another name was never approved
+    other.symlink_to(mine / "recetas", target_is_directory=True)
+    assert is_read_only(f"cd {other} && python3 memoria-por-app.py") is False
+
+
 @pytest.mark.parametrize(("platform", "other"), [("linux", "macos"), ("macos", "linux")])
 def test_skill_script_by_its_repo_path(platform, other, monkeypatch):
     from claude_panel import config
@@ -1291,9 +1317,11 @@ def _ram_command(platform: str, session: Path) -> str:
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos"])
-def test_ram_script_by_the_absolute_session_path(platform, monkeypatch):
+def test_ram_script_by_the_absolute_session_path(platform, monkeypatch, tmp_path):
     monkeypatch.setattr(readonly, "PLATFORM", platform)
-    session = config.SESSION_DIR  # the real one of this machine
+    session = tmp_path / "session"  # not the machine's own: its links may point to an installed copy of the app
+    (session / ".claude/skills").mkdir(parents=True)
+    (session / ".claude/skills/diagnostico").symlink_to(config.SKILLS_DIR / platform / "diagnostico")
     monkeypatch.setattr(readonly, "SESSION_DIR", session)
     assert is_read_only(f"cd {session}/.claude/skills/diagnostico && python3 memoria-por-app.py")
 

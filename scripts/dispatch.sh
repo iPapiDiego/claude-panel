@@ -16,7 +16,7 @@ usage() {  # $1 = install | uninstall
     echo "Detecta el sistema y desinstala claude-panel. Tus notas y preferencias se conservan."
     echo
     echo "En macOS y en Fedora:"
-    echo "  --purge-data    borrar también las notas, preferencias y caché de claude-panel"
+    echo "  --purge-data    borrar también las notas, preferencias, skills, memoria y caché de claude-panel"
     echo "En Fedora con KDE Plasma:"
   fi
   echo "  --force         intentarlo aunque no se detecte Fedora o KDE Plasma"

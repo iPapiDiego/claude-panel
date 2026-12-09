@@ -1,6 +1,6 @@
 [project]
 name = "claude-panel"
-version = "0.8.0"
+version = "0.9.5"
 description = "Chat window for Claude in the KDE Plasma 6 top panel"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -14,7 +14,16 @@ TYPE_TEXT = f"mcp__{PANEL_SERVER}__type_text"
 PRESS_KEYS = f"mcp__{PANEL_SERVER}__press_keys"
 WHATSAPP_SEND = f"mcp__{PANEL_SERVER}__whatsapp_send"
 ACTION_TOOLS = (TYPE_TEXT, PRESS_KEYS, WHATSAPP_SEND)
+# ...and to teach it new skills. NOT in ACTION_TOOLS (those run alone in Auto and Bypass): `crear_skill` asks by
+# itself inside its handler (ClaudeBridge.confirm), so its card shows in every mode, Bypass included.
+CREATE_SKILL = f"mcp__{PANEL_SERVER}__crear_skill"
+SKILL_TOOLS = (CREATE_SKILL,)
+# ...and to read what the panel remembers about the user (core/memory.py). Read-only: like `active_context` it needs
+# no card with `auto_read_only` (core/bridge.py).
+CONSULT_MEMORY = f"mcp__{PANEL_SERVER}__consultar_memoria"
+MEMORY_TOOLS = (CONSULT_MEMORY,)
 MAX_SHOWN = 300  # characters of the text of an action on its card
+SKILL_PREVIEW_LINES = 4  # lines of the instructions of a new skill shown on its card
 
 # The CLI's own bookkeeping tools: they tell the user nothing, so the chat does not show them.
 INTERNAL_TOOLS = frozenset({"ToolSearch", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"})
@@ -45,6 +54,8 @@ _VERBS = {
     TYPE_TEXT: "Escribiendo en una app",
     PRESS_KEYS: "Pulsando teclas",
     WHATSAPP_SEND: "Enviando por WhatsApp",
+    CREATE_SKILL: "Creando una skill",
+    CONSULT_MEMORY: "Consultando lo que recuerda de ti",
 }
 
 
@@ -69,6 +80,8 @@ _ASKS = {
     "Agent": "Claude quiere delegar una tarea a otro agente",
     "Monitor": "Claude quiere vigilar un comando",
     "ExitPlanMode": "Plan listo: ¿lo apruebo y empiezo?",
+    CREATE_SKILL: "Claude quiere crear una skill",
+    CONSULT_MEMORY: "Claude quiere leer lo que recuerda de ti",
 }
 
 
@@ -119,10 +132,28 @@ def describe_action(name: str, tool_input: dict) -> str:
     return f"Enviar a {contact} por WhatsApp: «{message}»"
 
 
+def describe_skill(tool_input: dict) -> str:
+    """The card of `crear_skill`: name, systems, description and the first lines of what it will say."""
+    systems = tool_input.get("sistemas") or ("linux", "macos")
+    systems = systems if isinstance(systems, str) else ", ".join(str(s) for s in systems)
+    lines = [f"Crear la skill «{_shown(tool_input.get('nombre'))}» ({_shown(systems)})"]
+    lines.append(_shown(tool_input.get("descripcion")))
+    body = [line.strip() for line in str(tool_input.get("instrucciones") or "").splitlines() if line.strip()]
+    lines += [_shown(line)[:100] for line in body[:SKILL_PREVIEW_LINES]]
+    if len(body) > SKILL_PREVIEW_LINES:
+        lines.append("…")
+    return "\n".join(lines)
+
+
 def describe_tool(name: str, tool_input: dict) -> str:
     """The most relevant field of a tool call (command, path, URL…)."""
     if name in ACTION_TOOLS:
         return describe_action(name, tool_input)
+    if name == CREATE_SKILL:
+        return describe_skill(tool_input)
+    if name == CONSULT_MEMORY:
+        topic = _shown(str(tool_input.get("tema") or "").strip())
+        return f"Leer lo que recuerda de ti sobre «{topic}»" if topic else "Leer lo que recuerda de ti"
     if name == ACTIVE_CONTEXT:
         return "Ver qué app tienes delante"
     if name == LOOK_AT_SCREEN:
@@ -159,8 +190,10 @@ def verb(name: str) -> str:
 def summarize_tool(name: str, tool_input: dict, width: int = 60) -> str:
     """One short line, e.g. «Ejecutando  ls -la»."""
     detail = describe_tool(name, tool_input)
-    if name in PANEL_TOOLS or name in ACTION_TOOLS:
+    if name in PANEL_TOOLS or name in ACTION_TOOLS or name in MEMORY_TOOLS:
         return detail  # already a whole sentence
+    if name in SKILL_TOOLS:
+        return detail.splitlines()[0]  # «Crear la skill «x» (linux)»
     detail = detail.splitlines()[0] if detail else ""
     if len(detail) > width:
         detail = detail[: width - 3] + "…"

@@ -95,8 +95,32 @@ sequenceDiagram
   `ClaudeBridge.suspend()` cierra el proceso `claude` (~150 MB) y guarda el `session_id`.
   Al activarse la ventana, `wake()` reconecta en segundo plano con `resume`. Si se envía
   algo antes, `send()` reconecta solo. El estado muestra «en reposo».
+- **Reposo de la memoria:** `MainWindow._memory_idle` (10 min, de un solo disparo; se reinicia al enviar, al terminar una
+  respuesta y al activar la ventana) repasa el chat abierto con `ClaudeBridge.review_memory`, si la memoria está encendida
+  y Claude no está respondiendo (si lo está, espera otros 10 min). Al **cerrar** la app el chat solo queda pendiente en
+  `memoria.json` (no se llama a Haiku mientras se apaga); el siguiente arranque repasa los pendientes a los 5 s.
 - La parte de Python (Qt + SDK, ~130 MB) sigue viva mientras la app existe. En Linux la ✕ lo
   libera todo; en macOS solo oculta (ver «Barra de menús»).
+
+## Memoria automática del usuario
+
+No confundir con «Memoria: reposo y carga diferida» (la RAM de la app): esto es lo que el panel **aprende del usuario**.
+
+- `core/memory.py` (`MemoryStore`, sin SDK) guarda los datos en `memoria.json`: cada uno con `key`, categoría, texto (120
+  caracteres), contador y fechas. Las categorías del **perfil** son identidad, trabajo, programas, rutina y estilo; las de las
+  **notas**, personas, proyectos y preferencias. Un dato entra al perfil al verse en 2 repasos distintos o si el usuario lo pidió
+  («recuérdame…») o lo corrigió; hasta entonces está «en observación». El perfil se recorta a 300 palabras. Caduca a los 60
+  días sin verse (salvo los fijados) y hay como máximo 200. No guarda secretos, correos ni teléfonos (`looks_secret`).
+- `core/memory_review.py` es el único módulo de memoria que habla con el SDK: una consulta a Haiku (`tools=[]`,
+  `max_turns=1`, sin guardar sesión, en `~/.cache/claude-panel/memory-review`) que lee **solo los mensajes del usuario** aún
+  no leídos del chat y devuelve un JSON. Si falla (red, SDK, JSON inválido) el chat queda sin leer y **pendiente** para el
+  siguiente arranque.
+- `ClaudeBridge` añade el perfil al prompt del sistema como datos, no órdenes, y expone `consultar_memoria` (ver
+  «Herramientas propias»). Emite `memory_learned(texto)` y la ventana muestra la nota «Aprendí: …» (o «Aprendí del chat
+  anterior: …»), esperando a que termine la respuesta en curso.
+- `MainWindow` repasa el chat anterior en «Nuevo chat», al abrir otro chat y al cambiar de cuenta, a los 10 min de reposo
+  y los pendientes al arrancar. Con la memoria apagada (Ajustes › «Memoria automática», preferencia `memory_enabled`, por
+  defecto encendida) no se repasa ni se inyecta nada.
 
 ## Permisos
 
@@ -188,13 +212,15 @@ pide la contraseña en su ventana.
 
 ### Herramientas propias (`mcp__panel__*`)
 
-`_options` registra el servidor `panel` (`mcp_servers`) con dos herramientas. No están en `allowed_tools`: el CLI
+`_options` registra el servidor `panel` (`mcp_servers`) con sus herramientas. No están en `allowed_tools`: el CLI
 llama a `can_use_tool` también para las herramientas MCP, así que deciden en `_ask_permission`.
 
 | Herramienta | Qué entrega | En `_ask_permission` |
 |---|---|---|
 | `mcp__panel__active_context` | Una línea: app, título y carpeta o URL | Pasa sin tarjeta como solo lectura (`auto_read_only`); con ese ajuste apagado, pregunta |
 | `mcp__panel__look_at_screen` | Captura de la ventana activa o la pantalla (JPEG, 1568 px de lado como máximo) | Pasa sin tarjeta **solo** en modo acompañar (`companion`); si no, tarjeta «Claude quiere ver tu escritorio» |
+| `mcp__panel__consultar_memoria` | Lo que el panel recuerda del usuario (`core/memory.py`), opcionalmente de un `tema`; con la memoria apagada responde «memoria apagada» | Pasa sin tarjeta como solo lectura (`auto_read_only`); con ese ajuste apagado, pregunta |
+| `mcp__panel__crear_skill` | Escribe un `SKILL.md` propio del usuario en `~/.config/claude-panel/skills/` (nunca scripts) | **Siempre** una tarjeta, también en Auto y Bypass: el handler la pide con `ClaudeBridge.confirm` y `_ask_permission` la deja pasar para no duplicarla |
 | `mcp__panel__type_text`, `press_keys`, `whatsapp_send` | Actúan en otras apps (`system/desktop_actions.py`); `whatsapp_send` devuelve además una captura de la ventana | **Siempre** una tarjeta con la frase de la acción («Enviar a Jimmy por WhatsApp: «…»»); ni el modo acompañar ni `auto_read_only` las aprueban. Pasan solas solo en Auto y Bypass |
 
 En Auto y Bypass pasa como con cualquier herramienta: en Bypass nada pregunta y en Auto decide el clasificador del CLI.
@@ -239,6 +265,10 @@ de `git`) y, en «Aceptar ediciones», también cosas como `touch` dentro de las
 `ask`: **todos los comandos** llegan a `_ask_permission`, donde decide `core/readonly.py`. En Auto y Bypass
 el hook no hace nada. Las herramientas de lectura de archivos (`Read`, `Grep`, `Glob`) siguen sin preguntar
 dentro de las carpetas de trabajo (la carpeta personal): lo decide el CLI.
+
+Las herramientas propias de lectura y de crear skills siguen la misma regla: `consultar_memoria` cuenta como solo lectura
+(`auto_read_only`) y `crear_skill` pregunta siempre, aunque el modo sea Auto o Bypass (en Bypass la CLI no llama a
+`can_use_tool`, por eso su tarjeta la pide el propio handler). Ninguna está en `allowed_tools`.
 
 `_ask_permission` crea un `Future`, emite `permission_requested` y
 **espera**. Solo `answer_permission` lo resuelve. `_restart()` (nuevo chat, cambio de
@@ -427,7 +457,7 @@ scripts/uninstall/{linux,macos}.sh
   anteriores), lo añade (`regla reparada`), con copia en `kwinrulesrc.bak-claude`, y pide `reconfigure` a KWin. Comprobarlo:
   `kreadconfig6 --file kwinrulesrc --group General --key rules` debe listar el id del grupo.
 - **GPU en Linux:** si `lspci` no encuentra ninguna, el resumen del sistema dice «desconocida» y el instalador sigue.
-- Los dos desinstaladores conservan las notas, preferencias y caché salvo con `--purge-data`, y nunca tocan
+- Los dos desinstaladores conservan las notas, preferencias, skills, memoria y caché salvo con `--purge-data`, y nunca tocan
   `~/.claude`. Lo nuevo que instale un sistema hay que quitarlo también en su desinstalador.
 
 ## Notas de la sesión
@@ -444,6 +474,11 @@ nota existente.
 - Montajes de nube o red (Google Drive con rclone, sshfs, NFS, SMB) se detectan con
   `read_remote_mounts` (ver la tabla de arriba). El prompt le dice a Claude que los ignore
   salvo que el usuario los pida: no se bloquean, solo son lentos.
+- Skills propias del usuario (`core/skills.py`): una carpeta con su `SKILL.md` por skill en `~/.config/claude-panel/skills/`
+  (`config.USER_SKILLS_DIR`, igual en los dos sistemas), máximo 15 y sin scripts. Se agregan desde Ajustes (carpeta, con un
+  aviso que sale por encima del panel) o las crea Claude con `crear_skill`. Ajustes lista **todas** las propias, también las de
+  otro sistema (apuntan «Solo Linux: aquí no se usa» y no se enlazan). `link_skills` enlaza en la sesión las de este sistema que
+  no estén apagadas (preferencia `skills_disabled`); con el mismo nombre gana la de serie. Se relinkea al cambiar algo.
 - Skills: `setting_sources=["project"]` carga `SESSION/.claude/skills`, una carpeta que gestiona la app (marcada con `.claude-panel-managed`) con un enlace por skill: las de `templates/skills/common/` y las de `templates/skills/<config.PLATFORM>/` (`linux` o `macos`). Si esa carpeta no tiene la marca, es del usuario y no se toca. No se usa `skills="all"`: el SDK metería `Skill` en `allowed_tools` y se aprobaría sin preguntar.
 - MCP: la sesión ve los conectores de la cuenta de claude.ai y los añadidos con
   `claude mcp add --scope user`. Ajustes los lista con `get_mcp_status()`.
@@ -455,7 +490,10 @@ nota existente.
 | Código | repo (`~/.local/share/claude-panel`) |
 | Directorio de la sesión y su `CLAUDE.md` | `~/.local/state/claude-panel/session/` |
 | Historial (lo guarda Claude Code) | `~/.claude/projects/-home-<usuario>--local-state-claude-panel-session/` (macOS: `-Users-<usuario>-…`) |
-| Preferencias | `~/.config/claude-panel/prefs.json` |
+| Preferencias | `~/.config/claude-panel/prefs.json` (`skills_disabled`, `memory_enabled`…) |
+| Skills propias del usuario | `~/.config/claude-panel/skills/<nombre>/SKILL.md` (`config.USER_SKILLS_DIR`) |
+| Lo que el panel aprende del usuario | `~/.config/claude-panel/memory/memoria.json` (`config.MEMORY_DIR`): datos, contadores, chats ya repasados y pendientes |
+| Sesión del repaso de memoria (sin historial) | `~/.cache/claude-panel/memory-review/` |
 | SVG para QSS | `~/.cache/claude-panel/` |
 | Uso 5 h / semana (opcional) | `~/.cache/claude-uso.json`, lo escribe la statusline |
 | Log (`config.LOG_FILE`) | `$XDG_RUNTIME_DIR/claude-panel.log` (macOS: `~/Library/Logs/claude-panel.log`) |

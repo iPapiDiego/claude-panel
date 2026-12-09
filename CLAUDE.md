@@ -77,7 +77,9 @@ grep y leer archivos enteros quedan como respaldo.
 
 - `src/claude_panel/core/`: lógica. **Nunca importa QtWidgets.** Con el SDK solo hablan
   `bridge.py` (la sesión), `tools_server.py` (el servidor MCP «panel», dentro de la app: las
-  herramientas `mcp__panel__*` con las que Claude ve el escritorio) y `history.py` (lee las transcripciones).
+  herramientas `mcp__panel__*` con las que Claude ve el escritorio), `history.py` (lee las transcripciones) y
+  `memory_review.py` (el repaso con Haiku de lo que el usuario escribió; es el único módulo de memoria con el SDK:
+  `memory.py` guarda los datos sin SDK).
 - `src/claude_panel/ui/`: widgets. Habla con Claude solo a través de las señales de `ClaudeBridge`.
   `components/` son piezas reutilizables y `views/` son pantallas. `window.py` solo conecta.
 - `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets.
@@ -107,12 +109,18 @@ grep y leer archivos enteros quedan como respaldo.
   Excepción: comandos de solo lectura (`core/readonly.py`, desactivable en Ajustes). Ante la
   duda, `is_read_only` debe devolver False: añade un caso a `tests/test_readonly.py`.
   Las herramientas propias (`mcp__panel__*`) también pasan por `_ask_permission`: `active_context`
-  (solo texto) cuenta como solo lectura y sigue ese mismo ajuste; `look_at_screen` (captura) solo se
+  (solo texto) cuenta como solo lectura y sigue ese mismo ajuste; `consultar_memoria` (lo que el panel recuerda del
+  usuario, `core/tools.py:MEMORY_TOOLS`) también: solo lectura, sin tarjeta con `auto_read_only`, y con memoria apagada
+  responde «memoria apagada»; `look_at_screen` (captura) solo se
   aprueba sin tarjeta con el modo acompañar encendido (el ojo, `ClaudeBridge.companion`).
   Las **acciones** (`type_text`, `press_keys` y `whatsapp_send`, `core/tools.py:ACTION_TOOLS`, que actúan en otras apps con
   `system/desktop_actions.py`) siempre muestran su tarjeta en Preguntar, con la frase de lo que van a hacer (`describe_tool`).
   Pasan solas solo en Auto y Bypass (lo decide `_ask_permission`); ni el ojo ni `auto_read_only` las aprueban. No las metas
   en `allowed_tools` ni les busques otro camino que salte `_ask_permission`.
+  `crear_skill` (`core/tools.py:SKILL_TOOLS`: escribe un `SKILL.md` propio del usuario, nunca scripts) **siempre pregunta**,
+  también en Auto y Bypass. No está en `ACTION_TOOLS`: su handler pide la tarjeta con `ClaudeBridge.confirm` (en Bypass la
+  CLI no llama a `can_use_tool`) y `_ask_permission` la deja pasar para no duplicarla. No la metas en `allowed_tools`
+  ni en `ACTION_TOOLS`.
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando. `tests/test_docs.py` comprueba que esta sección
   nombra cada herramienta `mcp__panel__*` (las de ver y las de actuar) y que la arquitectura nombra cada módulo que usa el SDK:
   si añades una herramienta o un módulo con el SDK, actualiza este archivo.
@@ -129,7 +137,8 @@ grep y leer archivos enteros quedan como respaldo.
 - Cosas que dependen del sistema van en `system/` o `scripts/`, no en `ui/`.
 - Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session` (y el último
   chat de la app en `…/last_session`),
-  preferencias en `~/.config/claude-panel/prefs.json` y caché en `~/.cache/claude-panel`.
+  preferencias en `~/.config/claude-panel/prefs.json`, las skills propias en `~/.config/claude-panel/skills/`, lo que el panel
+  aprende del usuario en `~/.config/claude-panel/memory/memoria.json` y caché en `~/.cache/claude-panel`.
 - La sesión vive fuera del repo a propósito: así el asistente no carga este CLAUDE.md.
 - Git: **prohibido hacer commit o push salvo que el usuario lo pida explícitamente.** Deja los
   cambios sin commitear y avisa de qué quedó listo. Cuando lo pida: siempre en `main`, sin

@@ -230,6 +230,45 @@ arriba): preguntaba a cada paso. Todo sale junto en la 0.8.0.
 
 ---
 
+## Fase Y · Skills y memoria (0.9.5)
+
+El usuario gestiona sus propias skills desde Ajustes (y Claude puede crearlas con su permiso), y el panel aprende solo,
+con la memoria automática, lo que el usuario dice de sí mismo. Plan completo: `PLAN.md`.
+
+### [x] Y1. Skills del usuario (2026-12-09)
+- `core/skills.py` (`Skill`, `list_skills`, `list_user_skills`, `validate`, `create_skill`, `import_skill`, `delete_skill`,
+  `similar_to`) y `ui/components/skills_section.py` (Ajustes › Skills: las de serie en una línea con su descripción de
+  tooltip; las propias con interruptor, «Borrar» con dos clics y «Solo Linux: aquí no se usa» si son de otro sistema).
+  Las propias viven en `~/.config/claude-panel/skills/` (`config.USER_SKILLS_DIR`); `link_skills` las enlaza en la sesión
+  junto a las de serie, menos las apagadas (preferencia `skills_disabled`). Máximo 15; sin scripts.
+- Herramienta `crear_skill` (`mcp__panel__crear_skill`): escribe un `SKILL.md` propio del usuario y **siempre pregunta**,
+  también en Auto y Bypass (`ClaudeBridge.confirm`). El aviso al agregar una carpeta sale por encima del panel.
+- **Criterios:** probado con pruebas (`tests/test_skills.py`, `test_skills_section.py`, `test_workspace.py`,
+  `test_tools_server.py`, `test_bridge_permissions.py`). Falta probarlo en Fedora/KDE y en la app real (agregar una
+  carpeta, apagar y borrar una skill, pedirle a Claude que cree una).
+
+### [x] Y2. Memoria automática (2026-12-09)
+- `core/memory.py` (`MemoryStore`, sin SDK: `~/.config/claude-panel/memory/memoria.json`, escritura atómica, filtro de
+  secretos, correos y teléfonos; un dato pasa al perfil al repetirse o si el usuario lo pide o lo corrige; caduca a los
+  60 días; máximo 200) y `core/memory_review.py` (el único módulo de memoria con el SDK: repasa con Haiku solo lo que el
+  usuario escribió; si falla, el chat queda pendiente para el siguiente arranque).
+- `ClaudeBridge`: perfil en el prompt del sistema (datos, no órdenes), señal `memory_learned`, herramienta
+  `consultar_memoria` (solo lectura, sin tarjeta con `auto_read_only`). `MainWindow`: repasa el chat anterior en «Nuevo
+  chat», al abrir otro, al cambiar de cuenta y tras 10 min de reposo; al cerrar lo deja pendiente sin llamar a Haiku; nota
+  «Aprendí: …» en el chat. Ajustes › «Lo que el panel sabe de ti» (`ui/components/memory_section.py`): interruptor
+  «Memoria automática», datos por categoría con «Corregir» y «Olvidar», «en observación» y «Borrar todo» con dos clics.
+- **Criterios:** probado con pruebas (`tests/test_memory*.py`, `test_bridge_memory.py`). Falta probarlo en Linux y en la app
+  real: un repaso con Haiku de verdad, la nota «Aprendí…» y la sección de Ajustes con datos reales.
+
+### [x] Y3. Versión 0.9.5, ROADMAP y documentación (2026-12-09)
+- `pyproject.toml` en 0.9.5. `CLAUDE.md` (`consultar_memoria`, `crear_skill`, `memory_review.py` y los datos del usuario),
+  `docs/arquitectura.md`, `docs/componentes.md` y el README. Los desinstaladores explican que las skills y la memoria
+  son datos del usuario (se conservan salvo con `--purge-data`) y una prueba lo comprueba en los dos sistemas.
+- **Criterios:** `ruff` y `pytest -m ""` en verde. Pendiente del usuario: probar en Linux y en la app real, commit único
+  y etiqueta `v0.9.5`.
+
+---
+
 ## Fase 1 · Asistente de escritorio (prioridad alta)
 
 ### [ ] R1. Acciones rápidas de KDE

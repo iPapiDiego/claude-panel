@@ -25,6 +25,16 @@ def icon_button(
     return b
 
 
+def clear_layout(layout) -> None:
+    """Take every widget out of a layout NOW: `deleteLater` alone leaves it drawn, loose, until the event loop runs."""
+    while layout.count():
+        widget = layout.takeAt(0).widget()
+        if widget is not None:
+            widget.hide()
+            widget.setParent(None)
+            widget.deleteLater()
+
+
 def rounded(px: QPixmap, radius: float) -> QPixmap:
     out = QPixmap(px.size())
     out.fill(Qt.transparent)

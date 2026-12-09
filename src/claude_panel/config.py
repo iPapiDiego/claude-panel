@@ -137,6 +137,10 @@ PERMISSION_MODES = [
 DEFAULT_PERMISSION_MODE = "default"
 BYPASS_MODE = "bypassPermissions"
 SKILLS_DIR = ROOT / "templates" / "skills"  # common/ + PLATFORM/, linked into SESSION_DIR/.claude/skills
+USER_SKILLS_DIR = CONFIG_DIR / "skills"  # the user's own skills, one folder each (same on both systems)
+MEMORY_DIR = CONFIG_DIR / "memory"  # what the panel learns about the user (memoria.json)
+USER_SKILLS_MAX = 15
+SKILL_DESCRIPTION_MAX = 250
 
 MAX_IMAGE_SIDE = 1568  # px; larger images are scaled down before sending
 THUMBNAIL_SIDE = 160

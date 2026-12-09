@@ -10,8 +10,10 @@ def stylesheet(chevron: Path) -> str:
     return f"""
 * {{ font-family: '{ui_family()}'; }}
 QFrame#card {{ background: {BG}; border: 1px solid #3b3a36; border-radius: {RADIUS}px; }}
-QDialog#about, QDialog#bypass {{ background: {BG}; }}
+QDialog#about, QDialog#bypass, QDialog#memoryEdit {{ background: {BG}; }}
 QDialog#bypass QCheckBox {{ color: {TEXT}; }}
+QDialog#memoryEdit QLineEdit {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 9px;
+    padding: 6px 8px; selection-background-color: #5a4636; }}
 QFrame#header {{ background: transparent; border: none; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 2px; }}

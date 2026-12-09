@@ -170,6 +170,93 @@ def test_session_options_link_the_platform_skills(tmp_path, monkeypatch):
         bridge._loop.call_soon_threadsafe(bridge._loop.stop)
 
 
+def user_skill(root, name, systems=None):
+    folder = root / name
+    folder.mkdir(parents=True)
+    field = f"sistemas: {systems}\n" if systems else ""
+    (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Hace {name}\n{field}---\nPasos\n")
+    return folder
+
+
+@pytest.fixture
+def mine(tmp_path):
+    root = tmp_path / "config/skills"
+    user_skill(root, "recetas", "linux, macos")
+    user_skill(root, "solo-linux", "linux")
+    user_skill(root, "solo-mac", "macos")
+    user_skill(root, "sin-sistema")
+    return root
+
+
+@pytest.mark.parametrize(("platform", "own"), [("linux", {"kde", "solo-linux"}), ("macos", {"brew", "solo-mac"})])
+def test_link_skills_adds_the_users_skills_of_its_system(tmp_path, skills, mine, platform, own):
+    session = tmp_path / "session"
+    expected = {"organizar", "recetas", "sin-sistema"} | own
+    for _ in range(2):  # idempotent
+        assert link_skills(session, skills, platform, mine) == sorted(expected)
+        assert set(links(session)) == expected
+    assert links(session)["recetas"] == mine / "recetas"
+    assert links(session)["organizar"] == skills / "common/organizar"  # the built-in ones stay as they were
+
+
+def test_link_skills_leaves_out_the_disabled_ones(tmp_path, skills, mine):
+    session = tmp_path / "session"
+    link_skills(session, skills, "linux", mine, disabled=["recetas", "kde"])
+    assert set(links(session)) == {"organizar", "kde", "solo-linux", "sin-sistema"}  # a built-in cannot be turned off
+
+
+def test_link_skills_drops_the_link_of_a_skill_turned_off_or_deleted(tmp_path, skills, mine):
+    session = tmp_path / "session"
+    link_skills(session, skills, "linux", mine)
+    assert "recetas" in links(session)
+    link_skills(session, skills, "linux", mine, disabled=["recetas"])
+    assert not (session / ".claude/skills/recetas").is_symlink()
+    link_skills(session, skills, "linux", mine)  # turned on again
+    assert (session / ".claude/skills/recetas").is_symlink()
+    shutil.rmtree(mine / "recetas")  # deleted
+    assert "recetas" not in (link_skills(session, skills, "linux", mine) or [])
+    assert not (session / ".claude/skills/recetas").is_symlink()
+
+
+def test_link_skills_never_lets_a_users_skill_take_a_built_in_name(tmp_path, skills, mine):
+    user_skill(mine, "kde")  # it cannot be created through skills.validate, but the folder could be put there
+    session = tmp_path / "session"
+    link_skills(session, skills, "linux", mine)
+    assert links(session)["kde"] == skills / "linux/kde"
+
+
+def test_link_skills_ignores_a_missing_users_folder(tmp_path, skills):
+    session = tmp_path / "session"
+    assert link_skills(session, skills, "linux", tmp_path / "nada") == ["kde", "organizar"]
+
+
+def test_link_skills_without_the_new_arguments_is_the_same(tmp_path, skills, mine):
+    old, new = tmp_path / "old", tmp_path / "new"
+    assert link_skills(old, skills, "linux") == link_skills(new, skills, "linux", None, ())
+    assert links(old) == links(new)
+    assert not (old / ".claude/skills/recetas").exists()
+
+
+def test_session_options_link_the_users_skills_and_skip_the_disabled(tmp_path, monkeypatch, mine):
+    from claude_panel.core import bridge as bridge_mod
+
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
+    monkeypatch.setattr(bridge_mod, "PLATFORM", "macos")
+    monkeypatch.setattr(bridge_mod, "USER_SKILLS_DIR", mine)
+    monkeypatch.setattr(bridge_mod.ClaudeBridge, "_submit", lambda self, coro: coro.close())  # no CLI
+    bridge = bridge_mod.ClaudeBridge("haiku", "low")
+    try:
+        assert bridge.skills_disabled == []
+        bridge._options()
+        assert {"recetas", "solo-mac", "sin-sistema"} <= set(links(tmp_path / "s"))
+        assert "solo-linux" not in links(tmp_path / "s")
+        bridge.skills_disabled = ["recetas"]
+        bridge._options()  # the next chat: the link goes away
+        assert "recetas" not in links(tmp_path / "s") and "solo-mac" in links(tmp_path / "s")
+    finally:
+        bridge._loop.call_soon_threadsafe(bridge._loop.stop)
+
+
 MOUNTS = """/dev/nvme0n1p3 / btrfs rw 0 0
 portal /run/user/1000/doc fuse.portal rw 0 0
 GoogleDrive: /home/diego/GoogleDrive fuse.rclone rw 0 0

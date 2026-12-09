@@ -33,6 +33,7 @@ class FakeBridge(QObject):
     session_changed = Signal(str)
     context_attached = Signal(str)
     capture_privacy = Signal(bool, object)
+    memory_learned = Signal(str)
 
     def __init__(self, *args, **kwargs):
         super().__init__()

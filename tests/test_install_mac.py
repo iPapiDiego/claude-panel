@@ -257,7 +257,11 @@ def user_data(machine) -> list[Path]:
     files = [machine.session / "CLAUDE.md"]
     for folder in (".config", ".cache"):
         files.append(machine.home / folder / "claude-panel" / "file")
-        files[-1].parent.mkdir(parents=True)
+        files[-1].parent.mkdir(parents=True, exist_ok=True)
+        files[-1].write_text("x")
+    for mine in ("skills/mi-skill/SKILL.md", "memory/memoria.json"):  # the user's skills and what the panel learned
+        files.append(machine.home / ".config" / "claude-panel" / mine)
+        files[-1].parent.mkdir(parents=True, exist_ok=True)
         files[-1].write_text("x")
     return files
 
@@ -284,8 +288,9 @@ def test_uninstall_keeps_the_users_data(machine):
 @pytest.mark.slow
 def test_uninstall_can_remove_the_data_too(machine):
     assert machine.run("install.sh").returncode == 0
-    user_data(machine)
+    mine = user_data(machine)[-2:]  # skills/ and memory/ of the user
     assert machine.run("uninstall.sh", "--purge-data").returncode == 0
+    assert not any(path.exists() for path in mine)
     for folder in (".local/state", ".config", ".cache"):
         assert not (machine.home / folder / "claude-panel").exists()
     assert (machine.home / ".config").is_dir()

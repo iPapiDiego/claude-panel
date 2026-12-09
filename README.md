@@ -139,8 +139,8 @@ Aplicaciones» y no se actualiza ni se abre al iniciar sesión hasta entonces.
 ### Desinstalar la app del `.dmg`
 
 Desactiva «Abrir al iniciar sesión» en Ajustes, elige «Salir» en su menú y arrastra Claude Panel a la
-papelera. Tus notas, preferencias y caché quedan en `~/.local/state/claude-panel`, `~/.config/claude-panel` y
-`~/.cache/claude-panel`; bórralos a mano si no los quieres. El historial lo guarda Claude Code en `~/.claude`.
+papelera. Tus notas, preferencias, skills, memoria y caché quedan en `~/.local/state/claude-panel`, `~/.config/claude-panel` (ahí
+están `skills/` y `memory/`) y `~/.cache/claude-panel`; bórralos a mano si no los quieres. El historial lo guarda Claude Code en `~/.claude`.
 Si antes la instalaste con el script, corre primero `scripts/uninstall.sh`: así no quedan dos apps iguales.
 
 ## Instalar con el script (Fedora; en macOS, para desarrollar)
@@ -216,7 +216,7 @@ abierto a mano, ciérrala con «Salir» y ábrela otra vez.
 cd ~/.local/share/claude-panel && scripts/uninstall.sh
 ```
 
-Conserva tus notas, preferencias y caché; con `--purge-data` también las borra. El historial de chats lo guarda
+Conserva tus notas, preferencias, skills, memoria y caché; con `--purge-data` también las borra. El historial de chats lo guarda
 Claude Code en `~/.claude` y no se toca. En Fedora, el icono de la barra se quita a mano (clic derecho en el
 panel → «Entrar en modo de edición» → «Quitar» sobre el icono de Claude).
 

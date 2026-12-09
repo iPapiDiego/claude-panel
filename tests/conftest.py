@@ -11,6 +11,15 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+@pytest.fixture(autouse=True)
+def _own_user_folders(tmp_path, monkeypatch):
+    """Nothing a test does reaches the real memory or skills of whoever runs it."""
+    from claude_panel import config
+
+    monkeypatch.setattr(config, "MEMORY_DIR", tmp_path / "user-memory")
+    monkeypatch.setattr(config, "USER_SKILLS_DIR", tmp_path / "user-skills")
+
+
 @pytest.fixture(scope="session")
 def qapp():
     from PySide6.QtWidgets import QApplication  # widgets need QApplication, not just QGuiApplication

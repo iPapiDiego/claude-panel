@@ -1,6 +1,6 @@
 #!/bin/bash
 # Remove what scripts/install/macos.sh installed: the login item, the .app, the venv and the log.
-# Your data (notes, preferences, cache) stays unless you ask. Usage: scripts/uninstall.sh [--purge-data]
+# Your data (notes, preferences, skills, memory, cache) stays unless you ask. Usage: scripts/uninstall.sh [--purge-data]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 APP="$HOME/Applications/Claude Panel.app"
@@ -21,7 +21,7 @@ for arg in "$@"; do
   case "$arg" in
     --purge-data) PURGE=yes ;;
     *) echo "Uso: scripts/uninstall.sh [--purge-data]"
-       echo "  --purge-data  borra también las notas, preferencias y caché de claude-panel"
+       echo "  --purge-data  borra también las notas, preferencias, skills, memoria y caché de claude-panel"
        if [ "$arg" = -h ] || [ "$arg" = --help ]; then exit 0; else exit 2; fi ;;
   esac
 done

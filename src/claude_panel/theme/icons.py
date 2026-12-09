@@ -28,6 +28,13 @@ PATHS = {
     "send": '<path d="m5 12 7-7 7 7M12 19V5"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2" fill="{c}"/>',
     "lock": '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "book": '<path d="M12 7v14"/>'
+    '<path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13'
+    'a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+    "sparkles": '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>'
+    '<path d="M19 3v4M17 5h4"/><path d="M5 17v4M3 19h4"/>',
+    "memory": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/>'
+    '<path d="M3 12a9 3 0 0 0 18 0"/>',
     "chevron": '<path d="m6 9 6 6 6-6"/>',
     "image": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/>'
     '<path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',

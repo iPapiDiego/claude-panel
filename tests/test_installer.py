@@ -418,6 +418,8 @@ class Desktop:
             self.write(self.home / ".local" / "state" / "claude-panel" / "session" / "CLAUDE.md", "mis notas"),
             self.write(conf / "claude-panel" / "prefs.json", "{}"),
             self.write(self.home / ".cache" / "claude-panel" / "check.svg", "<svg/>"),
+            self.write(conf / "claude-panel" / "skills" / "mi-skill" / "SKILL.md", "---\nname: mi-skill\n---\n"),
+            self.write(conf / "claude-panel" / "memory" / "memoria.json", "{}"),
         ]
         self.history = self.write(self.home / ".claude" / "projects" / "x" / "chat.jsonl", "{}")
 
@@ -506,8 +508,18 @@ def test_linux_uninstall_with_nothing_installed(desktop):
     assert list(desktop.home.iterdir()) == []
 
 
+def test_linux_uninstall_keeps_the_skills_and_the_memory_unless_purged(desktop):
+    mine = [p for p in desktop.data if p.name in ("SKILL.md", "memoria.json")]
+    assert len(mine) == 2 and {p.parent.name for p in mine} == {"mi-skill", "memory"}
+    assert desktop.uninstall().returncode == 0
+    assert all(p.is_file() for p in mine)  # kept without --purge-data
+    assert desktop.uninstall("--purge-data").returncode == 0
+    assert not any(p.exists() for p in mine)  # gone with it
+
+
 def test_linux_uninstall_can_remove_the_data_too(desktop):
     assert desktop.uninstall("--purge-data").returncode == 0
+    assert not any(path.exists() for path in desktop.data)
     for folder in (".local/state", ".config", ".cache"):
         assert not (desktop.home / folder / "claude-panel").exists()
     assert desktop.history.is_file() and desktop.rules.is_file()
