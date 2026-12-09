@@ -49,19 +49,33 @@ def markdown_to_html(md: str, color: str = TEXT) -> str:
     html = doc.toHtml()
     html = html[html.find("<body") :]
     html = re.sub(r"<body[^>]*>", "", html).replace("</body></html>", "")
-    # QLabel ignores <pre> backgrounds: wrap each block in a one-cell table.
-    html = re.sub(
-        r"(<pre[^>]*>.*?</pre>)",
-        rf'<table width="100%" cellpadding="8" cellspacing="0" style="background-color:{CODE_BG}; '
-        r'margin-top:4px; margin-bottom:4px;"><tr><td>\1</td></tr></table>',
-        html,
-        flags=re.S,
-    )
+    # Qt emits one <pre> per code line. QLabel ignores <pre> backgrounds, and a <pre> per line cannot
+    # wrap, so merge each run of them into a single wrapping <pre> inside one one-cell table.
+    html = _CODE_RUN.sub(_code_box, html)
     code_style = f"font-family:'{fonts.mono_family()}'; font-size:{fonts.pt(9)}pt; color:{CODE_TEXT};"
     # Qt marks code with the system fixed font; older/other setups use a "*Mono*" family.
     fixed = re.escape(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family())
     html = re.sub(rf"font-family:'(?:{fixed}|[^']*mono[^']*)';", code_style, html, flags=re.I)
     return f'<div style="color:{color}; line-height:140%;">{html}</div>'
+
+
+_CODE_LINE = r"<pre([^>]*)>(.*?)</pre>"
+_CODE_RUN = re.compile(rf"{_CODE_LINE}(?:\s*{_CODE_LINE})*", re.S)
+_CODE_LINE_RE = re.compile(_CODE_LINE, re.S)
+
+
+def _code_box(run: re.Match) -> str:
+    lines = []
+    for line in _CODE_LINE_RE.finditer(run.group(0)):
+        attrs, inner = line.groups()
+        # Qt writes a blank line as <pre style="-qt-paragraph-type:empty"><br /></pre>
+        lines.append("" if "-qt-paragraph-type:empty" in attrs else inner)
+    return (
+        f'<table width="100%" cellpadding="8" cellspacing="0" style="background-color:{CODE_BG}; '
+        'margin-top:4px; margin-bottom:4px;"><tr><td>'
+        f'<pre style="margin:0; white-space:pre-wrap;">{"<br />".join(lines)}</pre>'
+        "</td></tr></table>"
+    )
 
 
 _BLOCK_END = re.compile(r"</(?:p|li|pre|h[1-6]|td)>")

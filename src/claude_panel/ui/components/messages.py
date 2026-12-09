@@ -32,7 +32,9 @@ class ClaudeText(QLabel):
         self.setCursor(Qt.ArrowCursor)  # still selectable, but the pointer stays an arrow
         self.setOpenExternalLinks(True)
         self.setFont(fonts.serif(10))
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        # Ignored horizontally: something that cannot wrap (a huge URL) gets cut inside its own
+        # message instead of widening the whole chat and pushing the user's bubble out of view.
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
         self.set_markdown(text)
