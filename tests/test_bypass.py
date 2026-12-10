@@ -82,7 +82,7 @@ def make_window(qapp, monkeypatch):
         command_requested = Signal(str)
 
     class ModeBridge(FakeBridge):
-        def __init__(self, model, effort, mode, session_id=None):
+        def __init__(self, model, effort, mode, session_id=None, **_provider):
             super().__init__()
             self.permission_mode = self.started_in = mode
             self.changes = []
@@ -211,7 +211,7 @@ def test_accepting_again_without_remember_forgets_the_remembered_one(make_window
 )
 def test_starts_asking(make_window, saved):
     main = make_window(saved)
-    assert main.composer.permission_mode == "default" and main.composer.mode_banner.isHidden()
+    assert main.composer.permission_mode == "default"
     show(main)
     assert main.bridge.started_in == "default"
     assert NOTE not in labels(main.chat)
@@ -219,7 +219,7 @@ def test_starts_asking(make_window, saved):
 
 def test_a_remembered_bypass_says_so_when_the_chat_first_shows(make_window):
     main = make_window(REMEMBERED)
-    assert not main.composer.mode_banner.isHidden() and "Bypass" in main.composer.mode.toolTip()
+    assert "Bypass" in main.composer.mode.toolTip()
     assert NOTE not in labels(main.chat)  # not before the window shows
     show(main)
     assert labels(main.chat).count(NOTE) == 1

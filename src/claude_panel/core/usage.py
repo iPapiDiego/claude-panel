@@ -65,3 +65,82 @@ def read_cache(path: Path, newer_than: float = 0.0) -> dict[str, Gauge]:
         if w.get("used_percentage") is not None:
             out[key] = Gauge(float(w["used_percentage"]), reset_text(w.get("resets_at")))
     return out
+
+
+@dataclass(frozen=True)
+class Tokens:
+    """The tokens a chat has used (sum of the `usage` of each answer). Only counts: never money."""
+
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_creation: int = 0
+
+    @classmethod
+    def from_usage(cls, usage: dict | None) -> "Tokens":
+        """From the `usage` of a ResultMessage or of a message of the API; what is missing or not a number is 0."""
+
+        def count(key: str) -> int:
+            value = (usage or {}).get(key)
+            return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+        return cls(
+            count("input_tokens"),
+            count("output_tokens"),
+            count("cache_read_input_tokens"),
+            count("cache_creation_input_tokens"),
+        )
+
+    def __add__(self, other: "Tokens") -> "Tokens":
+        return Tokens(
+            self.input + other.input,
+            self.output + other.output,
+            self.cache_read + other.cache_read,
+            self.cache_creation + other.cache_creation,
+        )
+
+    @property
+    def sent(self) -> int:
+        """Everything that went in: the new tokens and the ones read or written in the cache."""
+        return self.input + self.cache_read + self.cache_creation
+
+    def __bool__(self) -> bool:
+        return bool(self.sent or self.output)
+
+
+def short_count(number: int) -> str:
+    """12345 -> «12,3 k»; 1_250_000 -> «1,25 M»; under a thousand, as it is."""
+    if number < 1000:
+        return str(number)
+    if number < 1_000_000:
+        return f"{number / 1000:.1f}".replace(".", ",") + " k"
+    return f"{number / 1_000_000:.2f}".replace(".", ",") + " M"
+
+
+def tokens_text(tokens: Tokens) -> str:
+    """«Tokens 12,3 k ↑ · 1,4 k ↓» (↑ what was sent, ↓ what came back)."""
+    return f"Tokens {short_count(tokens.sent)} ↑ · {short_count(tokens.output)} ↓"
+
+
+def tokens_detail(tokens: Tokens) -> str:
+    """The tooltip: the same numbers in full and where the sent ones come from."""
+
+    def full(number: int) -> str:
+        return f"{number:,}".replace(",", ".")
+
+    return (
+        f"Enviados: {full(tokens.sent)} (nuevos {full(tokens.input)}, de la caché {full(tokens.cache_read)}, "
+        f"a la caché {full(tokens.cache_creation)})\nRecibidos: {full(tokens.output)}\nDe este chat."
+    )
+
+
+def calculated_context(prompt_tokens: int, window: int | None) -> Gauge | None:
+    """The context of a chat from what the last request sent and the window the CLI compacts at; None if unknown.
+
+    The CLI cannot be asked for it with a provider other than Claude without it sending many extra requests
+    (`get_context_usage` counts tokens one call at a time), so it is worked out from the last request itself.
+    """
+    if not window or prompt_tokens <= 0:
+        return None
+    used = f"{prompt_tokens:,} de {window:,} tokens".replace(",", ".")
+    return Gauge(min(100.0, prompt_tokens * 100 / window), used)

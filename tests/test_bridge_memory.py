@@ -117,7 +117,7 @@ def test_the_tool_answers_through_the_bridge(bridge):
 def reviews(monkeypatch):
     calls = []
 
-    async def fake_review(session_id, store):
+    async def fake_review(session_id, store, provider=None, key=None):
         calls.append((session_id, store))
         return fake_review.learned
 

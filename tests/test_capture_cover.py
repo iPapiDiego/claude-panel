@@ -187,6 +187,7 @@ def bridge(monkeypatch):
 
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_connect", no_connect)
     b = bridge_mod.ClaudeBridge("haiku", "low")
+    b._connection.result(2)  # await the constructor's no_connect before the fixture can stop the loop
     b.events = []
     b.capture_privacy.connect(lambda hide, region: b.events.append((hide, region)), Qt.DirectConnection)
     yield b

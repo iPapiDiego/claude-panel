@@ -110,11 +110,15 @@ def test_about_shows_one_dialog_with_the_versions(helper):
 @pytest.fixture
 def make_window(qapp, monkeypatch, tmp_path):
     saved, logins, checks, made = {}, [], [], []
+    state = {"on": True}  # what is on disk (the packaged app turns it on the first time)
     monkeypatch.setattr(window.prefs, "load", dict)
     monkeypatch.setattr(window.prefs, "save", lambda data: saved.update(data))
     monkeypatch.setattr(window.ClaudeAuth, "check", lambda _: None)  # no CLI
     monkeypatch.setattr(window.MainWindow, "_restore_last_chat", lambda _: None)
-    monkeypatch.setattr(window.login_item, "set_enabled", lambda enabled, _app: logins.append(enabled))
+    monkeypatch.setattr(
+        window.login_item, "set_enabled", lambda enabled, _app: (logins.append(enabled), state.update(on=enabled))
+    )
+    monkeypatch.setattr(window.login_item, "is_enabled", lambda *_: state["on"])
     monkeypatch.setattr(window.Tray, "available", staticmethod(lambda: True))
     for name in ("own_the_edges", "hide_app", "activate_app"):
         monkeypatch.setattr(window.macos, name, lambda *_: None)
@@ -197,6 +201,9 @@ def test_the_buttons_of_the_section_do_not_touch(qapp):
     section.show()
     buttons = {b.text(): b for b in section.findChildren(QPushButton)}
     section.close()
-    assert buttons["Reportar un problema"].geometry().top() - buttons["Acerca de…"].geometry().bottom() > 6
+    rects = [b.geometry() for b in buttons.values()]
+    for i, first in enumerate(rects):  # no two buttons touch (a gap of at least 6 px, in a row or between rows)
+        for second in rects[i + 1 :]:
+            assert not first.adjusted(-6, -6, 6, 6).intersects(second), (first, second)
     # on a real Mac the style shrinks what the layout sees and the two rows overlap (not offscreen)
     assert all(b.testAttribute(Qt.WA_LayoutUsesWidgetRect) for b in buttons.values())

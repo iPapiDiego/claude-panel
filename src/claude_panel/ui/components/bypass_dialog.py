@@ -18,7 +18,7 @@ ACTIONS = (
 
 
 class BypassDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, who: str = "Claude"):
         super().__init__(parent)
         self.setObjectName("bypass")
         self.setWindowTitle(TITLE)
@@ -40,7 +40,7 @@ class BypassDialog(QDialog):
 
         items = "".join(f"<li>{action}</li>" for action in ACTIONS)
         for text in (
-            f'Claude podrá, <b>SIN preguntarte</b>:<ul style="-qt-list-indent:0; margin:6px 0 0 14px">{items}</ul>',
+            f'{who} podrá, <b>SIN preguntarte</b>:<ul style="-qt-list-indent:0; margin:6px 0 0 14px">{items}</ul>',
             "Si lee una página, un archivo o un mensaje con instrucciones maliciosas, podría seguirlas. "
             "Al activarlo, aceptas esas consecuencias.",
             f"Los comandos de root ({config.ROOT_PROMPT}) seguirán pidiendo tu contraseña. "

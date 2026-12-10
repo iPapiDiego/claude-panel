@@ -31,7 +31,7 @@ def setup(
             return
         saved = prefs.load(prefs_path, None)
         if saved.get("start_at_login", True) is not False:  # on the first time
-            login_item.set_enabled(True, app, home)  # again each time: the user may move the app
+            login_item.set_enabled(True, app, home, platform="macos")  # again each time: the user may move the app
             if "start_at_login" not in saved:
                 prefs.save({**saved, "start_at_login": True}, prefs_path)
     except OSError as error:  # the chat still works

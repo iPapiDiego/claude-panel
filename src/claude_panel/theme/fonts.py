@@ -7,31 +7,33 @@ Plasma gets everything 20 % larger. Call `load()` once after QApplication exists
 
 from PySide6.QtGui import QFont, QFontDatabase
 
-# Claude-style headings and replies (design choice, not system): the first one installed.
-SERIF_CHOICES = ("Noto Serif", "New York", "Georgia", "Times New Roman")
 BASE_PT = 10.0
 
 _ui = "sans-serif"
 _mono = "monospace"
-_serif = SERIF_CHOICES[0]
 _scale = 1.0
 
 
+def usable_family(name: str, fallback: str) -> str:
+    """A family that can be looked up by name, in a QFont and in the stylesheet.
+
+    macOS returns its private system families (`.AppleSystemUIFont`, `.SF NS Text`) for the system font. Qt paints
+    with them, but they are not in the list of installed families: a QSS rule or a QFont that asks for one by name
+    can end up in another font (or be ignored). With those, the generic family stays, and Qt maps it to the same
+    system font.
+    """
+    name = (name or "").strip()
+    return fallback if not name or name.startswith(".") else name
+
+
 def load() -> None:
-    """Read the system general and fixed-width fonts and pick the serif."""
-    global _ui, _mono, _serif, _scale
+    """Read the system general and fixed-width fonts (everything, titles included, uses them)."""
+    global _ui, _mono, _scale
     general = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
     fixed = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-    _ui = general.family() or _ui
-    _mono = fixed.family() or _mono
-    _serif = pick_serif(QFontDatabase.families())
+    _ui = usable_family(general.family(), "sans-serif")
+    _mono = usable_family(fixed.family(), "monospace")
     _scale = scale_for(general.pointSizeF())
-
-
-def pick_serif(families: list[str]) -> str:
-    """The first of SERIF_CHOICES that is installed, else the generic "serif"."""
-    installed = {name.split(" [")[0] for name in families}  # "Noto Serif [GOOG]"
-    return next((name for name in SERIF_CHOICES if name in installed), "serif")
 
 
 def scale_for(system_pt: float) -> float:
@@ -54,10 +56,6 @@ def mono_family() -> str:
     return _mono
 
 
-def serif_family() -> str:
-    return _serif
-
-
 def _font(family: str, size: float, weight: QFont.Weight) -> QFont:
     font = QFont(family)
     font.setPointSizeF(pt(size))
@@ -71,9 +69,3 @@ def ui(size: float = BASE_PT, weight: QFont.Weight = QFont.Weight.Normal) -> QFo
 
 def mono(size: float = 9) -> QFont:
     return _font(_mono, size, QFont.Weight.Normal)
-
-
-def serif(size: float = BASE_PT) -> QFont:
-    font = _font(_serif, size, QFont.Weight.Normal)
-    font.setStyleHint(QFont.StyleHint.Serif)  # for the generic "serif"
-    return font

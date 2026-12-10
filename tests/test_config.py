@@ -83,7 +83,8 @@ def test_session_shell(platform, env, monkeypatch, tmp_path):
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_submit", lambda self, coro: coro.close())  # no CLI
     bridge = bridge_mod.ClaudeBridge("haiku", "low")
     try:
-        assert bridge._options().env == env
+        # the provider's variables go along empty (core/providers.py): only the shell is a real value
+        assert {k: v for k, v in bridge._options().env.items() if v} == env
     finally:
         bridge._loop.call_soon_threadsafe(bridge._loop.stop)
 

@@ -797,7 +797,7 @@ def run_main(monkeypatch):
         monkeypatch.setattr(app, "QApplication", FakeApp)
         monkeypatch.setattr(window, "MainWindow", FakeWindow)
         monkeypatch.setattr(app, "write_file_assets", lambda _: {"chevron": None})
-        monkeypatch.setattr(app, "stylesheet", lambda _: "")
+        monkeypatch.setattr(app.style, "install", lambda *_: None)
         monkeypatch.setattr(app.fonts, "load", lambda: None)
         monkeypatch.setattr(app.fonts, "ui", lambda: None)
         monkeypatch.setattr(macos, "set_dock_icon", lambda _: None)

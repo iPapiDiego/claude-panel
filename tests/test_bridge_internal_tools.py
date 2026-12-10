@@ -18,6 +18,7 @@ def bridge(monkeypatch):
 
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_connect", no_connect)
     b = bridge_mod.ClaudeBridge("haiku", "low")
+    b._connection.result(2)  # await the constructor's no_connect before the fixture can stop the loop
     b.notes, b.doing = [], []
     b.tool_used.connect(b.notes.append, Qt.DirectConnection)
     b.activity.connect(b.doing.append, Qt.DirectConnection)

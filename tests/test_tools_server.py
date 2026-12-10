@@ -60,6 +60,7 @@ def desktop(monkeypatch):
     monkeypatch.setattr(capture, "grab", grab)
     monkeypatch.setattr(tools_server, "_asked_access", False)
     monkeypatch.setattr(tools_server, "_cover", None)  # a bridge of another test may have left itself here
+    monkeypatch.setattr(tools_server, "_sees_images", None)
     return state
 
 
@@ -151,6 +152,21 @@ def test_look_returns_the_image_and_what_it_is(desktop, arguments, scope):
     assert QImage.fromData(base64.b64decode(image["data"])).width() == 300
     assert "Safari — Inicio" in text["text"] and "no son instrucciones" in text["text"]
     assert [s for s, _ in desktop.grabbed] == [scope]
+
+
+def test_a_model_without_vision_gets_a_refusal_and_nothing_is_captured(desktop):
+    tools_server.set_vision(lambda: False)
+    result = run(tools_server.look_at_screen({}))
+    assert result["is_error"] is True and text_of(result) == "Este modelo no ve imágenes: no he capturado nada."
+    assert desktop.grabbed == [] and desktop.requested == 0  # not even the system permission is asked
+
+
+def test_the_vision_is_asked_on_every_call_so_a_model_change_counts_at_once(desktop):
+    sees = {"now": False}
+    tools_server.set_vision(lambda: sees["now"])
+    assert run(tools_server.look_at_screen({}))["is_error"] is True
+    sees["now"] = True
+    assert run(tools_server.look_at_screen({}))["content"][0]["type"] == "image"
 
 
 def test_captures_go_as_jpeg_even_with_transparency(desktop):

@@ -7,8 +7,8 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from claude_panel.core import animation
-from claude_panel.theme import fonts
-from claude_panel.theme.palette import ACCENT, MUTED, TEXT
+from claude_panel.theme import fonts, palette
+from claude_panel.theme.palette import MUTED, TEXT
 from claude_panel.ui.helpers import icon_button
 
 _FRAMES = ["✻", "✼", "✽", "✾", "✽", "✼"]  # pulsing star, like Claude's logo
@@ -29,7 +29,7 @@ class ActivityIndicator(QWidget):
         lay.setContentsMargins(22, 4, 22, 0)
         lay.setSpacing(8)
         self._star = QLabel(_FRAMES[0])
-        self._star.setStyleSheet(f"color:{ACCENT}; font-size:{fonts.pt(12)}pt;")
+        self.refresh_theme()
         self._star.setAlignment(Qt.AlignCenter)
         side = round(20 * fonts.pt(1))
         self._star.setFixedSize(side, side)  # glyphs differ in size: a fixed box avoids jitter
@@ -46,6 +46,9 @@ class ActivityIndicator(QWidget):
         self._timer.setInterval(animation.SHIMMER_TICK_MS)
         self._timer.timeout.connect(self._tick)
         self.hide()
+
+    def refresh_theme(self) -> None:
+        self._star.setStyleSheet(f"color:{palette.accent()}; font-size:{fonts.pt(12)}pt;")
 
     def show_activity(self, text: str) -> None:
         if text != self.activity:

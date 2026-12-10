@@ -6,15 +6,15 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLa
 
 from claude_panel import config
 from claude_panel.core import about
-from claude_panel.theme.fonts import pt, serif_family
-from claude_panel.theme.palette import ACCENT
+from claude_panel.theme import palette
+from claude_panel.theme.fonts import pt, ui_family
 
 WIDTH = 340
 ICON_SIDE = 64
 
 
 def _link(url: str, text: str) -> str:
-    return f'<a href="{url}" style="color:{ACCENT}">{text}</a>'
+    return f'<a href="{url}" style="color:{palette.accent()}">{text}</a>'
 
 
 class AboutDialog(QDialog):
@@ -31,7 +31,7 @@ class AboutDialog(QDialog):
         logo = QLabel()
         logo.setPixmap(QIcon(str(config.APP_ICON)).pixmap(ICON_SIDE, ICON_SIDE))
         name = QLabel(about.APP_NAME)
-        name.setStyleSheet(f"font-family:'{serif_family()}'; font-size:{pt(16)}pt;")
+        name.setStyleSheet(f"font-family:'{ui_family()}'; font-size:{pt(16)}pt; font-weight:600;")
         self._version = QLabel(f"Versión {version}")
         self._version.setObjectName("muted")
         for label in (logo, name, self._version):

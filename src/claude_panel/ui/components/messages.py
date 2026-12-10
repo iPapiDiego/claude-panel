@@ -7,9 +7,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayo
 from claude_panel.core import animation
 from claude_panel.core.markdown import code_blocks
 from claude_panel.core.text import soft_breaks
-from claude_panel.theme import fonts
+from claude_panel.theme import fonts, palette
 from claude_panel.theme.icons import hover_icon, icon
-from claude_panel.theme.palette import ACCENT, BG, GREEN, MUTED, TEXT, USER_BUBBLE
+from claude_panel.theme.palette import BG, GREEN, MUTED, TEXT, USER_BUBBLE
 from claude_panel.ui.helpers import (
     copy_text,
     icon_button,
@@ -21,7 +21,7 @@ from claude_panel.ui.helpers import (
 
 
 class ClaudeText(QLabel):
-    """Claude's text: no bubble, serif font, Markdown, right-click to copy."""
+    """Claude's text: no bubble, system font, Markdown, right-click to copy."""
 
     def __init__(self, text: str = ""):
         super().__init__()
@@ -31,7 +31,7 @@ class ClaudeText(QLabel):
         self.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
         self.setCursor(Qt.ArrowCursor)  # still selectable, but the pointer stays an arrow
         self.setOpenExternalLinks(True)
-        self.setFont(fonts.serif(10))
+        self.setFont(fonts.ui(10))
         # Ignored horizontally: something that cannot wrap (a huge URL) gets cut inside its own
         # message instead of widening the whole chat and pushing the user's bubble out of view.
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
@@ -45,7 +45,7 @@ class ClaudeText(QLabel):
         if caret is None:
             self.setText(markdown_to_html(text) if text else f'<span style="color:{MUTED}">…</span>')
             return
-        mark = f'<span style="color:{ACCENT if caret else BG};">▍</span>'  # hidden = same as the background
+        mark = f'<span style="color:{palette.accent() if caret else BG};">▍</span>'  # hidden = same as the background
         self.setText(with_caret(markdown_to_html(text), mark) if text else mark)
 
     def _menu(self, pos):

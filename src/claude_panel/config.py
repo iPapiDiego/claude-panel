@@ -46,6 +46,7 @@ CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")
 # assistant does not load the developer CLAUDE.md of this project.
 SESSION_DIR = STATE_DIR / "session"
 LAST_SESSION_FILE = STATE_DIR / "last_session"  # last chat of this app, reopened on start
+CHAT_PROVIDERS_FILE = STATE_DIR / "chat_providers.json"  # which provider each chat of this app was with
 PREFS_FILE = CONFIG_DIR / "prefs.json"
 LEGACY_PREFS_FILE = ROOT / "prefs.json"  # v0.3 location
 

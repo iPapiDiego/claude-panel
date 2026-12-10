@@ -28,7 +28,7 @@ flowchart TB
 |---|---|---|
 | `config.py` | stdlib; `core/version` y `system/login_item` (sin Qt) | Qt, el resto del paquete |
 | `core/` | `config`, `system/` sin widgets, QtCore/QtGui, SDK | QtWidgets, `ui/` |
-| `theme/` | `config`, QtGui/QtSvg | `ui/`, `core/` |
+| `theme/` | `config`, `core/providers` (solo datos: el acento y el icono de cada proveedor), QtGui/QtSvg | `ui/`, el resto de `core/` |
 | `system/` | QtCore/QtGui, stdlib | `ui/` |
 | `ui/components/` | `core`, `theme`, `config` | SDK directo, `ui/window` |
 | `ui/views/` | lo anterior + `components` | SDK directo |
@@ -90,7 +90,8 @@ sequenceDiagram
 - **Carga diferida:** el SDK de Claude cuesta ~75 MB y ~0,5 s al importarse. `ui/` no lo
   importa al arrancar: `MainWindow._ensure_bridge()` lo carga 150 ms después de mostrar la
   ventana por primera vez, y `core/history.py` lo importa dentro de sus funciones. Con `--hidden`
-  (arranque al iniciar sesión en macOS) no se lanza ningún `claude` hasta que abres la ventana.
+  en macOS (arranque al iniciar sesión) no se lanza ningún `claude` hasta que abres la ventana; en Linux la ventana arranca
+  minimizada (para que Meta+C y la bandeja la encuentren) y el reposo de 5 min cierra el `claude`.
 - **Reposo:** tras `IDLE_SUSPEND_MS` (5 min) sin enviar ni activar la ventana,
   `ClaudeBridge.suspend()` cierra el proceso `claude` (~150 MB) y guarda el `session_id`.
   Al activarse la ventana, `wake()` reconecta en segundo plano con `resume`. Si se envía
@@ -121,6 +122,161 @@ No confundir con «Memoria: reposo y carga diferida» (la RAM de la app): esto e
 - `MainWindow` repasa el chat anterior en «Nuevo chat», al abrir otro chat y al cambiar de cuenta, a los 10 min de reposo
   y los pendientes al arrancar. Con la memoria apagada (Ajustes › «Memoria automática», preferencia `memory_enabled`, por
   defecto encendida) no se repasa ni se inyecta nada.
+
+## Proveedores
+
+Claude (suscripción o API key), DeepSeek, Kimi, GLM y MiniMax. Todos hablan el protocolo de Anthropic: el panel no tiene un bucle de
+agente propio, usa **el mismo SDK y la misma CLI** y solo cambia el entorno de la CLI. Un proveedor es un `Provider` de
+`core/providers.py` (sin Qt ni SDK): `base_url`, `auth` (`subscription` | `api_key`), modelos y esfuerzos que muestra el
+compositor, modelo por defecto y modelo pequeño (el del repaso de memoria), ventana de compactación, modelos que ven imágenes,
+`web_search` y `auto_mode`. Los datos de Kimi, GLM y MiniMax están sin probar con una key real.
+
+```mermaid
+flowchart LR
+    win[ui/window.py] -->|provider| bridge[core/bridge.py]
+    bridge -->|"provider_env → options.env (sin key)"| cli[claude CLI]
+    bridge -->|"helper_settings → options.settings"| cli
+    cli -->|"apiKeyHelper"| helper[keyhelper.py]
+    helper -->|get_key| sec[(llavero del sistema)]
+    cli -->|"ANTHROPIC_BASE_URL + key en la cabecera"| api[(API del proveedor)]
+    flow[ui/provider_flow.py] -->|"check_key (hilo)"| api
+    flow -->|"set_key / get_key / delete_key (hilos)"| sec
+```
+
+- **Entorno** (`provider_env`): para un tercero, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`,
+  `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL` (Haiku = el modelo pequeño), `CLAUDE_CODE_SUBAGENT_MODEL` y
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (y, si el proveedor lo pide, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`: MiniMax siempre razona y el
+  razonamiento gasta de la respuesta, así que lleva 64 000; la CLI usa 32 000 por defecto con un modelo que no conoce; comprobado
+  con la CLI 2.1.341 contra un servidor local: la variable llega a `max_tokens` de la petición). Claude con API key solo lleva `ANTHROPIC_BASE_URL` y deja que la CLI resuelva `opus`,
+  `sonnet`… **Ningún proveedor lleva la key en el entorno**: `ANTHROPIC_AUTH_TOKEN` y `ANTHROPIC_API_KEY` van siempre vacías.
+  En macOS, `provider_env` pone además `CLAUDE_CODE_SHELL=/bin/bash` (la gramática de `readonly.py` es la de bash), y va
+  también en el `env` inline de `helper_settings`: un `.claude/settings.json` de la sesión no puede devolver el zsh.
+- **La key llega por `apiKeyHelper`, no por el entorno.** El `Bash` de Claude hereda el entorno de la CLI: con la key en
+  `ANTHROPIC_AUTH_TOKEN`, `printenv` la mostraba, iba al modelo y quedaba en la transcripción (comprobado con la CLI y un
+  servidor local). Ahora `helper_settings(provider, model)` da
+  `{"env": provider_env(...), "apiKeyHelper": "<python> -P -E -m claude_panel.keyhelper <id>"}` (sin helper con la suscripción)
+  (`ClaudeAgentOptions.settings`, que el SDK pasa como `--settings <json>`; en la app empaquetada el comando es
+  `<app> --key-helper <id>`, ramal de `__main__.py` antes de importar Qt). Ese `env` repetido gana al `env` de un
+  `.claude/settings.json` de la sesión, que Claude puede escribir: comprobado con la CLI y dos servidores locales, la petición va al
+  `env` inline y usa el helper inline, no el del proyecto. La CLI ejecuta el comando con `/bin/sh`, y lo que
+  imprime sale como `X-Api-Key` **y** como `Authorization: Bearer`. `keyhelper.py` lee la key del llavero, la escribe en stdout
+  (nada más: ni log, ni salto de línea) y falla con código 1 sin key; el comando lleva solo el id del proveedor. `-P` y `-E` evitan que
+  la carpeta de la sesión (donde Claude puede escribir) entre en `sys.path` y que se siga el `PYTHONPATH` del shell, y alguien plante un `keyring.py`. Evidencia con la
+  CLI 2.1.341 y un servidor local que anota las cabeceras (`tests/test_keyhelper.py`, lenta, y el mismo guion con `ClaudeBridge`):
+  la petición lleva `x-api-key` y `Authorization: Bearer` con la key; `printenv` dentro del `Bash` muestra
+  `ANTHROPIC_AUTH_TOKEN=` y `ANTHROPIC_API_KEY=` vacías; con Claude por suscripción el helper no corre (0 ejecuciones) y la
+  petición lleva el token OAuth. El helper se ejecutó **una vez** para varias peticiones (la CLI lo guarda 5 min por defecto):
+  no hace falta `CLAUDE_CODE_API_KEY_HELPER_TTL_MS`. Si el helper falla o imprime vacío, la CLI manda un `Bearer` vacío (la
+  petición da 401) y **no** el login de Claude. Sin comprobar (necesita una key real): Claude por API key contra
+  `api.anthropic.com`, que recibe las dos cabeceras a la vez.
+  **Límite conocido:** el comando del helper viaja en `--settings` y se ve en `/proc/<pid>/cmdline`; un `Bash` de la sesión puede
+  ejecutarlo y obtener la key si el llavero se lo permite (el `printenv` ya no la ve). Cerrar eso del todo pide un proxy local que
+  inyecte la cabecera, fuera de esta fase.
+- **En `options.env` y en el `env` del `settings` inline.** El SDK arma el entorno de la CLI como `{**os.environ, **options.env}`:
+  `options.env` gana al shell; el `env` del `settings` inline gana al `env` de un `.claude/settings.json` de la sesión (que Claude
+  puede escribir) y por eso `provider_env` se repite ahí. Nada va a `os.environ`. Y la CLI instalada trata una variable **vacía** como
+  ausente (comprobado con `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_*_MODEL` y `CLAUDE_CODE_USE_BEDROCK`; la
+  prueba lenta `test_the_installed_cli_reads_empty_credentials_as_none` lo repite). Por eso `provider_env` devuelve **todas**
+  las variables de `MANAGED_VARS`: las que el proveedor no usa, a `""`. Con Claude por suscripción quedan todas vacías aunque el
+  shell exporte `ANTHROPIC_API_KEY` o `ANTHROPIC_BASE_URL`: nada del shell redirige las peticiones, ni cambia la credencial
+  ni el modelo. `CLAUDE_CODE_SUBAGENT_MODEL` y `CLAUDE_CODE_AUTO_COMPACT_WINDOW` van vacías con el mismo criterio, pero no se
+  pudieron observar de fuera.
+- **Sin key no arranca.** Antes de crear el cliente, `ClaudeBridge._require_key` (en un hilo: el llavero puede bloquear) pide la
+  key al llavero; si no está o no se puede leer, `ProviderError` y el aviso en el chat: sin credencial la CLI usaría el login de
+  Claude y lo mandaría al servidor del tercero. El proceso de la app **no la persiste**: la leen un instante el puente al
+  comprobarla, el repaso al comprobar la del chat y el flujo al probarla o guardarla; nunca va a un archivo, a `os.environ` ni a una
+  opción de la CLI.
+- **Cambiar de proveedor** (`ClaudeBridge.set_provider`): se detiene la CLI del anterior (se libera su RAM), `session_id = None`
+  (chat nuevo; su historial es de otro proveedor) y se conecta la nueva con el entorno nuevo. Nunca `claude auth logout` ni se
+  borra una key. Si el modo era Auto y el proveedor no lo admite, pasa a Preguntar. El modelo de un tercero va en el entorno
+  (los subagentes también): cambiarlo reconecta y sigue el mismo chat, no usa `set_model`.
+- **Keys** (`system/secrets.py`, `keyring`, servicio `claude-panel`, una entrada por proveedor): KWallet o Secret Service en
+  Linux, Llavero en macOS. Sin backend lanza `SecretsError` y **no guarda nada** (no hay respaldo en un archivo). Nunca en
+  `prefs.json`, en un log, en `os.environ` ni en un mensaje de error: `providers.scrub` quita de lo que el puente muestra todo lo
+  que tenga forma de key (`sk-…`, lo que sigue a `Bearer` o `x-api-key`). Cualquier fallo del backend (no solo `KeyringError`)
+  es un `SecretsError` con un mensaje fijo y sin la causa original. Todas las llamadas al llavero de la UI van en hilos
+  (`ProviderFlow`), de una en una: si el llavero está bloqueado y el usuario cambia de proveedor varias veces, se consulta el
+  último al terminar la consulta en curso, no se deja un hilo por cambio esperando el mismo cerrojo.
+- **Probar una key** (`core/key_check.py`): `POST {base_url}/v1/messages` con `max_tokens: 1`, 15 s, con la misma cabecera que usará
+  la CLI (Bearer para los terceros, `x-api-key` para Anthropic) y sin seguir redirecciones. En macOS verifica el HTTPS con el
+  `cacert.pem` de `certifi` (va dentro del `.app`): el Python empaquetado usa OpenSSL y no lee el Llavero de macOS, así que sin
+  ese bundle toda key daría «Sin conexión». Traduce 401/403, 402 (o texto de
+  saldo), 429 (antes que el texto de saldo: «quota» en un 429 es el límite, no una cuenta vacía), 400/404 con «model» y la falta de
+  conexión a un mensaje en español sin la key. Lleva `User-Agent: claude-panel/<versión>`. La ventana lo corre en un hilo
+  (`ui/provider_flow.py`). `explain_error` aplica los mismos mensajes a los errores del chat (el tipo que da la CLI en
+  `AssistantMessage.error` o el texto «API Error: 401 …»), siempre después de `scrub`.
+- **Capacidades** (`providers.capabilities(provider, model)` → `images`, `screen`, `web_search`, `auto_mode`): la ventana apaga lo
+  que el modelo no puede. Sin imágenes (DeepSeek V4 Pro, todos los GLM): «Subir imagen» y «Capturar zona» del «+» (con el motivo
+  en el tooltip), pegar y arrastrar (se rechazan con una nota), el ojo del encabezado, y una imagen ya adjunta avisa antes de
+  enviar y no se pierde; `look_at_screen` responde «Este modelo no ve imágenes: no he capturado nada» sin capturar ni pedir el
+  permiso del sistema (su permiso en `_ask_permission` no cambia). Cambiar de modelo lo recalcula al instante. El modo Auto
+  sigue oculto donde `auto_mode` es False y el puente lo rechaza en `set_permission_mode`.
+- **Aviso al usar un proveedor** (`ui/components/limitations_dialog.py`): al guardar una key válida y antes de activar, el
+  diálogo lista lo que ese proveedor no admite (`providers.limitations`: imágenes, ver la pantalla, búsqueda web, Auto, límites de
+  uso de la suscripción) y avisa de que los mensajes, las capturas y las notas de memoria van a ese proveedor. «Usar <proveedor>» o
+  «Cancelar» (por defecto: Enter no activa); al cancelar, la key queda guardada y el proveedor sin activar.
+- **Ajustes › Proveedor** (`ui/components/provider_section.py`): la lista con el activo marcado; para Claude, el selector
+  Suscripción / API key; para los demás, el campo de key (con eco oculto) y «Guardar y probar». Si la prueba va bien, la key
+  entra al llavero y el proveedor se activa con una nota «Proveedor: X · chat nuevo»; si falla, se muestra el mensaje y no se
+  guarda nada. «Borrar key» saca la key del llavero; si era la del proveedor activo, vuelve a Claude por suscripción. «Cuenta de
+  Claude» solo se ve con la suscripción y el bloqueo de envío pasa a «sin credencial del proveedor activo».
+- **Kimi, GLM y MiniMax** (datos de las docs oficiales, 2026-12-10; **por probar con key real**: Kimi, GLM y MiniMax solo están
+  probados contra servidores locales): Kimi (`api.moonshot.ai/anthropic`) ve imágenes con sus tres modelos y no tiene búsqueda web;
+  GLM (`api.z.ai/api/anthropic`) se trata como sin imágenes (no confirmado), no apaga el razonamiento (tooltip del esfuerzo:
+  «GLM siempre razona: el esfuerzo no lo apaga») y su aviso de límites dice que la key del GLM Coding Plan puede no valer en apps de
+  terceros (`Provider.terms_note`); MiniMax (`api.minimax.io/anthropic`) ve imágenes, no tiene búsqueda web (solo por MCP) y su
+  ayuda de key avisa de que la del Coding Plan es otra distinta de la de la API (`Provider.key_note`). La búsqueda web solo existe en
+  Claude y DeepSeek. `key_check` prueba cada key con el modelo pequeño del proveedor y en su URL. Si `capabilities(...).web_search`
+  es False, `ClaudeBridge._options` pone `WebSearch` en `disallowed_tools` (nunca en `allowed_tools`); el resto de permisos no cambia.
+- **Uso fuera de la suscripción** (`UsageStrip`): «5 h» y «Semana» son los límites del plan de Claude y solo se muestran, se leen
+  (`MainWindow._refresh_limits_from_cache`, `_on_rate_limits`) y se consultan con la suscripción; con `claude-api` y el resto se
+  ocultan y no se llama a nada de claude.ai. En su lugar: los tokens del chat («Tokens 12,3 k ↑ · 1,4 k ↓», sin dinero; la suma de
+  `ResultMessage.usage`: entrada nueva + caché leída + caché escrita, y salida; `core/usage.Tokens`, señal `ClaudeBridge.token_usage`)
+  y el contexto. Las señales de uso llevan la generación del chat (`usage_generation`): la ventana descarta las que llegan tarde de
+  un chat o un proveedor que ya se dejó, aunque vengan del hilo de asyncio; el error de un `_turn` de un chat que ya no es el actual
+  tampoco llega a la UI. Los contadores vuelven a cero en un chat nuevo, al retomar otro y al cambiar de proveedor. Contexto: con Claude
+  (suscripción o API) sigue siendo `get_context_usage`; con un tercero **funciona** (CLI 2.1.341 contra un servidor local: devuelve
+  `totalTokens`, `maxTokens` = la ventana de compactación y `percentage`), pero manda unas veinte peticiones `count_tokens` al
+  proveedor cada vez, así que se calcula con lo que envió la última petición (`message_start` del agente principal) y
+  `Provider.compact_window` (`core/usage.calculated_context`), con el 100 % como tope y sin dividir si no hay ventana. La barra de
+  contexto conserva los colores de `level_color`; las barras de 5 h/Semana (solo con la suscripción) y las flechas de los tokens
+  llevan el acento del proveedor (`UsageBar(levels=False)` en las de los límites y `TokensLabel.refresh_theme`).
+- **Tema por proveedor** (`theme/palette.py`, `Provider.accent` es la única fuente del color): `claude`/`claude-api` `#d97757`,
+  DeepSeek `#4d6bfe` y Kimi `#1783ff` (el azul de sus logos), MiniMax `#e82571` (el rosa del degradado de su logo, un poco más claro
+  para leerse sobre la tarjeta) y GLM `#2dd4bf` (su marca es blanco y negro: se queda el turquesa). El acento **ya no es una constante**:
+  `palette.accent()` se lee **al usarlo** (nunca al importar) y `palette.set_provider_theme(id)` lo cambia. Los rellenos de botón
+  (`#send`, `#allow`) usan `accent_fill()`: el acento, o algo más oscuro si ni el blanco ni `#1d0f09` llegan a 4.5:1 sobre él (solo
+  pasa con el azul de DeepSeek —blanco da 4.33:1— y el rosa de MiniMax); lo que va encima es `on_accent()`. `accent_hover()` y `accent_off()` se derivan
+  del mismo color. Los iconos y marcas usan `accent()` tal cual (≥ 3:1 sobre `BG` y `FIELD`, lo comprueba `tests/test_theme.py`).
+  `MainWindow.apply_theme()` (al arrancar y en cada cambio de proveedor) fija el acento, vuelve a poner la hoja de estilos
+  (`theme/style.reapply`; `style.install` la puso al arrancar) y llama a `refresh_theme()` de todo widget que lo tenga
+  (`AccentIcon` de `ui/helpers.py` para los iconos de las secciones, cabecera, compositor, indicador de actividad) y al icono de la
+  bandeja. Un widget con algo dibujado con el acento define `refresh_theme()`; no hace falta registrarlo.
+- **Iconos por proveedor** (`theme/icons.provider_icon`): los **logos originales** de DeepSeek, Kimi, GLM (Z.ai) y MiniMax, SVG de
+  `assets/providers/<id>.svg` (de lobe-icons, licencia MIT; son marcas de sus dueños, el panel solo los usa para decir con quién
+  hablas; origen en `assets/providers/README.md`). Se cargan desde `config.ROOT`, así que valen en la app empaquetada (el spec ya
+  copia `assets/`). Conservan sus colores: solo lo que sigue el color del texto (`currentColor`, la Z de GLM) toma `palette.TEXT`
+  (en la bandeja, el color de texto del sistema); nunca se tiñen con el acento. Se dibujan con `QSvgRenderer` con tantos píxeles
+  como la pantalla (`devicePixelRatio`, mínimo 2). Sin el archivo se usa el icono de la app. Las dos formas de usar Claude comparten
+  el icono de la app. Se ven en la cabecera, en la pantalla de bienvenida, en la lista de «Proveedor» y en cada chat del historial (un chat
+  de proveedor desconocido lleva una marca neutra). Bandeja: en Linux toma el logo original del proveedor (y su nombre en el tooltip); en
+  macOS se queda la plantilla monocroma, que el sistema tiñe él.
+- **Lo apagado se ve apagado:** el ojo sin imágenes cambia de forma (`eye-off`, tachado) y de color (`palette.DISABLED`) y lleva el
+  cursor normal; «Subir imagen» y «Capturar zona» llevan el icono y el texto en gris `DISABLED` (`QMenu::item:disabled`).
+- **Textos:** la bienvenida (`ui/views/welcome.hint_text`), las tarjetas de permiso (`core/tools.permission_title(name, who)`), el
+  aviso de Bypass y los textos de Ajustes nombran al proveedor activo o son neutros; con un modelo sin imágenes la bienvenida no
+  ofrece capturas ni el ojo. «Cuenta de Claude», la suscripción y los conectores de claude.ai se quedan con su nombre.
+- **Preferencias:** `provider`, `provider_model:<id>` y `provider_effort:<id>` (Claude también guarda `model`/`effort`, que ya
+  existían). **Historial:** `core/chat_providers.py` anota el proveedor de cada chat (`chat_providers.json`), solo la primera vez,
+  y la lista lo muestra. Un chat sin anotación es de Claude **solo si se usó antes del día que el archivo anota como `since`**
+  (la app solo tenía Claude); si es posterior, el proveedor es desconocido: la lista dice «proveedor desconocido» y al retomarlo la
+  app sigue con el proveedor activo y lo avisa con una nota (lo más sencillo; el último chat no se reabre solo). Un chat solo se
+  retoma con su proveedor (Claude por suscripción y por API key comparten chats).
+- **Repaso de memoria** (`core/memory_review.py`): con el modelo pequeño del proveedor **del chat**, esfuerzo bajo (salvo con Claude,
+  que sigue con `haiku` sin esfuerzo), su entorno y su helper de key. Un repaso pendiente de un chat de otro proveedor se envía a
+  ese proveedor si su key sigue en el llavero; si no está, se descarta (nunca va al proveedor activo), y con el llavero bloqueado
+  queda pendiente. Un chat pendiente sin anotación de proveedor se descarta.
 
 ## Permisos
 
@@ -294,7 +450,7 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
 
 ### Barra de menús, instancia única y cierre
 
-- **Icono** (`ui/components/tray.py`): monocromo de plantilla (`theme/icons.template_icon`). Clic: muestra
+- **Icono** (`ui/components/tray.py`): monocromo de plantilla (`theme/icons.template_icon`; en Linux, el icono del proveedor activo). Clic: muestra
   la ventana, la trae al frente o, si ya está delante, la oculta. Clic derecho o Control + clic: el menú
   (abajo). Qt puede avisar del clic sin decir qué botón fue (macOS 27), así que se le pregunta al sistema
   (`system/macos.secondary_click`). No se usa `setContextMenu`: macOS lo abriría en cada clic. En macOS 27 el
@@ -376,7 +532,18 @@ Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones
 - **Primer arranque** (`system/first_run.py`, antes de crear la ventana): hace lo que el instalador. Crea `SESSION/CLAUDE.md`
   solo si falta (`system/session_notes.py`, el mismo código que el script) y, la primera vez, escribe el LaunchAgent
   (`system/login_item.py`) y guarda `start_at_login`. Con el interruptor activo reescribe el LaunchAgent en cada arranque
-  (por si moviste la app). Las skills se enlazan en cada conexión (`link_skills`). Nunca pisa notas ni preferencias.
+  (por si moviste la app). El estado de la casilla es el de `login_item.is_enabled()`, no el de la preferencia, que solo
+  recuerda la intención (con `false` no se vuelve a activar). Las skills se enlazan en cada conexión (`link_skills`). Nunca pisa notas ni preferencias.
+- **Abrir al iniciar sesión (las dos plataformas, `system/login_item.py`):** la casilla está en *Ajustes > Inicio*
+  (`LoginSection`; en la app empaquetada, en *Ajustes > Aplicación*) y en el menú de la bandeja o de la barra de menús, y su
+  estado se lee siempre del disco (`is_enabled()`). Un error al escribir se muestra y la casilla vuelve a como está. Por defecto
+  **desactivado** en Linux (nadie crea la entrada salvo el usuario; `scripts/install/linux.sh` solo apunta una ya existente a la
+  ruta nueva, sin activarla, y `uninstall/linux.sh` la borra); en la app empaquetada de macOS lo activa `first_run`. Linux:
+  `~/.config/autostart/claude-panel.desktop` con `Exec=<repo>/scripts/toggle.sh hidden`, que arranca la app como Meta+C (script de
+  KWin y archivo de pid incluidos, para que luego Meta+C la encuentre) con `--hidden` y no hace nada si ya corre. `--hidden` en Linux
+  deja la ventana minimizada. macOS desde el repo: el LaunchAgent abre la `~/Applications/Claude Panel.app` del instalador; sin una
+  `.app` nuestra la casilla sale apagada y el tooltip dice por qué. **Por probar en un inicio de sesión real** (las pruebas cubren
+  el archivo, `toggle.sh hidden` con una app falsa y la ventana, no el arranque de KDE).
 - **Mal colocada** (`system/bundle.py: is_misplaced`): desde un volumen de solo lectura (el `.dmg` montado) o con
   *App Translocation* (macOS la ejecuta aislada) la ruta no será la misma la próxima vez. La app avisa «Mueve Claude Panel a
   Aplicaciones», no escribe el LaunchAgent y no ofrece actualizar.
@@ -411,7 +578,8 @@ sin avisos, y se reintenta con la búsqueda del día siguiente). Ya preparada:
 
 - **Al «Salir» o `Cmd+Q`** (`MainWindow.quit_app` → `UpdateFlow.install_on_quit`): cambia sin reabrir. Cerrar sesión o
   apagar la Mac no pasa por ahí, para no cortar el cambio a medias.
-- **Oculta y sin nada pendiente** durante `IDLE_INSTALL_S` (3 min; se mira cada 30 s): ventana y «Acerca de» ocultas,
+- **Oculta y sin nada pendiente** durante `IDLE_INSTALL_S` (3 min; se mira cada 30 s **solo mientras hay una actualización
+  silenciosa esperando**: con nada preparado, ese temporizador está parado): ventana y «Acerca de» ocultas,
   Claude sin trabajar y sin borrador en la caja (se perdería). Cambia y reabre oculta.
 - **A la vista:** no interrumpe; «Lista para instalar: versión X» y «Actualizar».
 
@@ -490,7 +658,9 @@ nota existente.
 | Código | repo (`~/.local/share/claude-panel`) |
 | Directorio de la sesión y su `CLAUDE.md` | `~/.local/state/claude-panel/session/` |
 | Historial (lo guarda Claude Code) | `~/.claude/projects/-home-<usuario>--local-state-claude-panel-session/` (macOS: `-Users-<usuario>-…`) |
-| Preferencias | `~/.config/claude-panel/prefs.json` (`skills_disabled`, `memory_enabled`…) |
+| Preferencias | `~/.config/claude-panel/prefs.json` (`skills_disabled`, `memory_enabled`, `provider`, `provider_model:<id>`…; nunca una key) |
+| Keys de los proveedores | el llavero del sistema (servicio `claude-panel`, una entrada por proveedor); nunca un archivo |
+| Con qué proveedor es cada chat | `~/.local/state/claude-panel/chat_providers.json` (`config.CHAT_PROVIDERS_FILE`) |
 | Skills propias del usuario | `~/.config/claude-panel/skills/<nombre>/SKILL.md` (`config.USER_SKILLS_DIR`) |
 | Lo que el panel aprende del usuario | `~/.config/claude-panel/memory/memoria.json` (`config.MEMORY_DIR`): datos, contadores, chats ya repasados y pendientes |
 | Sesión del repaso de memoria (sin historial) | `~/.cache/claude-panel/memory-review/` |

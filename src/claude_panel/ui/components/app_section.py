@@ -1,10 +1,10 @@
 """Ajustes > Aplicación, only in the packaged macOS app: start at login and updates."""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT
+from claude_panel.ui.components.wrap_check import WrapCheckBox
+from claude_panel.ui.helpers import AccentIcon
 
 NOTES_LIMIT = 1500  # characters of the release notes
 
@@ -22,20 +22,19 @@ class AppSection(QFrame):
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("download", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("download")
         heading = QLabel("Aplicación")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
         head.addWidget(heading, 1)
         col.addLayout(head)
-        self.start_at_login = QCheckBox("Abrir al iniciar sesión")
+        self.start_at_login = WrapCheckBox("Abrir al iniciar sesión")
         self.start_at_login.toggled.connect(self.login_toggled.emit)
         col.addWidget(self.start_at_login)
         note = QLabel("Arranca oculta: solo el icono en la barra de menús.")
-        self.auto_update = QCheckBox("Instalar actualizaciones automáticamente")
+        self.auto_update = WrapCheckBox("Instalar actualizaciones automáticamente")
         self.auto_update.toggled.connect(self.auto_update_toggled.emit)
-        auto_note = QLabel("Se descarga sola y se instala al salir o cuando Claude no está trabajando")
+        auto_note = QLabel("Se descarga sola y se instala al salir o cuando no está respondiendo")
         self.version = QLabel(f"Versión {current}")
         self.status = QLabel("")
         self.notes = QLabel("")

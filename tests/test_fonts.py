@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import pytest
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QLabel
 
@@ -36,34 +35,72 @@ def test_code_uses_system_mono(qapp, monkeypatch):
     assert CODE_TEXT in html
 
 
-@pytest.mark.parametrize(
-    ("families", "chosen"),
-    [
-        (["Arial", "Georgia", "Noto Serif"], "Noto Serif"),
-        (["Noto Serif [GOOG]", "Georgia"], "Noto Serif"),  # Qt adds the foundry when a name repeats
-        (["Noto Serif Myanmar", "Times New Roman", "Georgia", "New York"], "New York"),
-        (["Times New Roman", "Georgia"], "Georgia"),
-        (["Times New Roman"], "Times New Roman"),
-        (["Arial", "Noto Serif Myanmar"], "serif"),
-        ([], "serif"),
-    ],
-)
-def test_serif_falls_back_to_one_that_exists(families, chosen):
-    assert fonts.pick_serif(families) == chosen
+def test_no_serif_is_left_in_the_code():
+    for name in ("SERIF_CHOICES", "pick_serif", "serif_family", "serif"):
+        assert not hasattr(fonts, name), name
 
 
-def test_load_picks_the_serif_everywhere(qapp, monkeypatch):
+def test_a_private_system_family_of_macos_is_not_used_by_name(qapp, monkeypatch):
+    """macOS gives `.AppleSystemUIFont` as the system font: Qt paints it, but a QSS family with that name is not
+    in the list of installed families and can fall back to another one. The generic family is what goes in QSS."""
+
+    def private(kind):
+        return QFont(".AppleSystemUIFont")
+
+    monkeypatch.setattr(fonts.QFontDatabase, "systemFont", staticmethod(private))
+    fonts.load()
+    try:
+        assert fonts.ui_family() == "sans-serif" and fonts.mono_family() == "monospace"
+        assert fonts.ui().family() != ".AppleSystemUIFont"
+        from pathlib import Path
+
+        from claude_panel.theme.style import stylesheet
+
+        css = stylesheet(Path("x.svg"))
+        assert ".AppleSystemUIFont" not in css and "font-family: 'sans-serif'" in css
+    finally:
+        monkeypatch.undo()
+        fonts.load()
+
+
+def test_usable_family_keeps_a_real_family_and_replaces_the_private_ones():
+    assert fonts.usable_family("Cantarell", "sans-serif") == "Cantarell"
+    assert fonts.usable_family("Menlo", "monospace") == "Menlo"
+    assert fonts.usable_family(".SF NS Text", "sans-serif") == "sans-serif"
+    assert fonts.usable_family("", "monospace") == "monospace"
+    assert fonts.usable_family("  Noto Sans  ", "sans-serif") == "Noto Sans"
+
+
+def test_every_title_and_the_replies_use_the_system_font(qapp, monkeypatch):
     from claude_panel.theme.style import stylesheet
+    from claude_panel.ui.components.about_dialog import AboutDialog
+    from claude_panel.ui.components.messages import ClaudeText
+    from claude_panel.ui.views.history_view import HistoryView
+    from claude_panel.ui.views.settings_view import SettingsView
     from claude_panel.ui.views.welcome import Welcome
 
-    monkeypatch.setattr(fonts, "_serif", "Noto Serif")
-    monkeypatch.setattr(fonts.QFontDatabase, "families", staticmethod(lambda: ["Georgia"]))
+    monkeypatch.setattr(
+        fonts.QFontDatabase,
+        "systemFont",
+        staticmethod(
+            lambda kind: QFont("Cantarell") if kind == fonts.QFontDatabase.SystemFont.GeneralFont else QFont()
+        ),
+    )
     fonts.load()
-    assert fonts.serif().family() == "Georgia"
-    css = stylesheet(Path("x.svg"))
-    assert "'Georgia'" in css and "Noto Serif" not in css
-    welcome = Welcome()  # keep it alive while its labels are read
-    assert any("'Georgia'" in label.styleSheet() for label in welcome.findChildren(QLabel))
-    monkeypatch.setattr(fonts.QFontDatabase, "families", staticmethod(lambda: []))
-    fonts.load()
-    assert fonts.serif().styleHint() == QFont.StyleHint.Serif
+    try:
+        assert fonts.ui_family() == QFont("Cantarell").family()
+        system = fonts.ui_family()
+        css = stylesheet(Path("x.svg"))
+        assert "serif'" not in css and "Serif" not in css and "Georgia" not in css
+        for rule in ("QLabel#title", "QLabel#sectionTitle"):
+            line = next(line for line in css.splitlines() if line.startswith(rule))
+            assert "font-family" not in line and "font-weight: 600" in line  # the system one, set once for all
+        assert f"* {{ font-family: '{system}'; }}" in css
+        widgets = [Welcome(), SettingsView(), HistoryView(), AboutDialog("1.0.0")]
+        styles = [w.styleSheet() for parent in widgets for w in (parent, *parent.findChildren(QLabel))]
+        assert not any("serif" in style.lower() or "Noto Serif" in style for style in styles)
+        assert any(f"font-family:'{system}'" in style and "font-weight:600" in style for style in styles)
+        assert ClaudeText("hola").font().family() == system
+    finally:
+        monkeypatch.undo()
+        fonts.load()

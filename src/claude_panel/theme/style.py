@@ -2,17 +2,23 @@
 
 from pathlib import Path
 
-from claude_panel.theme.fonts import pt, serif_family, ui_family
-from claude_panel.theme.palette import ACCENT, BG, BORDER, FIELD, RADIUS, TEXT
+from claude_panel.theme import palette
+from claude_panel.theme.fonts import pt, ui_family
+from claude_panel.theme.palette import BG, BORDER, DISABLED, FIELD, RADIUS, TEXT
+
+_chevron: Path | None = None
 
 
 def stylesheet(chevron: Path) -> str:
+    accent, hover, off, on = palette.accent_fill(), palette.accent_hover(), palette.accent_off(), palette.on_accent()
     return f"""
 * {{ font-family: '{ui_family()}'; }}
 QFrame#card {{ background: {BG}; border: 1px solid #3b3a36; border-radius: {RADIUS}px; }}
-QDialog#about, QDialog#bypass, QDialog#memoryEdit {{ background: {BG}; }}
+QDialog#about, QDialog#bypass, QDialog#memoryEdit, QDialog#limits {{ background: {BG}; }}
 QDialog#bypass QCheckBox {{ color: {TEXT}; }}
 QDialog#memoryEdit QLineEdit {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 9px;
+    padding: 6px 8px; selection-background-color: #5a4636; }}
+QFrame#section QLineEdit {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 9px;
     padding: 6px 8px; selection-background-color: #5a4636; }}
 QFrame#header {{ background: transparent; border: none; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
@@ -21,7 +27,7 @@ QScrollBar::handle:vertical {{ background: #4a4944; border-radius: 3px; min-heig
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
     height: 0; background: none; }}
 QLabel {{ color: {TEXT}; background: transparent; }}
-QLabel#title {{ font-family: '{serif_family()}'; font-size: {pt(12)}pt; font-weight: 500; }}
+QLabel#title {{ font-size: {pt(12)}pt; font-weight: 600; }}
 QLabel#status {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QToolButton#icon {{ background: transparent; border: none; border-radius: 8px; padding: 5px; }}
 QToolButton#icon:hover, QToolButton#icon:checked {{ background: #393935; }}
@@ -39,24 +45,24 @@ QComboBox#setting {{ border: 1px solid {BORDER}; color: {TEXT}; }}
 QFrame#composer {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 18px; }}
 QTextEdit#input {{ background: transparent; border: none; color: {TEXT}; font-size: {pt(10.5)}pt;
     selection-background-color: #5a4636; }}
-QToolButton#send {{ background: {ACCENT}; border: none; border-radius: 9px; }}
-QToolButton#send:hover {{ background: #e08a6c; }}
+QToolButton#send {{ background: {accent}; border: none; border-radius: 9px; }}
+QToolButton#send:hover {{ background: {hover}; }}
 QToolButton#send[stop="true"] {{ background: #5b5a55; }}
-QToolButton#send:disabled {{ background: #4a3a33; }}
+QToolButton#send:disabled {{ background: {off}; }}
 QToolButton#attach {{ background: transparent; border: 1px solid {BORDER}; border-radius: 9px; padding: 4px; }}
 QToolButton#attach:hover {{ background: #3a3a37; }}
 QToolButton#attach::menu-indicator {{ image: none; width: 0; }}
 QToolButton#mini {{ background: transparent; border: none; border-radius: 6px; padding: 3px; }}
 QToolButton#mini:hover {{ background: #393935; }}
 QFrame#permission {{ background: #2e2a26; border: 1px solid #5c4436; border-radius: 14px; }}
-QPushButton#allow {{ background: {ACCENT}; color: #1d0f09; border: none; border-radius: 9px;
+QPushButton#allow {{ background: {accent}; color: {on}; border: none; border-radius: 9px;
     padding: 6px 16px; font-weight: 700; }}
-QPushButton#allow:hover {{ background: #e08a6c; }}
+QPushButton#allow:hover {{ background: {hover}; }}
 QPushButton#deny {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;
     padding: 6px 16px; font-weight: 600; }}
 QPushButton#deny:hover {{ background: #47463f; }}
 QFrame#section {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 14px; }}
-QLabel#sectionTitle {{ font-family: '{serif_family()}'; font-size: {pt(12)}pt; }}
+QLabel#sectionTitle {{ font-size: {pt(12)}pt; font-weight: 600; }}
 QLabel#muted {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QPushButton#secondary {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;
     padding: 6px 14px; font-weight: 600; }}
@@ -73,6 +79,20 @@ QListWidget::item:selected {{ background: #3a3a37; color: {TEXT}; }}
 QMenu {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 10px; padding: 5px; }}
 QMenu::item {{ padding: 6px 14px 6px 8px; border-radius: 6px; }}
 QMenu::item:selected {{ background: #3f3e3a; }}
+QMenu::item:disabled {{ color: {DISABLED}; }}
 QMenu::icon {{ padding-left: 6px; }}
 QToolTip {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER}; padding: 4px 6px; }}
 """
+
+
+def install(app, chevron: Path) -> None:
+    """Set the stylesheet of the app and keep what `reapply` needs."""
+    global _chevron
+    _chevron = chevron
+    app.setStyleSheet(stylesheet(chevron))
+
+
+def reapply(app) -> None:
+    """The accent changed (another provider): build the stylesheet again."""
+    if _chevron is not None:
+        app.setStyleSheet(stylesheet(_chevron))

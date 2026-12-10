@@ -4,11 +4,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction, QGuiApplication, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from claude_panel import config
+from claude_panel.core import providers
 from claude_panel.system.macos import MenuEntry
-from claude_panel.theme.icons import template_icon
+from claude_panel.theme.icons import provider_icon, template_icon
 
 MESSAGE_MS = 15_000  # as long as the Linux notification
 
@@ -34,11 +36,12 @@ class Tray(QObject):
         popup: Callable[[Sequence[MenuEntry]], int | None] | None,
         packaged: bool = False,
         parent: QObject | None = None,
+        login: bool = False,
     ):
         super().__init__(parent)
         self._secondary_click, self._popup = secondary_click, popup
         self._logo = QIcon(str(logo))
-        self._updates = self._login = None  # only the packaged app has them
+        self._updates = self._login = None  # updates: only the packaged app; start at login: it, or `login=True`
         # What the menu has. With `popup` (macOS) it is shown as a native menu; without it, Qt shows it.
         self.menu = QMenu()
         self._add(self.menu, "Abrir", self.open_requested)
@@ -47,6 +50,7 @@ class Tray(QObject):
         self._add(self.menu, "Ajustes…", self.settings_requested)
         if packaged:
             self._updates = self._add(self.menu, "Buscar actualizaciones…", self.check_updates_requested)
+        if packaged or login:
             self._login = self._add(self.menu, "Abrir al iniciar sesión", self.start_at_login_toggled)
             self._login.setCheckable(True)
         self.menu.addSeparator()
@@ -65,6 +69,20 @@ class Tray(QObject):
         self.icon.messageClicked.connect(self.message_clicked)
         self.icon.show()
 
+    def set_provider(self, provider: providers.Provider) -> None:
+        """Linux: the tray icon is the original logo of the provider (Claude keeps the app icon).
+
+        macOS keeps the template icon: the menu bar tints it itself and a coloured one would not match it.
+        """
+        self.icon.setToolTip(provider.name)
+        if self._popup is not None or config.PLATFORM == "macos":
+            return
+        if provider.native_models:
+            self.icon.setIcon(self._logo)
+            return
+        system_text = QGuiApplication.palette().windowText().color().name()  # the panel may be light
+        self.icon.setIcon(provider_icon(provider.id, 24, system_text))
+
     @staticmethod
     def available() -> bool:
         return QSystemTrayIcon.isSystemTrayAvailable()
@@ -75,6 +93,12 @@ class Tray(QObject):
     def set_start_at_login(self, enabled: bool) -> None:
         if self._login:
             self._login.setChecked(enabled)  # emits `toggled`, not the `triggered` we listen to
+
+    def disable_login(self, reason: str) -> None:
+        """Start at login cannot work from here: the item stays, off, with the reason."""
+        if self._login:
+            self._login.setEnabled(False)
+            self._login.setToolTip(reason)
 
     def disable_app_options(self) -> None:
         """Run from the .dmg: neither updates nor starting at login would work."""

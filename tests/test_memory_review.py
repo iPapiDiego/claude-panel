@@ -249,3 +249,49 @@ def test_only_this_module_of_the_memory_uses_the_sdk():
     from claude_panel.core import memory
 
     assert "claude_agent_sdk" not in Path(memory.__file__).read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------ the provider of the chat (A5)
+def test_a_review_for_a_provider_whose_key_is_gone_is_dropped_not_sent_to_another(setup):
+    from claude_panel.core import providers
+
+    setup["items"] = chat("Soy diseñador")
+    setup["store"].add_pending("s1")
+    assert run(memory_review.review("s1", setup["store"], providers.DEEPSEEK)) == []  # no key in the keychain
+    assert setup["calls"] == [] and setup["store"].pending == []
+
+
+def test_a_review_with_a_provider_that_has_its_key_goes_to_that_provider(setup, keychain):
+    from claude_panel.core import providers
+
+    keychain.put("deepseek", "sk-test-0123456789")
+    setup["items"] = chat("Soy diseñador")
+    setup["answer"] = json.dumps(OPS)
+    assert run(memory_review.review("s1", setup["store"], providers.DEEPSEEK)) == ["Es diseñador"]
+    options = setup["calls"][0][1]
+    assert options.model == providers.DEEPSEEK.small_model
+    assert options.env["ANTHROPIC_BASE_URL"] == providers.DEEPSEEK.base_url
+    assert options.env["ANTHROPIC_AUTH_TOKEN"] == "" and "apiKeyHelper" in options.settings
+
+
+def test_a_locked_keychain_leaves_the_review_pending_for_later(setup, monkeypatch):
+    from claude_panel.core import providers
+    from claude_panel.system import secrets
+
+    def locked(provider_id):
+        raise secrets.SecretsError(secrets.NO_KEYCHAIN)
+
+    monkeypatch.setattr(secrets, "get_key", locked)
+    setup["items"] = chat("Soy diseñador")
+    assert run(memory_review.review("s1", setup["store"], providers.DEEPSEEK)) == []
+    assert setup["calls"] == [] and setup["store"].pending == ["s1"]
+
+
+def test_the_review_of_claude_by_subscription_needs_no_key(setup):
+    from claude_panel.core import providers
+
+    setup["items"] = chat("Soy diseñador")
+    setup["answer"] = json.dumps(OPS)
+    assert run(memory_review.review("s1", setup["store"])) == ["Es diseñador"]
+    settings = json.loads(setup["calls"][0][1].settings)
+    assert "apiKeyHelper" not in settings and settings["env"] == providers.provider_env(providers.CLAUDE)

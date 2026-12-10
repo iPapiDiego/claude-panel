@@ -54,10 +54,19 @@ class UpdateFlow(QObject):
         section.check_requested.connect(self.check_now)
         section.install_requested.connect(self.install)
         section.auto_update_toggled.connect(self.set_automatic)
-        for every, look in ((LOOK_EVERY_MS, self.check_if_due), (IDLE_LOOK_MS, self.look_for_idle)):
-            timer = QTimer(self)
-            timer.timeout.connect(look)
-            timer.start(every)
+        self._check_timer = QTimer(self)  # the daily check (core/updates decides whether it is due)
+        self._check_timer.timeout.connect(self.check_if_due)
+        self._check_timer.start(LOOK_EVERY_MS)
+        # Only while a silent update waits out of sight: with nothing staged there is nothing to look at.
+        self._idle_timer = QTimer(self)
+        self._idle_timer.setInterval(IDLE_LOOK_MS)
+        self._idle_timer.timeout.connect(self.look_for_idle)
+
+    def _watch_idle(self, watch: bool) -> None:
+        if watch and self._automatic and self._new and not self._applied:
+            self._idle_timer.start()
+        else:
+            self._idle_timer.stop()
 
     @property
     def _automatic(self) -> bool:
@@ -67,6 +76,8 @@ class UpdateFlow(QObject):
         self._save_pref("auto_update", enabled)
         if enabled:
             self._download_quietly()
+        else:
+            self._watch_idle(False)
 
     def check_now(self) -> None:
         if self._installing and not self._silent:
@@ -96,6 +107,7 @@ class UpdateFlow(QObject):
         self._save_pref("update_checked_at", time.time())  # only when answered
         if release != self._release:
             self._new = None
+            self._watch_idle(False)
         self._release = release
         self._save_pref("update_available", release.version if release else None)
         self._header.set_update_badge(release is not None)
@@ -115,6 +127,7 @@ class UpdateFlow(QObject):
 
     def install(self) -> None:
         """«Actualizar»: download if needed, then restart."""
+        self._watch_idle(False)  # the user is waiting: no silent install from here on
         if self._release is None:
             return
         if self._new:
@@ -136,13 +149,15 @@ class UpdateFlow(QObject):
         self._installing, self._new, self._idle_since = False, new, None
         if silent:
             self._section.show_ready(self._release.version)
+            self._watch_idle(True)  # out of sight and idle for a while: install it and reopen hidden
         else:
             self._restart()
 
     def _restart(self) -> None:
+        self._watch_idle(False)
         if self._is_busy():
             self._section.set_installing(False)
-            self._section.show_status("Lista para instalar: pulsa Actualizar cuando Claude termine.")
+            self._section.show_status("Lista para instalar: pulsa Actualizar cuando termine la respuesta.")
             return
         self._section.show_status("Reiniciando…")
         if self._apply("show"):
@@ -150,6 +165,7 @@ class UpdateFlow(QObject):
 
     def install_on_quit(self) -> None:
         """«Salir»: leave the new version in place, without opening it."""
+        self._watch_idle(False)
         if self._automatic and self._new and not self._applied:
             self._apply("none")
 
@@ -157,6 +173,7 @@ class UpdateFlow(QObject):
         """Restart on our own once nobody would notice for a while."""
         if not (self._automatic and self._new and not self._applied and self._can_restart_hidden()):
             self._idle_since = None
+            self._watch_idle(False)  # nothing waiting (or no longer automatic): stop waking every 30 s
             return
         now = time.monotonic()
         if self._idle_since is None:
@@ -171,12 +188,14 @@ class UpdateFlow(QObject):
             self._on_failed(f"No pude instalarla: {error}")
             return False
         self._applied = True
+        self._watch_idle(False)  # already going in: no more idle looks
         self._save_pref("updated_from", self._current)  # to say so at the next start
         return True
 
     def _on_failed(self, message: str) -> None:
         silent, self._silent = self._silent, False
         self._installing, self._new = False, None
+        self._watch_idle(False)
         self._section.set_installing(False)
         if silent:  # nobody asked: only in the log, and tomorrow there is another check
             print(f"claude-panel: {message}", file=sys.stderr)

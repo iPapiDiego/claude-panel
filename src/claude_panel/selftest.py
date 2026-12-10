@@ -32,9 +32,8 @@ def check() -> list[str]:
     from claude_panel import config
     from claude_panel.core.version import UNKNOWN
     from claude_panel.core.workspace import skill_folders
-    from claude_panel.theme import fonts
+    from claude_panel.theme import fonts, style
     from claude_panel.theme.icons import write_file_assets
-    from claude_panel.theme.style import stylesheet
 
     app = QApplication.instance() or QApplication([])
     if config.VERSION == UNKNOWN:
@@ -45,6 +44,18 @@ def check() -> list[str]:
         problems.append("falta la plantilla de las notas de sesión")
     if not skill_folders(config.SKILLS_DIR, config.PLATFORM):
         problems.append(f"faltan las skills ({config.SKILLS_DIR})")
+    try:  # the keys of the providers: the packaged app must carry keyring and a backend for this system
+        from keyring.backends import chainer  # noqa: F401 - loaded by name in system/secrets.py: PyInstaller does not see it
+    except ImportError as error:
+        problems.append(f"falta keyring en la app: {error!r}")
+    if config.PLATFORM == "macos":  # On a Mac the backend is the Keychain, through ctypes: neither is a plain import
+        try:
+            from keyring.backends import macOS as macos_keychain
+
+            if macos_keychain.Keyring.priority <= 0:
+                problems.append("el llavero de macOS no está disponible (keyring sin backend de Keychain)")
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"falta el backend de Keychain de keyring: {error!r}")
     if not QSslSocket.supportsSsl():
         problems.append("sin TLS: no se podrían buscar actualizaciones")
     if config.FROZEN and (Path(claude_agent_sdk.__file__).parent / "_bundled").exists():
@@ -52,7 +63,7 @@ def check() -> list[str]:
     try:
         fonts.load()
         with tempfile.TemporaryDirectory() as folder:
-            app.setStyleSheet(stylesheet(write_file_assets(Path(folder))["chevron"]))
+            style.install(app, write_file_assets(Path(folder))["chevron"])
             from claude_panel.ui.window import MainWindow
 
             MainWindow().deleteLater()  # built, never shown: no CLI

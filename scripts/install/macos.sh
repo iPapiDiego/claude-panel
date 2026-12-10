@@ -89,6 +89,13 @@ fi
 echo "  Instalando (PySide6 pesa unos cientos de MB la primera vez)…"
 "$UV" pip install --quiet --python "$VPY" -e "$ROOT"
 ok "venv listo"
+# keyring with its Keychain backend: without it the keys of the providers cannot be saved (system/secrets.py).
+if "$VPY" -c 'import keyring; from keyring.backends import macOS' >/dev/null 2>&1; then
+  ok "llavero (keyring) listo"
+else
+  fail "Falta keyring (o su backend de macOS) en el venv: vuelve a correr este script."
+  exit 1
+fi
 # The SDK ships its own copy of the claude CLI (~400 MB). The app always uses the
 # installed CLI (config.CLAUDE_BIN), so the bundled copy is never run: remove it.
 BUNDLED=$("$VPY" -c 'import claude_agent_sdk, pathlib; print(pathlib.Path(claude_agent_sdk.__file__).parent / "_bundled")')

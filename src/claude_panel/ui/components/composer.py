@@ -5,23 +5,25 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QActionGroup, QImage, QKeyEvent, QPixmap, QTextOption
 from PySide6.QtWidgets import (
-    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
+    QSizePolicy,
     QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from claude_panel.config import DEFAULT_PERMISSION_MODE, EFFORTS, MODELS, PERMISSION_MODES
+from claude_panel.config import DEFAULT_PERMISSION_MODE, PERMISSION_MODES
+from claude_panel.core import providers
 from claude_panel.core.images import PreparedImage, prepare_image
-from claude_panel.theme import fonts
+from claude_panel.theme import palette
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import TEXT, mode_color
+from claude_panel.theme.palette import DISABLED, TEXT, mode_color
+from claude_panel.ui.components.elided_combo import ElidedCombo
 from claude_panel.ui.helpers import icon_button, rounded
 
 
@@ -30,6 +32,12 @@ class MessageInput(QTextEdit):
 
     submit = Signal()
     image_added = Signal(QImage)
+    image_refused = Signal()  # an image was pasted or dropped and the model does not see images
+
+    images_allowed = True
+
+    def _is_image_file(self, url) -> bool:
+        return url.isLocalFile() and not QImage(url.toLocalFile()).isNull()
 
     def keyPressEvent(self, e: QKeyEvent):
         if e.key() in (Qt.Key_Return, Qt.Key_Enter) and not (e.modifiers() & Qt.ShiftModifier):
@@ -41,6 +49,9 @@ class MessageInput(QTextEdit):
         return source.hasImage() or source.hasUrls() or super().canInsertFromMimeData(source)
 
     def insertFromMimeData(self, source):
+        if not self.images_allowed and (source.hasImage() or any(self._is_image_file(u) for u in source.urls())):
+            self.image_refused.emit()  # nothing is attached; text that came with it is not inserted either
+            return
         if source.hasImage():
             self.image_added.emit(QImage(source.imageData()))
             return
@@ -85,12 +96,13 @@ class AttachmentStrip(QWidget):
         )
         pic.setGeometry(0, 6, 56, 56)
         remove = QToolButton(tile)
-        remove.setIcon(icon("close", "#ffffff", 10, 2.6))
+        remove.setIcon(icon("close", palette.LIGHT_ON_ACCENT, 10, 2.6))
         remove.setIconSize(QSize(10, 10))
         remove.setGeometry(44, 0, 18, 18)
         remove.setCursor(Qt.PointingHandCursor)
         remove.setStyleSheet(
-            "QToolButton{background:#55544e;border:none;border-radius:9px;}QToolButton:hover{background:#b3402e;}"
+            f"QToolButton{{background:{palette.ATTACHMENT};border:none;border-radius:9px;}}"
+            f"QToolButton:hover{{background:{palette.ATTACHMENT_DANGER};}}"
         )
         entry = (image, tile)
         remove.clicked.connect(lambda: self._remove(entry))
@@ -115,18 +127,24 @@ class AttachmentStrip(QWidget):
         return images
 
 
-class CompactCombo(QComboBox):
-    """Combo as wide as the selected text (not the longest item)."""
+class CompactCombo(ElidedCombo):
+    """Combo as wide as the selected text (not the longest item); if the row is too narrow (a large system font) it
+    shrinks and elides the text, with the full text in the tooltip."""
+
+    MIN_WIDTH = 72
 
     def __init__(self):
         super().__init__()
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.currentIndexChanged.connect(lambda _i: self.updateGeometry())
 
     def sizeHint(self):
-        return QSize(self.fontMetrics().horizontalAdvance(self.currentText()) + 62, super().sizeHint().height())
+        return QSize(
+            self.fontMetrics().horizontalAdvance(self.currentText()) + self.CHROME, super().sizeHint().height()
+        )
 
     def minimumSizeHint(self):
-        return self.sizeHint()
+        return QSize(self.MIN_WIDTH, super().minimumSizeHint().height())
 
     def select_data(self, value, quiet: bool = False) -> None:
         if quiet:
@@ -136,6 +154,12 @@ class CompactCombo(QComboBox):
             self.blockSignals(False)
 
 
+EFFORT_TIP = (
+    "Esfuerzo: cuánto piensa el modelo antes de responder.\n"
+    "Más esfuerzo = mejores respuestas, pero más lento y gasta más cupo."
+)
+
+
 class Composer(QWidget):
     submitted = Signal(str, list)  # text, [PreparedImage]
     stop_requested = Signal()
@@ -143,10 +167,19 @@ class Composer(QWidget):
     model_changed = Signal(str)
     effort_changed = Signal(str)
     mode_changed = Signal(str)  # permission mode chosen by the user
+    image_blocked = Signal(str)  # an image was refused (model without vision): the reason, for the window to say
+    vision_changed = Signal(bool, str)  # the model sees images or not (now), and why not
 
-    def __init__(self, model: str, effort: str, mode: str = DEFAULT_PERMISSION_MODE):
+    def __init__(
+        self,
+        model: str,
+        effort: str,
+        mode: str = DEFAULT_PERMISSION_MODE,
+        provider: providers.Provider = providers.CLAUDE,
+    ):
         super().__init__()
         self.busy = False
+        self.provider = provider
         self.permission_mode = mode
         outer = QVBoxLayout(self)
         outer.setContentsMargins(12, 4, 12, 12)
@@ -156,9 +189,6 @@ class Composer(QWidget):
         col.setContentsMargins(12, 10, 10, 8)
         col.setSpacing(4)
 
-        self.mode_banner = QLabel()
-        self.mode_banner.setWordWrap(True)
-        col.addWidget(self.mode_banner)
         self.attachments = AttachmentStrip()
         self.attachments.changed.connect(self._update_send)
         col.addWidget(self.attachments)
@@ -169,34 +199,29 @@ class Composer(QWidget):
         self.input.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.input.submit.connect(self.submit)
         self.input.image_added.connect(self.add_image)
+        self.input.image_refused.connect(lambda: self.image_blocked.emit(self.no_images_reason()))
         self.input.document().contentsChanged.connect(self._fit_height)
         self.input.textChanged.connect(self._update_send)
         col.addWidget(self.input)
 
         controls = QHBoxLayout()
-        controls.setSpacing(4)
+        controls.setSpacing(2)  # the combos have their own padding: with a large system font every pixel counts
         attach = icon_button("plus", "Adjuntar", "attach", 16)
         menu = QMenu(attach)
-        menu.addAction(icon("image", TEXT, 16), "Subir imagen…", self.pick_images)
-        menu.addAction(icon("camera", TEXT, 16), "Capturar zona de la pantalla", self.capture_requested.emit)
+        menu.setToolTipsVisible(True)  # the reason an item is off is in its tooltip
+        self._upload = menu.addAction(icon("image", TEXT, 16), "Subir imagen…", self.pick_images)
+        self._capture = menu.addAction(
+            icon("camera", TEXT, 16), "Capturar zona de la pantalla", self.capture_requested.emit
+        )
         menu.addSeparator()
         menu.addAction("También: Ctrl+V o arrastrar").setEnabled(False)
         attach.setMenu(menu)
         attach.setPopupMode(QToolButton.InstantPopup)
 
         self.model = CompactCombo()
-        for label, value in MODELS:
-            self.model.addItem(label, value)
-        self.model.select_data(model, quiet=True)
         self.model.setToolTip("Modelo")
         self.effort = CompactCombo()
-        for label, value in EFFORTS:
-            self.effort.addItem(f"Esfuerzo {label.lower()}", value)
-        self.effort.select_data(effort, quiet=True)
-        self.effort.setToolTip(
-            "Esfuerzo: cuánto piensa Claude antes de responder.\n"
-            "Más esfuerzo = mejores respuestas, pero más lento y gasta más cupo."
-        )
+        self.effort.setToolTip(EFFORT_TIP)
         self.model.currentIndexChanged.connect(lambda _i: self.model_changed.emit(self.model.currentData()))
         self.effort.currentIndexChanged.connect(lambda _i: self.effort_changed.emit(self.effort.currentData()))
 
@@ -216,6 +241,8 @@ class Composer(QWidget):
             self._mode_actions.addAction(action)
         self._mode_actions.triggered.connect(self._mode_picked)
         self.mode.setMenu(mode_menu)
+        self.set_provider(provider, model, effort)
+        self.model.currentIndexChanged.connect(lambda _i: self._update_vision())  # a model change is immediate
 
         self.send = QToolButton()
         self.send.setObjectName("send")
@@ -241,11 +268,68 @@ class Composer(QWidget):
     def set_busy(self, busy: bool) -> None:
         """While Claude works you can still write and attach: messages are queued."""
         self.busy = busy
-        self.input.setPlaceholderText("Escribe otro mensaje (se envía al terminar)…" if busy else "Escribe a Claude…")
+        self._update_placeholder()
         self._update_send()
         self.model.setEnabled(not busy)
         self.effort.setEnabled(not busy)
         self.mode.setEnabled(not busy)
+
+    def set_provider(self, provider: providers.Provider, model: str, effort: str) -> None:
+        """Fill the model and effort lists from the provider (without telling anybody: the window knows).
+
+        Only what the provider can do is offered: «Auto» is hidden if its classifier does not work there.
+        """
+        self.provider = provider
+        for combo, items, value, text in (
+            (self.model, provider.models, provider.valid_model(model), "{}"),
+            (self.effort, provider.efforts, provider.valid_effort(effort), "Esfuerzo {}"),
+        ):
+            combo.blockSignals(True)
+            combo.clear()
+            for label, data in items:
+                combo.addItem(text.format(label if combo is self.model else label.lower()), data)
+            combo.select_data(value)
+            combo.blockSignals(False)
+            combo.updateGeometry()
+        for action in self._mode_actions.actions():
+            if action.data() == "auto":
+                action.setVisible(provider.auto_mode)
+        self.effort.setToolTip(EFFORT_TIP + (f"\n{provider.effort_note}" if provider.effort_note else ""))
+        self._update_placeholder()
+        self._update_vision()
+        if hasattr(self, "send"):  # not during __init__: the button is created after the first set_provider
+            self._update_send()
+
+    def capabilities(self) -> providers.Capabilities:
+        """What the shown provider can do with the chosen model."""
+        return providers.capabilities(self.provider, self.model.currentData())
+
+    def vision_state(self) -> tuple[bool, str]:
+        sees = self.capabilities().images
+        return sees, "" if sees else f"{self.no_images_reason()} Cambia de modelo para usar imágenes."
+
+    def no_images_reason(self) -> str:
+        return f"{self.provider.name} · {self.model.currentText()} no ve imágenes."
+
+    def _update_placeholder(self) -> None:
+        name = self.provider.name
+        self.input.setPlaceholderText(
+            "Escribe otro mensaje (se envía al terminar)…" if self.busy else f"Escribe a {name}…"
+        )
+
+    def _update_vision(self) -> None:
+        """Turn off everything that needs images when the model does not see them (with the reason as tooltip)."""
+        sees, reason = self.vision_state()
+        self.input.images_allowed = sees
+        for action, name in ((self._upload, "image"), (self._capture, "camera")):
+            action.setEnabled(sees)
+            action.setToolTip(reason)
+            action.setIcon(icon(name, TEXT if sees else DISABLED, 16))  # off: dim icon and dim text (the stylesheet)
+        self.vision_changed.emit(sees, reason)
+
+    def refresh_theme(self) -> None:
+        """The accent changed (another provider): the arrow of «enviar» is drawn over it again."""
+        self._update_send()
 
     def set_mode(self, mode: str) -> None:
         """Show a permission mode (does not emit `mode_changed`)."""
@@ -259,11 +343,11 @@ class Composer(QWidget):
         color = mode_color(mode)
         self.mode.setIcon(icon("lock", color, 16))
         self.mode.setToolTip(f"Permisos: {label}\n{explanation}")
-        self.mode_banner.setText(f"● Modo {label}: {explanation}")
-        self.mode_banner.setStyleSheet(f"color:{color}; font-size:{fonts.pt(8.5)}pt; padding-bottom:2px;")
-        self.mode_banner.setVisible(mode != DEFAULT_PERMISSION_MODE)
 
     def add_image(self, img: QImage) -> None:
+        if not self.capabilities().images:
+            self.image_blocked.emit(self.no_images_reason())
+            return
         prepared = prepare_image(img)
         if prepared:
             self.attachments.add(prepared)
@@ -280,9 +364,19 @@ class Composer(QWidget):
         text = self.input.toPlainText().strip()
         if not text and not len(self.attachments):
             return
+        if len(self.attachments) and not self.capabilities().images:  # attached before the model was changed
+            self.image_blocked.emit(f"{self.no_images_reason()} Quita las imágenes adjuntas o cambia de modelo.")
+            return  # nothing is sent and nothing is lost: the draft stays as it is
         images = self.attachments.take()
         self.input.clear()
         self.submitted.emit(text, images)
+
+    def restore(self, text: str, images: list[PreparedImage]) -> None:
+        """Put a draft back as it was (a message that could not be sent): the text and the attached images."""
+        self.input.setPlainText(text)
+        for prepared in images:
+            self.attachments.add(prepared)
+        self.input.setFocus()
 
     def focus(self) -> None:
         self.input.setFocus()
@@ -298,14 +392,16 @@ class Composer(QWidget):
 
     def _update_send(self) -> None:
         stop = self._shows_stop()
-        self.send.setIcon(icon("stop", "#ffffff", 17) if stop else icon("send", "#ffffff", 17, 2.4))
+        self.send.setIcon(
+            icon("stop", palette.LIGHT_ON_ACCENT, 17) if stop else icon("send", palette.on_accent(), 17, 2.4)
+        )
         self.send.setProperty("stop", stop)
         self.send.style().unpolish(self.send)
         self.send.style().polish(self.send)
         if stop:
             tip = "Detener (Esc)"
         elif self.busy:
-            tip = "Poner en cola: se envía cuando Claude termine (Enter)"
+            tip = f"Poner en cola: se envía cuando {self.provider.name} termine (Enter)"
         else:
             tip = "Enviar (Enter) · Shift+Enter = salto de línea"
         self.send.setToolTip(tip)

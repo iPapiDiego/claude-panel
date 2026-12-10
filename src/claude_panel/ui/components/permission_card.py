@@ -7,9 +7,9 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout
 
 from claude_panel.core.text import soft_breaks
-from claude_panel.theme import fonts
+from claude_panel.theme import fonts, palette
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT, CODE_BG, CODE_TEXT, MUTED
+from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MUTED
 from claude_panel.ui.helpers import copy_text
 
 
@@ -28,7 +28,7 @@ class PermissionCard(QFrame):
         head = QHBoxLayout()
         head.setSpacing(8)
         lock = QLabel()
-        lock.setPixmap(icon("lock", ACCENT, 16).pixmap(16, 16))
+        lock.setPixmap(icon("lock", palette.accent(), 16).pixmap(16, 16))
         heading = QLabel(title)
         heading.setTextFormat(Qt.PlainText)  # text from Claude: never rich text, it could hide part of it
         heading.setWordWrap(True)

@@ -52,6 +52,14 @@ if [ -d "$BUNDLED" ]; then
   ok "copia sin usar del CLI borrada (~400 MB)"
 fi
 
+# The API keys of the providers (DeepSeek…) are kept only in the system keychain. The venv gets the `keyring`
+# package from pip (pyproject.toml), so python3-keyring is not needed; this only says whether a keychain exists.
+if "$ROOT/venv/bin/python" -c 'from claude_panel.system import secrets; raise SystemExit(0 if secrets.available() else 1)' 2>/dev/null; then
+  ok "llavero del sistema (para las keys de otros proveedores)"
+else
+  warn "Sin llavero del sistema (KWallet o Secret Service): no podrás guardar keys de otros proveedores. Claude por suscripción no lo necesita."
+fi
+
 echo "== Datos de la versión anterior"
 OLD="$ROOT/sesion"
 if [ -d "$OLD" ] && [ ! -d "$SESSION" ]; then
@@ -127,12 +135,14 @@ echo "== Icono y lanzador (Meta+C)"
 mkdir -p "$APPS_DIR" "$ICONS_DIR"
 cp "$ROOT/assets/claude-chat.svg" "$ROOT/assets/claude-panel-icon.svg" "$ICONS_DIR/"
 chmod +x "$ROOT/scripts/toggle.sh"
+# The Desktop Entry Exec quoting is the same as the login entry's (a repository path may have spaces).
+TOGGLE=$("$ROOT/venv/bin/python" -c 'import sys; from claude_panel.system.login_item import quote_exec; print(quote_exec(sys.argv[1]))' "$ROOT/scripts/toggle.sh")
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Claude
 Comment=Chat con Claude (abrir/ocultar)
-Exec=$ROOT/scripts/toggle.sh
+Exec=$TOGGLE
 Icon=$ICONS_DIR/claude-panel-icon.svg
 Terminal=false
 Categories=Utility;
@@ -143,19 +153,23 @@ Actions=new-chat;settings;quit;
 [Desktop Action new-chat]
 Name=Nuevo chat
 Icon=list-add
-Exec=$ROOT/scripts/toggle.sh new-chat
+Exec=$TOGGLE new-chat
 
 [Desktop Action settings]
 Name=Ajustes
 Icon=configure
-Exec=$ROOT/scripts/toggle.sh settings
+Exec=$TOGGLE settings
 
 [Desktop Action quit]
 Name=Cerrar Claude
 Icon=application-exit
-Exec=$ROOT/scripts/toggle.sh quit
+Exec=$TOGGLE quit
 EOF
 kwriteconfig6 --file kglobalshortcutsrc --group services --group claude-panel.desktop --key _launch "Meta+C"
+# «Abrir al iniciar sesión» is the user's to tick (Ajustes): this never creates it, only points an existing one here.
+if [ -n "$("$ROOT/venv/bin/python" -c 'from claude_panel.system import login_item; print(login_item.refresh())' 2>/dev/null || true)" ]; then
+  ok "inicio automático: ruta actualizada (sigue como estaba)"
+fi
 kbuildsycoca6 >/dev/null 2>&1 || true
 ok "lanzador instalado"
 

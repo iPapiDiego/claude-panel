@@ -4,11 +4,11 @@ import re
 
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QPainter, QPainterPath, QPixmap, QTextDocument
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtWidgets import QLabel, QToolButton
 
 from claude_panel.core.text import strip_soft_breaks
-from claude_panel.theme import fonts
-from claude_panel.theme.icons import hover_icon
+from claude_panel.theme import fonts, palette
+from claude_panel.theme.icons import hover_icon, icon
 from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MUTED, TEXT
 
 
@@ -23,6 +23,18 @@ def icon_button(
     b.setCursor(Qt.PointingHandCursor)
     b.setAutoRaise(True)
     return b
+
+
+class AccentIcon(QLabel):
+    """A small icon in the accent of the active provider. `MainWindow.apply_theme` calls `refresh_theme` on a switch."""
+
+    def __init__(self, name: str, size: int = 16):
+        super().__init__()
+        self._name, self._size = name, size
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        self.setPixmap(icon(self._name, palette.accent(), self._size).pixmap(self._size, self._size))
 
 
 def clear_layout(layout) -> None:

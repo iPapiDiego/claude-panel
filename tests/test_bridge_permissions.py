@@ -9,22 +9,38 @@ from PySide6.QtCore import Qt
 
 from claude_panel import config
 from claude_panel.core import bridge as bridge_mod
-from claude_panel.core import tools_server
+from claude_panel.core import providers, tools_server
 from claude_panel.system import active_window
 from claude_panel.system.active_window import WindowInfo
+from conftest import settle
 
 STILL_WAITING_S = 0.05  # enough to see that nothing answered for the user
 
 
-@pytest.fixture
-def bridge(monkeypatch):
+@pytest.fixture(params=[provider.id for provider in providers.PROVIDERS])
+def bridge(request, monkeypatch):
+    """Every test of this file runs with every provider: Preguntar, Bypass and the rest are the same for all."""
+
     async def no_connect(self):
         return None
 
+    provider = providers.get(request.param)
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_connect", no_connect)
-    b = bridge_mod.ClaudeBridge("haiku", "low")
+    b = bridge_mod.ClaudeBridge("haiku", "low", provider=provider.id)
+    b._connection.result(2)  # await the constructor's _connect (no_connect) before a test can replace it
     yield b
+
+    async def drain():
+        """Let the answers given by the test reach their coroutines; cancel anything the test left waiting."""
+        for _ in range(3):
+            await asyncio.sleep(0)
+        for task in asyncio.all_tasks():
+            if task is not asyncio.current_task():
+                task.cancel()
+        await asyncio.sleep(0)
+
     b._connection.result(2)  # let the loop run (and await) the _connect of the constructor before it stops
+    asyncio.run_coroutine_threadsafe(drain(), b._loop).result(2)
     b._loop.call_soon_threadsafe(b._loop.stop)
 
 
@@ -36,7 +52,7 @@ def ask(b, answer):
     fut = asyncio.run_coroutine_threadsafe(b._ask_permission("Bash", {"command": "rm -rf x"}, ctx), b._loop)
     with pytest.raises(TimeoutError):
         fut.result(timeout=STILL_WAITING_S)  # blocked until the user answers
-    assert requests == [("t1", "Claude quiere usar Bash", "rm -rf x")]
+    assert requests == [("t1", f"{b.provider.name} quiere usar Bash", "rm -rf x")]
     if answer is not None:
         b.answer_permission("t1", answer)
     return fut
@@ -162,7 +178,7 @@ def test_active_context_asks_when_read_only_is_off(bridge):
     bridge.companion = True  # the eye approves captures, not this setting
     fut, requests = start(bridge, CONTEXT)
     waits_for_the_user(fut)
-    assert requests == [("s1", "Claude quiere ver tu escritorio", "Ver qué app tienes delante")]
+    assert requests == [("s1", f"{bridge.provider.name} quiere ver tu escritorio", "Ver qué app tienes delante")]
     bridge.answer_permission("s1", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
 
@@ -171,7 +187,9 @@ def test_looking_at_the_screen_asks_with_companion_off(bridge):
     assert bridge.companion is False and bridge.auto_read_only is True
     fut, requests = start(bridge, LOOK, {"scope": "window"})
     waits_for_the_user(fut)
-    assert requests == [("s1", "Claude quiere ver tu escritorio", "Mirar tu pantalla (ventana activa)")]
+    assert requests == [
+        ("s1", f"{bridge.provider.name} quiere ver tu escritorio", "Mirar tu pantalla (ventana activa)")
+    ]
     bridge.answer_permission("s1", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
 
@@ -318,6 +336,35 @@ def test_a_restart_of_the_same_conversation_keeps_the_message(bridge, monkeypatc
     assert sent.endswith("]\nhola")
 
 
+def test_a_late_message_of_the_old_chat_does_not_touch_the_new_one(bridge):
+    from claude_agent_sdk import ResultMessage
+
+    class LateClient(FakeClient):
+        async def receive_response(self):
+            bridge.new_session()  # a new chat (or another provider) took over while this turn was streaming
+            yield ResultMessage(
+                subtype="success",
+                duration_ms=1,
+                duration_api_ms=1,
+                is_error=False,
+                num_turns=1,
+                session_id="11111111-old-old",
+            )
+
+    client = LateClient()
+
+    async def ready():
+        return client
+
+    bridge._ready_client = ready
+    events = []
+    bridge.finished.connect(events.append, Qt.DirectConnection)
+    bridge.session_changed.connect(events.append, Qt.DirectConnection)
+    send_and_wait(bridge, "hola")
+    settle(0.1)
+    assert events == [] and bridge.session_id is None
+
+
 def test_the_next_message_goes_to_the_new_conversation(bridge):
     bridge.new_session()
     assert turn(bridge, "hola") == ("hola", [])
@@ -366,7 +413,7 @@ ACTIONS = [
 def test_each_action_asks_with_one_clear_card(bridge, tool, tool_input, card):
     fut, requests = start(bridge, tool, tool_input)
     waits_for_the_user(fut)
-    assert requests == [("s1", "Claude quiere actuar en tus apps", card)]
+    assert requests == [("s1", f"{bridge.provider.name} quiere actuar en tus apps", card)]
     bridge.answer_permission("s1", True)
     assert isinstance(fut.result(timeout=2), PermissionResultAllow)
 
@@ -465,7 +512,7 @@ def test_creating_a_skill_asks_in_every_mode(bridge, user_skills, mode):
     fut, requests = create_skill(bridge)
     waits_for_the_user(fut)
     [(request_id, title, detail)] = requests
-    assert title == "Claude quiere crear una skill"
+    assert title == f"{bridge.provider.name} quiere crear una skill"
     assert "ordenar-fotos" in detail and "Ordenar las fotos" in detail
     assert not user_skills.exists()  # nothing written while the card is open
     bridge.answer_permission(request_id, True)
@@ -507,7 +554,7 @@ def test_crear_skill_is_not_an_action_and_asks_with_its_own_title(bridge, monkey
     from claude_panel.core.tools import ACTION_TOOLS, SKILL_TOOLS, describe_tool, permission_title
 
     assert SKILL_TOOLS == (CREATE_SKILL,) and CREATE_SKILL not in ACTION_TOOLS
-    assert permission_title(CREATE_SKILL) == "Claude quiere crear una skill"
+    assert permission_title(CREATE_SKILL, bridge.provider.name) == f"{bridge.provider.name} quiere crear una skill"
     assert describe_tool(CREATE_SKILL, SKILL).splitlines()[0] == "Crear la skill «ordenar-fotos» (linux, macos)"
     monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
     assert bridge._options().allowed_tools == []  # not pre-approved

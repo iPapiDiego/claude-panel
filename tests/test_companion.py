@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QLabel
 from claude_panel import config
 from claude_panel.core import bridge as bridge_mod
 from claude_panel.core.text import strip_soft_breaks
-from claude_panel.theme.palette import ACCENT, MUTED
+from claude_panel.theme import palette
+from claude_panel.theme.palette import MUTED
 from claude_panel.ui import window
 from conftest import wait_for
 
@@ -23,7 +24,8 @@ class FakeBridge(QObject):
     tool_used = Signal(str)
     permission_requested = Signal(str, str, str)
     finished = Signal(str)
-    context_usage = Signal(object)
+    context_usage = Signal(object, int)
+    token_usage = Signal(object, int)
     rate_limits = Signal(dict, float)
     warning = Signal(str)
     model_failed = Signal(str)
@@ -42,15 +44,28 @@ class FakeBridge(QObject):
         self.auto_read_only = True
         self.suspended = False
         self.sent = []
+        self.usage_generation = 0
 
     def send(self, text, images):
         self.sent.append(text)
 
     def new_session(self):
-        pass
+        self.usage_generation += 1
+
+    def resume(self, session_id):
+        self.usage_generation += 1
+
+    def set_provider(self, provider, model, effort):
+        self.usage_generation += 1
 
     def panel_hidden(self, hidden):
         self.hidden_answers.append(hidden)
+
+    def suspend(self):
+        self.suspended = True
+
+    def wake(self):
+        self.suspended = False
 
     def close(self):
         pass
@@ -125,7 +140,7 @@ def test_the_eye_is_off_by_default_and_sits_before_history(make_window):
 def test_the_eye_is_orange_while_on(make_window):
     main = make_window()
     main.header.companion.click()
-    assert icon_colors(main.header.companion) == {ACCENT}
+    assert icon_colors(main.header.companion) == {palette.accent()}
     main.header.companion.click()
     assert icon_colors(main.header.companion) == {MUTED}
 
@@ -141,7 +156,7 @@ def test_the_eye_is_remembered_and_reaches_the_bridge(make_window):
 
 def test_a_remembered_eye_starts_on_and_the_bridge_gets_it_when_created(make_window):
     main = make_window(prefs={"companion": True})
-    assert main.header.companion.isChecked() and icon_colors(main.header.companion) == {ACCENT}
+    assert main.header.companion.isChecked() and icon_colors(main.header.companion) == {palette.accent()}
     assert main._bridge is None  # reading the preference starts no CLI
     assert main.bridge.companion is True
 

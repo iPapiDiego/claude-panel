@@ -182,7 +182,8 @@ function win(resourceClass, caption) {
 const editor = win("code", "a.py"), panel = win("claude-panel", "Claude"), dock = win("plasmashell", "");
 dock.normalWindow = false;
 const workspace = { activeWindow: editor, virtualScreenGeometry: { x: 0, y: 0, width: 100, height: 50 },
-                    windowActivated: signal(), windowRemoved: signal() };
+                    windowActivated: signal(), windowRemoved: signal(), windowAdded: signal(),
+                    windowList: () => [editor] };
 """
     steps = """
 workspace.windowActivated.emit(panel);

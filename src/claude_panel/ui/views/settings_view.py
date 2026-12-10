@@ -2,8 +2,6 @@
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -15,12 +13,14 @@ from PySide6.QtWidgets import (
 )
 
 from claude_panel import config
-from claude_panel.core import window_size
+from claude_panel.core import providers, window_size
 from claude_panel.core.account import AccountStatus
-from claude_panel.theme.fonts import pt, serif_family
-from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT, GREEN, MUTED, YELLOW
+from claude_panel.theme.fonts import pt, ui_family
+from claude_panel.theme.palette import ERROR_TEXT, GREEN, MUTED, YELLOW
+from claude_panel.ui.components.elided_combo import ElidedCombo
 from claude_panel.ui.components.smooth_scroll import SmoothScroll
+from claude_panel.ui.components.wrap_check import WrapCheckBox
+from claude_panel.ui.helpers import AccentIcon
 
 _MCP_STATES = {
     "connected": ("conectado", GREEN),
@@ -31,6 +31,16 @@ _MCP_STATES = {
 
 
 class SettingsView(QWidget):
+    MCP_NOTE_CLAUDE = (
+        "Claude usa los conectores de tu cuenta de claude.ai (Ajustes > Conectores en claude.ai) "
+        "y los que agregues en la terminal con «claude mcp add --scope user …». "
+        "Los programas de terminal (gh, git, etc.) los usa directamente."
+    )
+    MCP_NOTE_OTHER = (
+        "Los conectores de tu cuenta de claude.ai solo existen con Claude por suscripción: con {name} no se usan. "
+        "Sí se usan los que agregues en la terminal con «claude mcp add --scope user …», y los programas de "
+        "terminal (gh, git, etc.) directamente."
+    )
     login_requested = Signal()
     logout_requested = Signal()
     refresh_requested = Signal()
@@ -59,17 +69,16 @@ class SettingsView(QWidget):
         lay.setContentsMargins(16, 4, 16, 12)
         lay.setSpacing(12)
         title = QLabel("Ajustes")
-        title.setStyleSheet(f"font-family:'{serif_family()}'; font-size:{pt(12)}pt; padding: 4px 6px;")
+        title.setStyleSheet(f"font-family:'{ui_family()}'; font-size:{pt(12)}pt; font-weight:600; padding: 4px 6px;")
         lay.addWidget(title)
 
-        section = QFrame()
+        section = self._account_section = QFrame()  # only with Claude by subscription (set_account_visible)
         section.setObjectName("section")
         col = QVBoxLayout(section)
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("user", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("user")
         heading = QLabel("Cuenta de Claude")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
@@ -113,9 +122,31 @@ class SettingsView(QWidget):
         self._confirming = False
         self._confirming_reset = False
 
-    def add_section(self, section: QWidget) -> None:
-        """Below the others (the packaged app adds its own)."""
-        self._sections.insertWidget(self._sections.count() - 1, section)  # before the stretch
+    def add_section(self, section: QWidget, top: bool = False) -> None:
+        """Below the others (the packaged app adds its own); `top`: right under the title, above the account."""
+        index = 1 if top else self._sections.count() - 1  # after the title / before the stretch
+        self._sections.insertWidget(index, section)
+
+    def set_provider(self, provider: providers.Provider, sees_images: bool = True) -> None:
+        """Texts that name who answers: the provider in use, not always Claude.
+
+        The connectors of claude.ai belong to the Claude login, so with a key they are not offered (the user's own
+        servers, added in the terminal, still are). A model that does not see images cannot look at the screen.
+        """
+        self._typing_note = self._typing_template.format(name=provider.name)
+        self._screen_note.setText(self._typing_note)
+        self._screen_off.setVisible(not sees_images)
+        self._screen_off.setText(
+            f"{provider.name} con este modelo no ve imágenes: no puede mirar la pantalla (sí puede escribir)."
+        )
+        if provider.auth == providers.SUBSCRIPTION:
+            self._mcp_note.setText(self.MCP_NOTE_CLAUDE)
+        else:
+            self._mcp_note.setText(self.MCP_NOTE_OTHER.format(name=provider.name))
+
+    def set_account_visible(self, visible: bool) -> None:
+        """«Cuenta de Claude» is the login of the subscription: it makes no sense with a key of another provider."""
+        self._account_section.setVisible(visible)
 
     def reveal(self, section: QWidget) -> None:
         """Scroll so that section is in sight (once the page has its size)."""
@@ -148,8 +179,7 @@ class SettingsView(QWidget):
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("window", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("window")
         heading = QLabel("Ventana")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
@@ -157,16 +187,15 @@ class SettingsView(QWidget):
         col.addLayout(head)
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
-        self.width_combo = QComboBox()
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)  # the combos fill the row on every style
+        self.width_combo = ElidedCombo()
         for key, (label, px) in window_size.WIDTHS.items():
             self.width_combo.addItem(f"{label} ({px} px)", key)
-        self.height_combo = QComboBox()
+        self.height_combo = ElidedCombo()
         for key, label in window_size.HEIGHTS.items():
             self.height_combo.addItem(label, key)
         for combo in (self.width_combo, self.height_combo):
             combo.setObjectName("setting")
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(8)  # long labels must not widen the page
             combo.setCursor(Qt.PointingHandCursor)
             combo.currentIndexChanged.connect(self._window_size_changed)
         form.addRow("Ancho", self.width_combo)
@@ -194,14 +223,13 @@ class SettingsView(QWidget):
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("lock", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("lock")
         heading = QLabel("Permisos")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
         head.addWidget(heading, 1)
         col.addLayout(head)
-        self.auto_read_only = QCheckBox("Aprobar solos los comandos de solo lectura")
+        self.auto_read_only = WrapCheckBox("Aprobar solos los comandos de solo lectura")
         self.auto_read_only.setChecked(True)
         self.auto_read_only.toggled.connect(self.auto_read_only_changed.emit)
         col.addWidget(self.auto_read_only)
@@ -223,8 +251,7 @@ class SettingsView(QWidget):
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("eye", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("eye")
         heading = QLabel("Ver y actuar")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
@@ -243,7 +270,7 @@ class SettingsView(QWidget):
             self.reset_button.clicked.connect(self._reset_clicked)
             col.addWidget(self.reset_button)
             text = (
-                "Sin Grabación de pantalla Claude no ve los títulos de las ventanas ni puede mirar la pantalla; "
+                "Sin Grabación de pantalla {name} no ve los títulos de las ventanas ni puede mirar la pantalla; "
                 "sin Accesibilidad no puede escribir ni pulsar teclas en otras apps. Después de concederlos, "
                 "vuelve a abrir la app. Como no está firmada por Apple, tras actualizarla macOS puede volver a "
                 "pedirlos: «Restablecer permisos» los borra y los pide de nuevo."
@@ -254,25 +281,34 @@ class SettingsView(QWidget):
             )
             self.typing_button.setObjectName("allow")
             text = (
-                "Para escribir y pulsar teclas en otras apps Claude usa ydotool y wl-clipboard. «Activar» los "
+                "Para escribir y pulsar teclas en otras apps {name} usa ydotool y wl-clipboard. «Activar» los "
                 "instala si faltan y deja listo el servicio ydotoold; pide tu contraseña una sola vez."
             )
-        self._typing_note = text
-        self._screen_note = QLabel(text)
+        self._typing_template = text
+        self._typing_note = text.format(name="Claude")
+        self._screen_note = QLabel(self._typing_note)
         self._screen_note.setObjectName("muted")
         self._screen_note.setWordWrap(True)
         col.addWidget(self._screen_note)
+        self._screen_off = QLabel("")
+        self._screen_off.setObjectName("muted")
+        self._screen_off.setWordWrap(True)
+        self._screen_off.hide()
+        col.addWidget(self._screen_off)
         return section
 
     @staticmethod
     def _permission_row(col: QVBoxLayout, label: str, button_text: str, signal) -> tuple[QLabel, QPushButton]:
         row = QHBoxLayout()
         status = QLabel("")
+        status.setWordWrap(True)  # «falta permiso» goes to a second line instead of widening the page
         button = QPushButton(button_text)
         button.setObjectName("secondary")
         button.setCursor(Qt.PointingHandCursor)
         button.clicked.connect(signal)
-        row.addWidget(QLabel(label))
+        name = QLabel(label)
+        name.setWordWrap(True)  # at a large system font the row wraps instead of widening the page
+        row.addWidget(name)
         row.addWidget(status, 1)
         row.addWidget(button)
         col.addLayout(row)
@@ -317,8 +353,7 @@ class SettingsView(QWidget):
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("tool", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("tool")
         heading = QLabel("Conectores (MCP)")
         heading.setObjectName("sectionTitle")
         refresh = QPushButton("Actualizar")
@@ -333,14 +368,10 @@ class SettingsView(QWidget):
         self._mcp.setWordWrap(True)
         self._mcp.setTextFormat(Qt.RichText)
         col.addWidget(self._mcp)
-        note = QLabel(
-            "Claude usa los conectores de tu cuenta de claude.ai (Ajustes > Conectores en claude.ai) "
-            "y los que agregues en la terminal con «claude mcp add --scope user …». "
-            "Los programas de terminal (gh, git, etc.) los usa directamente."
-        )
-        note.setObjectName("muted")
-        note.setWordWrap(True)
-        col.addWidget(note)
+        self._mcp_note = QLabel(self.MCP_NOTE_CLAUDE)
+        self._mcp_note.setObjectName("muted")
+        self._mcp_note.setWordWrap(True)
+        col.addWidget(self._mcp_note)
         return section
 
     def request_mcp(self) -> None:
@@ -349,14 +380,14 @@ class SettingsView(QWidget):
 
     def show_mcp(self, servers: list[tuple[str, str]] | None) -> None:
         if servers is None:
-            self._mcp.setText("No pude consultar los conectores (¿Claude está conectado?).")
+            self._mcp.setText("No pude consultar los conectores (¿la sesión está conectada?).")
             return
         if not servers:
             self._mcp.setText("No hay conectores.")
             return
         rows = []
         for name, status in sorted(servers, key=lambda s: (s[1] != "connected", s[0].lower())):
-            text, color = _MCP_STATES.get(status, ("error", "#ff9f8f"))
+            text, color = _MCP_STATES.get(status, ("error", ERROR_TEXT))
             rows.append(f'{name.removeprefix("claude.ai ")} <span style="color:{color}">· {text}</span>')
         self._mcp.setText("<br>".join(rows))
 

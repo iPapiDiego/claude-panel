@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 DESKTOP="$HOME/.local/share/applications/claude-panel.desktop"
 ICONS_DIR="$HOME/.local/share/icons/custom"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+AUTOSTART="$CONFIG/autostart/claude-panel.desktop"  # «Abrir al iniciar sesión», which the user ticks in the app
 RULES="$CONFIG/kwinrulesrc"
 PIDF="${XDG_RUNTIME_DIR:-/tmp}/claude-panel.pid"  # written by scripts/toggle.sh
 # The service the app's "Activar" button (Ajustes > Ver y actuar) installs as root; only to look for it.
@@ -42,6 +43,8 @@ rm -f "$PIDF" "${PIDF%.pid}.log"
 
 rm -f "$DESKTOP" "$ICONS_DIR/claude-chat.svg" "$ICONS_DIR/claude-panel-icon.svg"
 ok "lanzador e iconos"
+rm -f "$AUTOSTART"
+ok "inicio automático"
 
 if command -v kwriteconfig6 >/dev/null; then
   if grep -qs claude-panel.desktop "$CONFIG/kglobalshortcutsrc"; then

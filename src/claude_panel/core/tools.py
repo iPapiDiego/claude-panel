@@ -64,36 +64,38 @@ def is_internal(name: str) -> bool:
     return name in INTERNAL_TOOLS
 
 
-# What each tool asks on its permission card, in Spanish (the CLI's own sentence comes in English)
+# What each tool asks on its permission card, in Spanish (the CLI's own sentence comes in English): what the assistant
+# «quiere» to do. The card names whoever is answering (the active provider), so only the action is kept here.
 _ASKS = {
-    "Read": "Claude quiere leer un archivo",
-    "Edit": "Claude quiere editar un archivo",
-    "MultiEdit": "Claude quiere editar un archivo",
-    "Write": "Claude quiere escribir un archivo",
-    "NotebookEdit": "Claude quiere editar un cuaderno",
-    "Glob": "Claude quiere buscar archivos",
-    "Grep": "Claude quiere buscar en tus archivos",
-    "WebFetch": "Claude quiere abrir una página web",
-    "WebSearch": "Claude quiere buscar en la web",
-    "Skill": "Claude quiere usar una habilidad",
-    "Task": "Claude quiere delegar una tarea a otro agente",
-    "Agent": "Claude quiere delegar una tarea a otro agente",
-    "Monitor": "Claude quiere vigilar un comando",
-    "ExitPlanMode": "Plan listo: ¿lo apruebo y empiezo?",
-    CREATE_SKILL: "Claude quiere crear una skill",
-    CONSULT_MEMORY: "Claude quiere leer lo que recuerda de ti",
+    "Read": "leer un archivo",
+    "Edit": "editar un archivo",
+    "MultiEdit": "editar un archivo",
+    "Write": "escribir un archivo",
+    "NotebookEdit": "editar un cuaderno",
+    "Glob": "buscar archivos",
+    "Grep": "buscar en tus archivos",
+    "WebFetch": "abrir una página web",
+    "WebSearch": "buscar en la web",
+    "Skill": "usar una habilidad",
+    "Task": "delegar una tarea a otro agente",
+    "Agent": "delegar una tarea a otro agente",
+    "Monitor": "vigilar un comando",
+    CREATE_SKILL: "crear una skill",
+    CONSULT_MEMORY: "leer lo que recuerda de ti",
 }
 
 
-def permission_title(name: str) -> str:
-    """The heading of the card that asks for this tool: what Claude wants to do, in Spanish."""
+def permission_title(name: str, who: str = "Claude") -> str:
+    """The heading of the card that asks for this tool: what `who` (the active provider) wants to do, in Spanish."""
+    if name == "ExitPlanMode":
+        return "Plan listo: ¿lo apruebo y empiezo?"
     if name in ACTION_TOOLS:
-        return "Claude quiere actuar en tus apps"
+        return f"{who} quiere actuar en tus apps"
     if name in PANEL_TOOLS:
-        return "Claude quiere ver tu escritorio"
+        return f"{who} quiere ver tu escritorio"
     if name in _ASKS:
-        return _ASKS[name]
-    return f"Claude quiere usar {verb(name) if name.startswith('mcp__') else name}"
+        return f"{who} quiere {_ASKS[name]}"
+    return f"{who} quiere usar {verb(name) if name.startswith('mcp__') else name}"
 
 
 def clean_context(context: str) -> str:

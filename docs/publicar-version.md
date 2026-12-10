@@ -12,21 +12,22 @@ Publicar es empujar una etiqueta: GitHub Actions (`.github/workflows/release.yml
 3. Crea y sube la etiqueta, `v` más la versión:
 
    ```bash
-   git tag v0.5.0
-   git push origin v0.5.0
+   git tag v1.0.0
+   git push origin v1.0.0
    ```
 
 4. En la pestaña *Actions* del repositorio, el flujo *Release* hace, en orden: comprueba que la etiqueta es
    `v` + la versión de `pyproject.toml` (si no, falla sin publicar nada), corre las pruebas (`pytest -m ""`),
    ejecuta `scripts/build-dmg.sh`, arranca la app empaquetada con `--self-test` y crea el Release con dos
    archivos: `claude-panel-X.Y.Z-arm64.dmg` y `claude-panel-X.Y.Z-arm64.dmg.sha256`.
-5. Las notas del Release se generan solas (`--generate-notes`); edítalas en GitHub si quieres: es lo que verá la
-   persona en Ajustes junto a «Versión X disponible».
+5. Las notas del Release: escribe las de la versión en `docs/notas-version/X.Y.Z.md` (español, cortas) antes de la etiqueta;
+   el flujo las pone primero y añade las que genera GitHub (`--generate-notes`). Sin ese archivo salen solo las generadas.
+   Puedes editarlas en GitHub: es lo que verá la persona en Ajustes junto a «Versión X disponible».
 
 ## Si algo falla
 
-- **Falló antes de crear el Release:** corrige, borra la etiqueta (`git push --delete origin v0.5.0` y
-  `git tag -d v0.5.0`) y vuelve a crearla sobre el commit bueno.
+- **Falló antes de crear el Release:** corrige, borra la etiqueta (`git push --delete origin v1.0.0` y
+  `git tag -d v1.0.0`) y vuelve a crearla sobre el commit bueno.
 - **Un Release salió mal:** bórralo en GitHub antes de que nadie actualice; las apps solo ven el último que no
   sea borrador ni prerelease. Publica uno nuevo con la versión siguiente (nunca reutilices un número).
 - Un borrador (*draft*) o una prerelease no se ofrece a nadie: sirven para probar un `.dmg` a mano.

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Open / hide the Claude window (panel icon or Meta+C).
 # With an argument, an option of the icon's right-click menu: new-chat, settings or quit.
+# `hidden` (the autostart at login): start the app out of sight if it is not running; if it is, do nothing.
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 PIDF="${XDG_RUNTIME_DIR:-/tmp}/claude-panel.pid"
 PID=$(cat "$PIDF" 2>/dev/null)
 CMD="${1:-}"
-case "$CMD" in ""|new-chat|settings|quit) ;; *) echo "uso: $0 [new-chat|settings|quit]" >&2; exit 2 ;; esac
+case "$CMD" in ""|new-chat|settings|quit|hidden) ;; *) echo "uso: $0 [new-chat|settings|quit|hidden]" >&2; exit 2 ;; esac
+HIDDEN=no
+if [ "$CMD" = hidden ]; then HIDDEN=yes; CMD=""; fi
 
 command_app() {  # $1 = command for the running app (system/window_dbus.py)
   qdbus-qt6 io.github.claudepanel /Window io.github.claudepanel.Window.Command "$1" >/dev/null 2>&1
@@ -22,6 +25,7 @@ kwin_js() {  # $1 = script name, stdin = JS code
 }
 
 if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  [ "$HIDDEN" = yes ] && exit 0  # already running: a start at login must not show or hide it
   if [ "$CMD" = quit ]; then
     command_app quit
     exit 0
@@ -97,7 +101,9 @@ function dock(w) {
 }
 workspace.windowAdded.connect(dock);
 JSEOF
-  setsid "$ROOT/venv/bin/python" -m claude_panel \
+  ARGS=()
+  [ "$HIDDEN" = yes ] && ARGS=(--hidden)
+  setsid "$ROOT/venv/bin/python" -m claude_panel ${ARGS[@]+"${ARGS[@]}"} \
     >"${XDG_RUNTIME_DIR:-/tmp}/claude-panel.log" 2>&1 &
   echo $! > "$PIDF"
   if [ -n "$CMD" ]; then  # once the app answers on D-Bus

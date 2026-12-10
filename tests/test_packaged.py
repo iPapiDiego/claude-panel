@@ -99,14 +99,15 @@ def test_login_item(tmp_path):
     app = tmp_path / "Claude Panel.app"
     agent = login_item.agent_path(tmp_path)
     assert agent == tmp_path / "Library" / "LaunchAgents" / "io.github.claudepanel.plist"
-    login_item.set_enabled(True, app, tmp_path)
+    login_item.set_enabled(True, app, tmp_path, platform="macos")
     data = plistlib.loads(agent.read_bytes())
     assert data["ProgramArguments"] == [f"{app}/Contents/MacOS/claude-panel", "--hidden"]
     assert data["RunAtLoad"] is True and "KeepAlive" not in data
     assert data["StandardOutPath"] == str(tmp_path / "Library" / "Logs" / "claude-panel.log")
-    login_item.set_enabled(False, app, tmp_path)
-    assert not agent.exists()
-    login_item.set_enabled(False, app, tmp_path)  # already off: no error
+    assert login_item.is_enabled(tmp_path, platform="macos")
+    login_item.set_enabled(False, app, tmp_path, platform="macos")
+    assert not agent.exists() and not login_item.is_enabled(tmp_path, platform="macos")
+    login_item.set_enabled(False, app, tmp_path, platform="macos")  # already off: no error
 
 
 # ------------------------------------------------------------ first start
@@ -200,6 +201,20 @@ def test_self_test_reports_what_is_missing(monkeypatch, qapp, tmp_path):
 
 
 # ------------------------------------------------------------ the build
+def test_the_packaged_app_carries_keyring_its_backends_and_the_provider_logos():
+    spec = (config.ROOT / "scripts" / "claude-panel.spec").read_text()
+    assert 'copy_metadata("keyring")' in spec  # its entry points: without them no backend is found
+    assert 'collect_submodules("keyring.backends")' in spec  # macOS: keyring.backends.macOS (+ api, _macos)
+    assert 'collect_submodules("claude_panel")' in spec  # includes keyhelper, the apiKeyHelper
+    assert '(str(ROOT / "assets"), "assets")' in spec  # includes assets/providers/*.svg
+    assert 'collect_data_files("certifi")' in spec  # the CAs of the key test on macOS
+
+
+def test_the_macos_installer_checks_the_keyring_backend_in_the_venv():
+    text = (config.ROOT / "scripts" / "install" / "macos.sh").read_text()
+    assert "from keyring.backends import macOS" in text and '"$VPY" -c' in text
+
+
 def test_the_info_plist_does_not_quarantine_downloads():
     import importlib.util
 

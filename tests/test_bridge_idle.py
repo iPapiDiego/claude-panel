@@ -77,6 +77,7 @@ def test_starts_resuming_the_given_session(monkeypatch, tmp_path):
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_connect", no_connect)
     monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
     b = bridge_mod.ClaudeBridge("haiku", "low", session_id="abc")
+    b._connection.result(2)  # await the constructor's no_connect before the test stops the loop
     try:
         assert b._options().resume == "abc"
     finally:

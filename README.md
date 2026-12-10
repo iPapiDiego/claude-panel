@@ -2,7 +2,7 @@
 
 Ventanita de chat con Claude para la barra superior de KDE Plasma 6 (Fedora) y la barra de menús de macOS.
 Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso
-(contexto, 5 h, semana), imágenes / captura de zona, historial y modos de permiso
+(contexto y tokens; «5 h» y «Semana» solo con la suscripción), imágenes / captura de zona, historial y modos de permiso
 (Preguntar, Plan, Aceptar ediciones, Auto, Bypass). Además, [Claude ve tu pantalla](#claude-ve-tu-pantalla)
 cuando se lo pides o con el modo acompañar, y puede actuar en tus apps: escribir texto, pulsar atajos y mandar
 un mensaje por WhatsApp (en *Preguntar*, cada acción te muestra antes su tarjeta; ver [Permisos](#permisos)).
@@ -15,7 +15,50 @@ comunes y las de su sistema). En macOS pide root con la ventana de contraseña d
 habilidades para los ajustes de macOS, Homebrew, diagnóstico y organizar documentos.
 Usa también tus conectores de claude.ai y los MCP que agregues con `claude mcp add --scope user`.
 
-Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC.
+Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC, o, si prefieres, otro [proveedor](#proveedores).
+
+## Proveedores
+
+En *Ajustes > Proveedor* eliges con qué IA habla el chat. **Solo uno a la vez**: al cambiar empieza un chat nuevo (el
+historial de cada chat es de su proveedor). Cambiar nunca cierra tu sesión de Claude ni borra una key.
+
+| Proveedor | Imágenes y ojo | Búsqueda web | Modo Auto | Notas |
+|---|---|---|---|---|
+| **Claude** (suscripción de Claude Code) | sí | sí | sí | No hace falta ninguna key. Es el único con los límites «5 h» y «Semana». |
+| **Claude** (API key) | sí | sí | sí | Gasta de tu saldo de la API. Por probar con key real. |
+| **DeepSeek** | solo con Flash | sí | no | Pro no ve imágenes. |
+| **Kimi** | sí | no | no | |
+| **GLM** | no | no | no | Si tu key es del GLM Coding Plan, sus condiciones pueden no permitir usarla en apps de terceros: usa una key de API. |
+| **MiniMax** | sí | no | no | La key de su Coding Plan es distinta de la de la API. |
+
+Sin imágenes se apagan adjuntar, pegar, capturar y el ojo (el botón queda tachado y el chat lo explica). Los permisos
+(Preguntar, Plan, Aceptar ediciones, Bypass) funcionan igual con todos; *Auto* solo existe con Claude. Antes de usar un
+proveedor la app te muestra lo que no puede hacer.
+
+**Poner una key:** elige el proveedor, pega la key y pulsa **Guardar y probar**: la app hace una petición de un token para
+comprobarla y, si funciona, la guarda, te muestra lo que ese proveedor no puede hacer y lo activa si aceptas. «Borrar key» la quita. Cambiar de proveedor usa la que ya
+guardaste.
+
+**Dónde vive la key:** solo en el **llavero del sistema** (KWallet o Secret Service en Linux, Llavero en macOS), nunca en un
+archivo, en las preferencias, en un registro ni en el entorno de Claude (su `Bash` no puede verla con `printenv`): la CLI la
+pide al llavero cuando la necesita. Sin llavero no se guarda y la app lo dice. En Linux hace falta uno instalado y
+desbloqueado.
+
+**Privacidad:** con un proveedor de terceros, lo que escribes, las imágenes y capturas que mandas, lo que Claude lee con sus
+herramientas y el resumen de tu memoria automática van a **ese proveedor**, no a la suscripción de Claude, y se rigen por sus
+condiciones y su saldo; con Claude por API key van a la API de Anthropic. El repaso de la memoria usa el proveedor del chat. La app no
+muestra dinero: con otro proveedor ves los tokens del chat y el contexto en lugar de «5 h» y «Semana».
+
+Kimi, GLM y MiniMax están probados con servidores locales; todavía no con una key real. Claude por API key real también está
+por probar.
+
+## Abrir al iniciar sesión
+
+Una casilla en *Ajustes > Inicio* (en la app del `.dmg`, *Ajustes > Aplicación*) y en el menú del icono. Muestra lo que de
+verdad hay en tu equipo y **empieza desactivada** en Linux (la app empaquetada de macOS la activa en el primer arranque). En
+Linux crea `~/.config/autostart/claude-panel.desktop`, que abre la app minimizada (Meta+C o el icono de la bandeja la traen); en
+macOS, el LaunchAgent que la abre oculta. Desmarcarla borra el archivo. Desde el repositorio en macOS hace falta la
+`~/Applications/Claude Panel.app` que crea el instalador: sin ella la casilla sale apagada y dice por qué.
 
 ## Permisos
 
@@ -99,12 +142,14 @@ Sin `ydotool`, Claude sigue viendo la pantalla y las herramientas de actuar expl
 Lo normal en macOS es la app en un `.dmg`: no hace falta Python, `uv` ni clonar nada.
 Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
 
-1. Instala [Claude Code](https://claude.ai/code) e inicia sesión (una vez):
+1. Instala [Claude Code](https://claude.ai/code) e inicia sesión (una vez) **solo si vas a usar Claude por suscripción**:
 
    ```bash
    curl -fsSL https://claude.ai/install.sh | bash
    claude    # dentro: /login, luego /exit
    ```
+
+   Con una key de API (Claude u otro proveedor) la CLI también es necesaria, pero no hace falta ese login.
 
 2. Descarga `claude-panel-X.Y.Z-arm64.dmg` de [Releases](https://github.com/iPapiDiego/claude-panel/releases/latest),
    ábrelo y **arrastra Claude Panel a Aplicaciones**. Ábrela desde ahí, no desde el `.dmg`.
@@ -153,15 +198,15 @@ En Fedora:
 ```bash
 sudo dnf install python3-pyside6 qt6-qttools spectacle uv
 curl -fsSL https://claude.ai/install.sh | bash   # Claude Code
-claude    # dentro: /login  con tu cuenta, luego /exit
+claude    # dentro: /login con tu cuenta, luego /exit (solo si usarás Claude por suscripción)
 ```
 
-En macOS necesitas [Claude Code](https://claude.ai/code) con la sesión iniciada y [uv](https://docs.astral.sh/uv/).
-No usa `sudo` ni Homebrew.
+En macOS necesitas [Claude Code](https://claude.ai/code) instalado (con la sesión iniciada solo si usarás Claude por
+suscripción) y [uv](https://docs.astral.sh/uv/). No usa `sudo` ni Homebrew.
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash     # Claude Code
-claude                                             # dentro: /login, luego /exit
+claude                                             # dentro: /login, luego /exit (solo para Claude por suscripción)
 curl -LsSf https://astral.sh/uv/install.sh | sh    # uv (o: brew install uv)
 uv python install 3.12                             # el Python que usará la app
 ```
@@ -193,7 +238,7 @@ pedirá permiso para leer esa carpeta.
 - **Abrir:** clic en el icono de la barra de menús, o «Claude Panel» en Spotlight. Al ocultarla vuelves a la app
   en la que estabas.
 - **Menú del icono** (clic derecho o Ctrl+clic): Abrir, Nuevo chat, Ajustes…, Acerca de, Ayuda y Salir. La app del
-  `.dmg` añade «Buscar actualizaciones…» y «Abrir al iniciar sesión».
+  `.dmg` añade «Buscar actualizaciones…». Desde el repositorio, «Abrir al iniciar sesión» sale también en el menú y en Ajustes > Inicio.
 - **Atajo de teclado:** en Atajos, un atajo con la acción «Abrir app» → Claude Panel y una tecla; en Raycast,
   un *Hotkey* para «Claude Panel». Volver a abrirla muestra u oculta la ventana.
 - **Permisos de macOS:** pulsa «Permitir» cuando pregunte por las notificaciones (hasta entonces los avisos
@@ -239,7 +284,7 @@ En *Ajustes > Acerca de* (Fedora y macOS), y en macOS también desde el menú de
   Claude Code, del SDK, de Python y de Qt. **Copiar información** las copia para pegarlas donde haga falta.
 - **Reportar un problema:** abre un *issue* en GitHub ya relleno con esas versiones. No lleva tu nombre, tu correo
   ni rutas de tu equipo; revísalo y envíalo tú.
-- **Notas de la versión:** la página del Release.
+- **Notas de la versión:** la página del Release (en español, de `docs/notas-version/`).
 - **Abrir registros:** lo que la app escribe cuando algo falla. En macOS, `~/Library/Logs/claude-panel.log` (la
   app del `.dmg` siempre; con el script, cuando arranca al iniciar sesión); en Fedora,
   `$XDG_RUNTIME_DIR/claude-panel.log`. Si la lanzas desde una terminal, los mensajes salen en la terminal.

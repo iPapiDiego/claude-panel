@@ -5,7 +5,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -33,8 +33,16 @@ def used(entries):
 a = Analysis(
     [str(ROOT / "src" / "claude_panel" / "__main__.py")],
     pathex=[str(ROOT / "src")],
-    datas=[(str(ROOT / "assets"), "assets"), (str(ROOT / "templates"), "templates")],
-    hiddenimports=collect_submodules("claude_panel"),  # --self-test imports every one
+    # keyring finds its backends (Keychain on macOS) through the entry points of its metadata;
+    # certifi carries the CAs the key test uses on macOS (the bundled OpenSSL does not read the Keychain)
+    datas=[
+        (str(ROOT / "assets"), "assets"),
+        (str(ROOT / "templates"), "templates"),
+        *copy_metadata("keyring"),
+        *collect_data_files("certifi"),
+    ],
+    # --self-test imports every module of the app; keyring loads its backends by name (system/secrets.py)
+    hiddenimports=collect_submodules("claude_panel") + collect_submodules("keyring.backends"),
     excludes=["tkinter"],
 )
 a.binaries = used(a.binaries)

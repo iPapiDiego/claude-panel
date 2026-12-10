@@ -1,13 +1,15 @@
 [project]
 name = "claude-panel"
-version = "0.9.5"
+version = "1.0.0"
 description = "Chat window for Claude in the KDE Plasma 6 top panel"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Diego AP" }]
 # On Fedora, PySide6 is the system's (python3-pyside6) and the venv uses --system-site-packages.
-dependencies = ["claude-agent-sdk==0.2.190", "pyside6; sys_platform == 'darwin'"]
+# keyring: the keys of the providers go to the system keychain (system/secrets.py); on Fedora pip gives it to the venv.
+# certifi: the CAs of the key test on macOS, where the bundled Python's OpenSSL does not read the Keychain.
+dependencies = ["claude-agent-sdk==0.2.190", "keyring>=25", "certifi>=2024.2.2", "pyside6; sys_platform == 'darwin'"]
 
 [project.scripts]
 claude-panel = "claude_panel.app:main"

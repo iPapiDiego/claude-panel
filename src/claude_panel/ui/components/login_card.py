@@ -6,8 +6,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 
 from claude_panel import config
 from claude_panel.theme import fonts
-from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT
+from claude_panel.ui.helpers import AccentIcon
 
 
 class LoginCard(QFrame):
@@ -21,8 +20,7 @@ class LoginCard(QFrame):
         lay.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(8)
-        pic = QLabel()
-        pic.setPixmap(icon("user", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("user")
         title = QLabel("No has iniciado sesión en Claude")
         title.setFont(fonts.ui(10, QFont.DemiBold))
         head.addWidget(pic, 0, Qt.AlignTop)

@@ -19,8 +19,8 @@ from claude_panel import config
 from claude_panel.core import skills
 from claude_panel.core.skills import Skill
 from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT, MUTED
-from claude_panel.ui.helpers import clear_layout
+from claude_panel.theme.palette import MUTED
+from claude_panel.ui.helpers import AccentIcon, clear_layout
 
 CONFIRM_MS = 4000  # the second click of «Borrar» must come within this time
 
@@ -111,8 +111,7 @@ class SkillsSection(QFrame):
         self.col.setContentsMargins(14, 12, 14, 12)
         self.col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("book", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("book")
         heading = QLabel("Skills")
         heading.setObjectName("sectionTitle")
         self.counter = QLabel("")
@@ -123,8 +122,8 @@ class SkillsSection(QFrame):
         self.col.addLayout(head)
         self.col.addWidget(
             _muted(
-                "Instrucciones que Claude usa cuando hacen falta. Las de serie no se tocan; las tuyas las agregas "
-                "aquí o se las pides a Claude en el chat. Llegan al siguiente chat."
+                "Instrucciones que el asistente usa cuando hacen falta. Las de serie no se tocan; las tuyas las "
+                "agregas aquí o se las pides en el chat. Llegan al siguiente chat."
             )
         )
         self.rows = QVBoxLayout()
@@ -190,7 +189,7 @@ class SkillsSection(QFrame):
         warnings = []
         if skill.has_scripts:
             warnings.append(
-                "Trae scripts (archivos que no son texto) que Claude podría ejecutar. "
+                "Trae scripts (archivos que no son texto) que el asistente podría ejecutar. "
                 "Agrégala solo si confías en quien la hizo."
             )
         if alike := skills.similar_to(skill.description, self.platform, exclude=skill.name):

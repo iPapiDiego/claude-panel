@@ -16,22 +16,38 @@ from test_companion import FakeBridge
 class MemoryBridge(FakeBridge):
     """The FakeBridge of the other tests plus what the window asks of the real one for the memory."""
 
-    def __init__(self, model, effort, mode, session_id=None):
+    def __init__(self, model, effort, mode, session_id=None, **provider):
         super().__init__()
         self.session_id = session_id
-        self.reviews, self.resumed = [], []
+        self.born_with = provider  # {provider}
+        self.switches = []
+        self.reviews, self.review_providers, self.resumed = [], [], []
         self.memory, self.memory_enabled = None, None
         self.skills_disabled, self.learned_from_previous = [], False
 
     def new_session(self):
+        super().new_session()
         self.session_id = None
 
     def resume(self, session_id):
+        super().resume(session_id)
         self.session_id = session_id
         self.resumed.append(session_id)
 
-    def review_memory(self, session_id):
+    def set_provider(self, provider, model, effort):
+        super().set_provider(provider, model, effort)
+        self.switches.append((provider, model, effort))
+        self.session_id = None
+
+    def set_model(self, model):
+        self.changes = [*getattr(self, "changes", []), ("model", model)]
+
+    def set_effort(self, effort):
+        self.changes = [*getattr(self, "changes", []), ("effort", effort)]
+
+    def review_memory(self, session_id, provider=None):
         self.reviews.append(session_id)
+        self.review_providers.append(provider.id if provider else None)
 
     def relink_skills(self):
         pass
@@ -183,13 +199,36 @@ def test_closing_without_a_chat_leaves_nothing_pending(make_window):
     assert win.memory.pending == []
 
 
-def test_the_next_start_reviews_the_pending_chats(make_window):
-    win = make_window()
-    win.memory.add_pending("chat-1")
-    win.memory.add_pending("chat-2")
+def test_the_next_start_reviews_the_pending_chats_each_with_its_own_provider(make_window):
+    from claude_panel.core import chat_providers
+
+    chat_providers.remember("11111111-aaaa", "claude")
+    chat_providers.remember("22222222-bbbb", "deepseek")
+    win = make_window({"provider": "claude"})
+    win.memory.add_pending("11111111-aaaa")
+    win.memory.add_pending("22222222-bbbb")
     win._ensure_bridge()
     win._review_pending()
-    assert win.bridge.reviews == ["chat-1", "chat-2"]
+    assert win.bridge.reviews == ["11111111-aaaa", "22222222-bbbb"]
+    assert win.bridge.review_providers == ["claude", "deepseek"]  # never the active one for a chat of another
+
+
+def test_a_chat_is_reviewed_with_the_provider_that_held_it(make_window):
+    from claude_panel.core import chat_providers
+
+    chat_providers.remember("11111111-aaaa", "claude")
+    win = make_window({"provider": "deepseek"})
+    win._ensure_bridge()
+    win._review_memory("11111111-aaaa")
+    assert win.bridge.review_providers == ["claude"]  # not the active DeepSeek
+
+
+def test_a_pending_chat_nobody_can_place_is_dropped_not_sent_anywhere(make_window):
+    win = make_window()
+    win.memory.add_pending("33333333-cccc")  # no record of its provider
+    win._ensure_bridge()
+    win._review_pending()
+    assert win.bridge.reviews == [] and win.memory.pending == []
 
 
 def test_the_pending_review_is_scheduled_when_the_bridge_starts(make_window, monkeypatch):

@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
+from claude_panel.core import providers
 from claude_panel.core.history import TranscriptItem
 from claude_panel.core.scrolling import at_bottom
 from claude_panel.core.tools import is_internal, summarize_tool
@@ -12,7 +13,7 @@ from claude_panel.ui.components.animations import fade_in
 from claude_panel.ui.components.messages import ClaudeReply, Note, UserMessage
 from claude_panel.ui.components.smooth_scroll import SmoothScroll
 from claude_panel.ui.helpers import no_window_drag
-from claude_panel.ui.views.welcome import Welcome
+from claude_panel.ui.views.welcome import Welcome, hint_text
 
 
 class ChatView(QScrollArea):
@@ -56,9 +57,14 @@ class ChatView(QScrollArea):
     def is_empty(self) -> bool:
         return self._welcome is not None
 
-    def show_welcome(self) -> None:
-        self._welcome = Welcome()
+    def show_welcome(self, provider: providers.Provider = providers.CLAUDE, sees_images: bool = True, reason: str = ""):
+        self._welcome = Welcome(provider, sees_images, reason)
         self.add(self._welcome)
+
+    def update_welcome(self, sees_images: bool, reason: str = "") -> None:
+        """The model changed while the empty chat is shown: its hint follows."""
+        if self._welcome is not None:
+            self._welcome.hint.setText(hint_text(sees_images, reason))
 
     def hide_welcome(self) -> None:
         if self._welcome is not None:

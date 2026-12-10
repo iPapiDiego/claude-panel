@@ -163,7 +163,7 @@ def test_update_waits_while_claude_works(qapp):
     flow.section.update_button.click()
     flow.busy = True
     flow.updater.staged.emit("/tmp/new.app")
-    assert flow.updater.applied == [] and flow.quits == 0 and "Claude" in flow.section.status.text()
+    assert flow.updater.applied == [] and flow.quits == 0 and "termine la respuesta" in flow.section.status.text()
     flow.section.update_button.click()
     assert flow.quits == 0
     flow.busy = False
@@ -200,7 +200,7 @@ def test_the_box_is_off_by_default(qapp):
     flow = Flow()
     assert flow.section.auto_update.text() == "Instalar actualizaciones automáticamente"
     assert not flow.section.auto_update.isChecked()
-    note = "Se descarga sola y se instala al salir o cuando Claude no está trabajando"
+    note = "Se descarga sola y se instala al salir o cuando no está respondiendo"
     assert note in [label.text() for label in flow.section.findChildren(QLabel)]
     flow.flow.check_if_due()
     flow.updater.checked.emit(RELEASE, "")
@@ -285,6 +285,7 @@ def test_idle_and_out_of_sight_it_installs_and_reopens_hidden(qapp, monkeypatch)
     now = [1000.0]
     monkeypatch.setattr(app_updates.time, "monotonic", lambda: now[0])
     flow = staged_in_the_background()
+    assert flow.flow._idle_timer.isActive()  # a silent update waits: look at it every 30 s
 
     def look(later, hidden=True):
         now[0] += later
@@ -299,9 +300,24 @@ def test_idle_and_out_of_sight_it_installs_and_reopens_hidden(qapp, monkeypatch)
     assert flow.updater.applied == []
     look(2)
     assert flow.updater.reopens == ["hidden"] and flow.quits == 1
+    assert not flow.flow._idle_timer.isActive()
     flow.flow.install_on_quit()  # quitting calls it again
     look(app_updates.IDLE_INSTALL_S)
     assert len(flow.updater.applied) == 1
+
+
+def test_the_idle_look_only_ticks_while_a_silent_update_waits(qapp):
+    flow = Flow({"auto_update": True})
+    assert not flow.flow._idle_timer.isActive()  # nothing staged: no 30 s wakeups
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")  # the silent download starts
+    assert not flow.flow._idle_timer.isActive()  # still nothing to look at
+    flow.updater.staged.emit("/tmp/new.app")
+    assert flow.flow._idle_timer.isActive()
+    flow.section.auto_update.setChecked(False)  # the user turns it off: it waits for the click
+    assert not flow.flow._idle_timer.isActive()
+    flow.flow.look_for_idle()  # and the look would not turn it on again
+    assert not flow.flow._idle_timer.isActive()
 
 
 def test_checking_again_keeps_what_is_ready(qapp):
@@ -354,7 +370,13 @@ def test_from_the_repository_there_is_no_app_section(make_window):
 
 def test_the_packaged_app_has_it(make_window, monkeypatch, tmp_path):
     changes = []
-    monkeypatch.setattr(window.login_item, "set_enabled", lambda enabled, app: changes.append((enabled, app)))
+    state = {"on": True}  # first_run turned it on; the box shows what is on disk
+    monkeypatch.setattr(
+        window.login_item,
+        "set_enabled",
+        lambda enabled, app: (changes.append((enabled, app)), state.update(on=enabled)),
+    )
+    monkeypatch.setattr(window.login_item, "is_enabled", lambda *_: state["on"])
     main = make_window(frozen=True)
     (section,) = main.settings.findChildren(AppSection)
     assert section.start_at_login.isChecked()

@@ -18,6 +18,59 @@ def _own_user_folders(tmp_path, monkeypatch):
 
     monkeypatch.setattr(config, "MEMORY_DIR", tmp_path / "user-memory")
     monkeypatch.setattr(config, "USER_SKILLS_DIR", tmp_path / "user-skills")
+    monkeypatch.setattr(config, "CHAT_PROVIDERS_FILE", tmp_path / "chat-providers.json")
+
+
+class FakeKeychain:
+    """A keychain in memory (a keyring backend): no test reaches the real KWallet or Keychain of whoever runs it."""
+
+    def __new__(cls):
+        from keyring.backend import KeyringBackend
+        from keyring.errors import PasswordDeleteError
+
+        class Backend(KeyringBackend):
+            priority = 1
+
+            def __init__(self):
+                self.items: dict[tuple[str, str], str] = {}
+
+            def get_password(self, service, username):
+                return self.items.get((service, username))
+
+            def set_password(self, service, username, password):
+                self.items[(service, username)] = password
+
+            def delete_password(self, service, username):
+                if (service, username) not in self.items:
+                    raise PasswordDeleteError("not found")
+                del self.items[(service, username)]
+
+            def put(self, provider_id: str, key: str) -> None:
+                """Leave a key as the app would (service «claude-panel»)."""
+                self.items[("claude-panel", provider_id)] = key
+
+        return Backend()
+
+
+@pytest.fixture(autouse=True)
+def login_home(monkeypatch, tmp_path_factory):
+    """The login item (autostart entry, LaunchAgent, ~/Applications) of every test lives in a folder of its own."""
+    home = tmp_path_factory.mktemp("login-home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    return home
+
+
+@pytest.fixture(autouse=True)
+def keychain():
+    """The keychain of every test: an empty one in memory. Tests leave keys with `keychain.put(provider, key)`."""
+    import keyring
+
+    previous = keyring.get_keyring()
+    fake = FakeKeychain()
+    keyring.set_keyring(fake)
+    yield fake
+    keyring.set_keyring(previous)
 
 
 @pytest.fixture(scope="session")

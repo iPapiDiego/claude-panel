@@ -5,10 +5,8 @@ from PySide6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButto
 
 from claude_panel.core.memory import CATEGORIES, PROFILE_CATEGORIES, Fact
 from claude_panel.theme.fonts import pt
-from claude_panel.theme.icons import icon
-from claude_panel.theme.palette import ACCENT
 from claude_panel.ui.components.memory_dialog import MemoryEditDialog
-from claude_panel.ui.helpers import clear_layout
+from claude_panel.ui.helpers import AccentIcon, clear_layout
 
 CONFIRM_MS = 4000  # the second click of «Borrar todo» must come within this time
 EMPTY = "Todavía no sé nada de ti. Lo voy aprendiendo de tus chats, sin guardar contraseñas."
@@ -66,8 +64,7 @@ class MemorySection(QFrame):
         self.col.setContentsMargins(14, 12, 14, 12)
         self.col.setSpacing(6)
         head = QHBoxLayout()
-        pic = QLabel()
-        pic.setPixmap(icon("memory", ACCENT, 16).pixmap(16, 16))
+        pic = AccentIcon("memory")
         heading = QLabel("Lo que el panel sabe de ti")
         heading.setObjectName("sectionTitle")
         head.addWidget(pic)
@@ -77,12 +74,9 @@ class MemorySection(QFrame):
         self.enabled.setChecked(enabled)
         self.enabled.toggled.connect(self.enabled_changed.emit)
         self.col.addWidget(self.enabled)
-        self.col.addWidget(
-            self._muted(
-                "Al terminar un chat, Claude lee solo lo que tú escribiste y apunta a qué te dedicas, qué "
-                "programas usas y tu rutina. Nunca guarda contraseñas ni claves. Apágala y deja de aprender."
-            )
-        )
+        self._intro = self._muted("")
+        self.set_provider_name("Claude")
+        self.col.addWidget(self._intro)
         self.rows = QVBoxLayout()
         self.rows.setSpacing(4)
         self.col.addLayout(self.rows)
@@ -104,6 +98,13 @@ class MemorySection(QFrame):
         self.fact_rows: dict[str, _FactRow] = {}
         self.texts: dict[str, str] = {}
         self.set_facts([])
+
+    def set_provider_name(self, name: str) -> None:
+        """Whoever reads the chats is the provider in use: its name, and the data goes to it."""
+        self._intro.setText(
+            f"Al terminar un chat, {name} lee solo lo que tú escribiste y apunta a qué te dedicas, qué "
+            "programas usas y tu rutina. Nunca guarda contraseñas ni claves. Apágala y deja de aprender."
+        )
 
     @staticmethod
     def _muted(text: str) -> QLabel:

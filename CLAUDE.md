@@ -80,13 +80,34 @@ grep y leer archivos enteros quedan como respaldo.
   herramientas `mcp__panel__*` con las que Claude ve el escritorio), `history.py` (lee las transcripciones) y
   `memory_review.py` (el repaso con Haiku de lo que el usuario escribió; es el único módulo de memoria con el SDK:
   `memory.py` guarda los datos sin SDK).
+- Proveedores (`core/providers.py`, sin Qt ni SDK): Claude (suscripción o API key), DeepSeek, Kimi, GLM y MiniMax. Todos hablan el
+  protocolo de Anthropic, así que sirven el mismo SDK y la misma CLI; solo cambian el entorno de la CLI (`provider_env`, que va
+  en `ClaudeAgentOptions.env` y, repetido, en el `env` de `ClaudeAgentOptions.settings` —así gana al `env` de un
+  `.claude/settings.json` de la sesión, que Claude puede escribir—, nunca en `os.environ` y **nunca con la key**) y el ajuste
+  `apiKeyHelper` (`helper_settings`, en `ClaudeAgentOptions.settings`). `keyhelper.py` es ese helper: la CLI lo ejecuta, él lee la key
+  del llavero y la imprime. `providers.capabilities(provider, model)` dice qué puede hacer cada modelo (imágenes, pantalla, búsqueda web, Auto).
+  `core/key_check.py` prueba una key con una petición de un token (solo `urllib`) y traduce errores a mensajes claros (también los del
+  chat); `system/secrets.py` guarda las keys en el llavero del sistema (`keyring`); `core/chat_providers.py`
+  anota con qué proveedor es cada chat; `ui/provider_flow.py` lleva el flujo de la key (probar, guardar, límites, usar, borrar; todo
+  el llavero en hilos), `ui/components/limitations_dialog.py` es el aviso previo a usar un proveedor y
+  `ui/components/provider_section.py` es la sección «Proveedor» de Ajustes. Los límites «5 h» y «Semana» son solo de la suscripción de
+  Claude (`UsageStrip.set_subscription`; no se consulta nada de claude.ai con otro proveedor): con el resto se ven los tokens del chat
+  (`core/usage.Tokens`) y el contexto (calculado con `Provider.compact_window` si no es Claude), nunca dinero. Las señales
+  `token_usage` y `context_usage` llevan la generación del chat (`ClaudeBridge.usage_generation`); la ventana descarta las que
+  llegan tarde de un chat o un proveedor que ya se dejó.
 - `src/claude_panel/ui/`: widgets. Habla con Claude solo a través de las señales de `ClaudeBridge`.
   `components/` son piezas reutilizables y `views/` son pantallas. `window.py` solo conecta.
-- `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets.
+- `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets. **El acento depende del
+  proveedor** (`Provider.accent`): léelo con `palette.accent()` al usarlo, **nunca** lo importes como constante; si dibujas algo con
+  él (un icono, un color en un `setStyleSheet`), define `refresh_theme()` (`MainWindow.apply_theme` lo llama al cambiar de proveedor)
+  o usa `AccentIcon`. Los rellenos de botón usan `accent_fill()` y el texto encima `on_accent()` (contraste ≥ 4.5).
 - `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
   cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
   (Objective-C con `ctypes`) y `single_instance.py`. `desktop_actions.py` es lo que ejecuta las acciones en otras apps
-  (un `osascript` por acción en macOS; `ydotool`, `wl-copy` y KWin en Linux).
+  (un `osascript` por acción en macOS; `ydotool`, `wl-copy` y KWin en Linux). `login_item.py` es «Abrir al iniciar sesión» en las dos
+  (LaunchAgent en macOS; en Linux `~/.config/autostart/claude-panel.desktop` con `toggle.sh hidden`): la casilla lee `is_enabled()`, nunca
+  las preferencias, y nada lo activa salvo el usuario (en Linux) o `first_run` (macOS empaquetada); `config` lo importa, así que
+  `login_item` importa `config` solo dentro de las funciones.
 - Empaquetada (`config.FROZEN`): `config.ROOT` es la carpeta de recursos dentro del `.app`; nunca asumas que `ROOT` es el repo
   ni que hay `.git`. `config.APP_BUNDLE` y `config.VERSION` (de `pyproject.toml`, única fuente). Lo que solo existe en la app
   empaquetada (primer arranque, actualizaciones) cuelga de `if config.APP_BUNDLE`.
@@ -124,6 +145,29 @@ grep y leer archivos enteros quedan como respaldo.
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando. `tests/test_docs.py` comprueba que esta sección
   nombra cada herramienta `mcp__panel__*` (las de ver y las de actuar) y que la arquitectura nombra cada módulo que usa el SDK:
   si añades una herramienta o un módulo con el SDK, actualiza este archivo.
+- **Proveedores y keys:** un solo proveedor activo a la vez. Cambiar de proveedor (`ClaudeBridge.set_provider`) para la CLI del
+  anterior y abre un chat **nuevo**; el historial de un chat solo se retoma con su proveedor. **Nunca** llama a `claude auth logout`
+  (`system/claude_auth.py`) ni borra una key al cambiar. Las keys viven **solo en el llavero del sistema** (`system/secrets.py`):
+  nunca en `prefs.json`, en un log, en `os.environ` ni en un mensaje de error; sin llavero no se guardan y se dice.
+  **La key NUNCA va en el entorno de la CLI** (ni `ANTHROPIC_AUTH_TOKEN` ni `ANTHROPIC_API_KEY`): el `Bash` de Claude hereda ese
+  entorno, `printenv` la mostraría, iría al modelo y quedaría en la transcripción. Llega por el `apiKeyHelper` de la CLI
+  (`ClaudeAgentOptions.settings = {"apiKeyHelper": "<python> -P -E -m claude_panel.keyhelper <id>"}`; en la app empaquetada,
+  `<app> --key-helper <id>`): un comando nuestro que lee la key del llavero y la imprime, con solo el id del proveedor como
+  argumento. La CLI manda lo que imprime como `X-Api-Key` y como `Authorization: Bearer`, también con una URL base de un tercero, y
+  el helper gana al login de Claude (comprobado con la CLI 2.1.341 contra un servidor local). El helper no hace logs, no importa Qt y
+  se ejecuta con `-P -E` (la carpeta de la sesión, donde Claude puede escribir, no entra en `sys.path`, ni el `PYTHONPATH` del shell). El proceso de la app **no
+  la persiste**: la leen un instante el puente al comprobar que está (`_require_key`), el repaso al comprobar la del chat
+  (`_key_state`) y el flujo al probarla o guardarla (`ui/provider_flow.py`); el helper la lee al arrancar la CLI. Nunca va a un archivo,
+  a `os.environ`, a una preferencia ni a una opción de la CLI. Todo acceso al llavero va **fuera del hilo de la UI** (un KWallet bloqueado no congela la app).
+  `providers.scrub` quita de lo que muestra el puente cualquier cosa con forma de key. El SDK mezcla `{**os.environ, **options.env}`
+  y la CLI lee una variable vacía como ausente, así que `provider_env` pone todas las variables del proveedor a `""` aunque el shell
+  del usuario las exporte; con Claude por suscripción tampoco hay helper y la CLI sigue con el login. Un proveedor con key y sin key
+  no arranca (`ClaudeBridge._require_key`, `ProviderError`): sin credencial la CLI usaría el login de Claude y lo mandaría a ese
+  servidor. El repaso de memoria usa el proveedor **del chat** y su helper; si su key ya no está, se descarta. `_ask_permission` y el
+  hook `_send_to_app` no distinguen proveedor: Preguntar, Bypass y `crear_skill` se comportan igual con todos
+  (`tests/test_bridge_permissions.py` corre con cada uno). Auto solo existe donde `Provider.auto_mode` es True (por ahora Claude;
+  el puente lo rechaza en `set_permission_mode`). Un modelo sin imágenes (`capabilities(...).images`) apaga adjuntar, pegar,
+  capturar y el ojo, y `look_at_screen` responde «Este modelo no ve imágenes» sin capturar (su permiso no cambia).
 - **Root:** solo con la ventana de contraseña del sistema: `pkexec` en Linux y
   `osascript … with administrator privileges` en macOS. Nunca `sudo`, nunca guardar ni pedir
   contraseñas en la app. Lo que deja instalado como root (el servicio `claude-panel-ydotoold` del botón «Activar»
@@ -136,8 +180,8 @@ grep y leer archivos enteros quedan como respaldo.
   normal (Qt las encola). No toques widgets desde corrutinas.
 - Cosas que dependen del sistema van en `system/` o `scripts/`, no en `ui/`.
 - Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session` (y el último
-  chat de la app en `…/last_session`),
-  preferencias en `~/.config/claude-panel/prefs.json`, las skills propias en `~/.config/claude-panel/skills/`, lo que el panel
+  chat de la app en `…/last_session`, y con qué proveedor es cada chat en `…/chat_providers.json`),
+  preferencias en `~/.config/claude-panel/prefs.json` (`provider`, `provider_model:<id>`, `provider_effort:<id>`; nunca una key), las skills propias en `~/.config/claude-panel/skills/`, lo que el panel
   aprende del usuario en `~/.config/claude-panel/memory/memoria.json` y caché en `~/.cache/claude-panel`.
 - La sesión vive fuera del repo a propósito: así el asistente no carga este CLAUDE.md.
 - Git: **prohibido hacer commit o push salvo que el usuario lo pida explícitamente.** Deja los

@@ -269,6 +269,88 @@ con la memoria automática, lo que el usuario dice de sí mismo. Plan completo: 
 
 ---
 
+## Fase Z · Multiproveedor (1.0.0)
+
+El chat ya no habla solo con Claude: el usuario elige un proveedor en Ajustes › Proveedor (Claude por suscripción o con
+API key, DeepSeek, Kimi, GLM o MiniMax), uno a la vez. Todos hablan el protocolo de Anthropic, así que sirven el mismo SDK
+y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llavero del sistema.
+
+### [x] Z1. Proveedores, keys y DeepSeek (2026-12-10)
+- `core/providers.py` (`Provider`, `PROVIDERS`, `capabilities`, `limitations`, `provider_env`, `scrub`), `core/key_check.py`
+  (prueba una key con una petición de un token), `core/chat_providers.py` (con qué proveedor es cada chat),
+  `system/secrets.py` (el llavero, solo fuera del hilo de la UI), `ui/provider_flow.py`,
+  `ui/components/provider_section.py` y `limitations_dialog.py`. Cambiar de proveedor abre un chat **nuevo** y nunca llama a
+  `claude auth logout` ni borra una key. Un proveedor con key y sin key no arranca.
+- **Criterios:** `tests/test_providers.py`, `test_key_check.py`, `test_secrets.py`, `test_provider_section.py`,
+  `test_bridge_providers.py` y `test_bridge_permissions.py` (que corre con cada proveedor) en verde.
+
+### [x] Z2. La key por `apiKeyHelper`, nunca en el entorno (2026-12-10)
+- `keyhelper.py` (`python -P -E -m claude_panel.keyhelper <id>`; en la app empaquetada, `<app> --key-helper <id>`): la CLI lo
+  ejecuta, lee la key del llavero y la imprime. `providers.helper_settings` lo pasa en `ClaudeAgentOptions.settings`, y el
+  `env` del proveedor va repetido ahí para ganar al de un `.claude/settings.json` de la sesión. `ANTHROPIC_AUTH_TOKEN` y
+  `ANTHROPIC_API_KEY` van siempre vacías: el `Bash` de Claude no ve la key con `printenv`.
+- **Criterios:** `tests/test_keyhelper.py`, con una prueba lenta contra la CLI real (2.1.341) y un servidor local que
+  comprueba `X-Api-Key` y `Authorization`, que el helper gana al login y a un proyecto hostil, y que el `Bash` no ve la key.
+
+### [x] Z3. Tema e iconos por proveedor, y arreglos de la revisión (2026-12-10)
+- `Provider.accent` es la única fuente del color; `theme/palette.py` (`accent()`, `accent_fill()`, `on_accent()`),
+  `theme/style.py` (`install`, `reapply`), `theme/icons.py` (`provider_icon`: los logos originales de `assets/providers/`, de lobe-icons con licencia MIT, marcas de sus dueños),
+  `ui/helpers.py` (`AccentIcon`) y `MainWindow.apply_theme()`. Cabecera, bienvenida, lista de proveedores, historial y bandeja
+  de Linux llevan el icono del proveedor; el ojo sin imágenes se ve tachado y apagado. Los textos que decían «Claude» nombran
+  al proveedor activo (`core/tools.permission_title(name, who)`).
+- Arreglos: el aviso de límites vuelve a salir en «Usar», `send` espera a la key sin perder el borrador, un resultado viejo no
+  activa otro proveedor, el helper corre con `-E` y el llavero se usa con un `Lock`.
+- **Criterios:** `tests/test_theme.py` y las pruebas de Z1/Z2 en verde; capturas con `QT_QPA_PLATFORM=offscreen`.
+
+### [x] Z4. Kimi, GLM y MiniMax (2026-12-10)
+- Datos de las docs oficiales: Kimi con imágenes y sin búsqueda web; GLM sin imágenes (sin confirmar), sin búsqueda web, con el
+  tooltip «GLM siempre razona…» y el aviso del Coding Plan (`Provider.terms_note`); MiniMax con imágenes, sin búsqueda web, con
+  `CLAUDE_CODE_MAX_OUTPUT_TOKENS=64000` (siempre razona) y la ayuda de que su key del Coding Plan es otra
+  (`Provider.key_note`). `key_check` prueba con el modelo pequeño de cada uno.
+- **Criterios:** `tests/test_usage_tokens.py` (datos, capacidades, entorno de MiniMax y textos), con una prueba lenta contra la
+  CLI real y un servidor local. **Falta probar los tres con key real.**
+
+### [x] Z5. Uso y contexto fuera de la suscripción (2026-12-10)
+- «5 h» y «Semana» solo con Claude por suscripción (`UsageStrip.set_subscription`; no se consulta nada de claude.ai con otro
+  proveedor). En su lugar, los tokens del chat («Tokens 12,3 k ↑ · 1,4 k ↓», sin dinero; `core/usage.Tokens`) y el contexto.
+  `get_context_usage` funciona con un tercero pero manda ~19 peticiones `count_tokens` cada vez: con terceros el contexto se
+  calcula con el último `message_start` y `Provider.compact_window` (`calculated_context`). Los contadores vuelven a cero al
+  cambiar de chat o de proveedor.
+- **Criterios:** `tests/test_usage_tokens.py` en verde.
+
+### [x] Z6. Abrir al iniciar sesión, con casilla, en Linux y macOS (2026-12-10)
+- `system/login_item.py` en las dos plataformas (Linux: `~/.config/autostart/claude-panel.desktop` con
+  `Exec=<repo>/scripts/toggle.sh hidden`; macOS: el LaunchAgent), `is_enabled()` real, `ui/components/login_section.py`
+  (Ajustes › Inicio) y el ítem del menú del icono. `toggle.sh hidden` y `--hidden` en Linux (ventana minimizada).
+  Desactivado por defecto en Linux; el instalador no lo crea y el desinstalador lo borra.
+- **Criterios:** `tests/test_login_item.py` y `test_installer.py` en verde.
+
+### [x] Z7. Versión 1.0.0, ROADMAP y documentación (2026-12-10)
+- `pyproject.toml` en 1.0.0 (única fuente), `docs/notas-version/1.0.0.md` (las notas del Release, que `release.yml` usa si existen),
+  `docs/decisiones.md`, README (proveedores, keys, límites, privacidad, inicio automático), `docs/arquitectura.md`,
+  `docs/componentes.md` y `CLAUDE.md`. Ajustes › Proveedor con Claude por suscripción ya no deja un hueco bajo el texto.
+- **Criterios:** `ruff`, `pytest -m ""` y `python -m claude_panel --self-test` en verde.
+
+### Pendiente del usuario / por probar
+- [ ] **DeepSeek con la key real:** chat, imagen con Flash, Pro sin imágenes (el ojo y «+» apagados), Preguntar y Bypass, volver a
+  Claude y comprobar que `claude auth status` sigue con sesión.
+- [ ] **Kimi, GLM y MiniMax con key real, y Claude por API key real.**
+- [ ] **`--key-helper` en la app empaquetada de macOS** (el `.dmg`).
+- [ ] **Inicio automático en un inicio de sesión real:** en KDE (la ventana minimizada, fuera de la barra de tareas, y Meta+C la
+  abre) y en macOS.
+- [ ] **Commit y etiqueta `v1.0.0`** (ver `docs/publicar-version.md`).
+
+### Riesgos aceptados e ideas para después (no para la 1.0)
+- El comando del `apiKeyHelper` se ve en `/proc/<cli>/cmdline` y un `Bash` de la sesión podría ejecutarlo y leer la key (en
+  Preguntar el usuario ve el comando). Es lo mismo que puede hacer cualquier proceso del usuario con el llavero o `~/.claude`.
+  *Idea:* un proxy local que ponga la cabecera, de modo que la CLI nunca tenga la key.
+- `setting_sources=["project"]` carga un `.claude/settings.json` de la sesión, que Claude puede escribir (hooks, permisos, MCP,
+  proxy). Ya era así antes de la 1.0; el `env` y el helper del proyecto ya pierden. *Idea:* no cargar settings de una carpeta
+  escribible, o filtrar esos campos.
+- GPT (suscripción o API) después de la 1.0.
+
+---
+
 ## Fase 1 · Asistente de escritorio (prioridad alta)
 
 ### [ ] R1. Acciones rápidas de KDE

@@ -29,3 +29,11 @@ def save(session_id: str | None, path: Path = LAST_SESSION_FILE) -> None:
         path.write_text(session_id)
     except OSError:
         pass
+
+
+def saved_at(path: Path | None = None) -> float | None:
+    """When the id of the last chat was written (the chat began about then); None if there is none."""
+    try:
+        return (path or LAST_SESSION_FILE).stat().st_mtime
+    except OSError:
+        return None

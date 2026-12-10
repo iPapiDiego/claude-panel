@@ -1,6 +1,7 @@
 """Entry point: `python -m claude_panel`.
 
-`--hidden` (macOS): start with only the menu bar icon. `--self-test`: check that nothing is missing.
+`--hidden`: start out of sight (macOS: only the menu bar icon; Linux: the window minimized).
+`--self-test`: check that nothing is missing.
 """
 
 import os
@@ -11,9 +12,8 @@ from PySide6.QtWidgets import QApplication
 
 from claude_panel import config
 from claude_panel.system import logs
-from claude_panel.theme import fonts
+from claude_panel.theme import fonts, style
 from claude_panel.theme.icons import write_file_assets
-from claude_panel.theme.style import stylesheet
 
 
 def main() -> None:
@@ -22,10 +22,10 @@ def main() -> None:
 
         sys.exit(selftest.run())
     mac = config.PLATFORM == "macos"
+    hidden = "--hidden" in sys.argv[1:]  # how the login item starts it (LaunchAgent, or autostart through toggle.sh)
     if mac:
         from claude_panel.system import single_instance
 
-        hidden = "--hidden" in sys.argv[1:]  # how the LaunchAgent starts it at login
         running = single_instance.is_running if hidden else single_instance.send_toggle
         if running(single_instance.SERVER_NAME):
             return  # already running: it shows or hides its window (a hidden start leaves it be)
@@ -45,7 +45,7 @@ def main() -> None:
     fonts.load()  # family and size from Plasma settings
     app.setFont(fonts.ui())
     assets = write_file_assets(config.CACHE_DIR)
-    app.setStyleSheet(stylesheet(assets["chevron"]))
+    style.install(app, assets["chevron"])
 
     from claude_panel.ui.window import MainWindow  # after QApplication exists
 
@@ -75,5 +75,8 @@ def main() -> None:
 
         kwin_watch.start(app, window.window_dbus)  # which window is in front, for Claude
         app.aboutToQuit.connect(window.shutdown)  # «Salir» in the tray menu: no close event comes
-        window.show()
+        if hidden:  # a minimized window is still one Meta+C and the tray «Abrir» bring back
+            window.showMinimized()
+        else:
+            window.show()
     sys.exit(app.exec())

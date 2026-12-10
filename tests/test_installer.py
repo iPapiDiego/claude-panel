@@ -427,6 +427,10 @@ class Desktop:
         self.icons = [self.write(icons / name, "<svg/>") for name in ("claude-chat.svg", "claude-panel-icon.svg")]
         self.other_icon = self.write(icons / "mio.svg", "<svg/>")
         conf = self.home / ".config"
+        self.autostart = self.write(
+            conf / "autostart" / "claude-panel.desktop", "[Desktop Entry]\n"
+        )  # the user ticked it
+        self.other_autostart = self.write(conf / "autostart" / "otra.desktop", "x")
         self.shortcuts = self.write(
             conf / "kglobalshortcutsrc",
             "[services][claude-panel.desktop]\n_launch=Meta+C\n\n[services][otra.desktop]\n_launch=Meta+O\n",
@@ -477,9 +481,9 @@ def desktop(tmp_path):
 def test_linux_uninstall(desktop):
     out = desktop.uninstall()
     assert out.returncode == 0 and out.stderr == "", out.stdout + out.stderr
-    for gone in (desktop.desktop, *desktop.icons, desktop.repo / "venv"):
+    for gone in (desktop.desktop, *desktop.icons, desktop.repo / "venv", desktop.autostart):
         assert not gone.exists(), gone
-    assert desktop.other_desktop.is_file() and desktop.other_icon.is_file()
+    assert desktop.other_desktop.is_file() and desktop.other_icon.is_file() and desktop.other_autostart.is_file()
     shortcuts = desktop.shortcuts.read_text()
     assert "claude-panel" not in shortcuts and "[services][otra.desktop]\n_launch=Meta+O" in shortcuts
     assert all(path.is_file() for path in desktop.data) and desktop.history.is_file()

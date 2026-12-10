@@ -7,6 +7,7 @@ it asks by itself (ClaudeBridge.confirm) in every mode, Bypass included. Their h
 asyncio thread. Titles and URLs are chosen by whoever made the window: they are marked as data.
 """
 
+from collections.abc import Callable
 from typing import Protocol
 
 from claude_agent_sdk import create_sdk_mcp_server, tool
@@ -46,6 +47,8 @@ class PanelHost(Protocol):
 
     def relink_skills(self) -> None: ...
 
+    def assistant_name(self) -> str: ...
+
     def recall(self, topic: str) -> str | None:
         """What the memory has about a topic; None if the memory is off."""
 
@@ -61,6 +64,16 @@ def set_host(host: PanelHost | None) -> None:
 def set_cover(cover: PanelCover | None) -> None:
     global _cover
     _cover = cover
+
+
+NO_IMAGES = "Este modelo no ve imágenes: no he capturado nada."
+_sees_images: Callable[[], bool] | None = None  # asked on every call: the model can change under a running chat
+
+
+def set_vision(check: Callable[[], bool] | None) -> None:
+    """`check()`: whether the model in use sees images (the bridge). Without one, captures are allowed."""
+    global _sees_images
+    _sees_images = check
 
 
 _asked_access = False  # macOS is asked for the permission once per run
@@ -114,6 +127,8 @@ async def _picture(scope: str, info: WindowInfo | None) -> dict | None:
 
 async def look_at_screen(args: dict) -> dict:
     global _asked_access
+    if _sees_images is not None and not _sees_images():  # before anything: not even the system permission is asked
+        return _error(NO_IMAGES)
     scope = "screen" if args.get("scope") == "screen" else "window"
     if not active_window.screen_access():
         if not _asked_access:
@@ -225,7 +240,8 @@ async def crear_skill(args: dict) -> dict:
     shown = {"nombre": name, "descripcion": description, "instrucciones": body, "sistemas": systems}
     if _host is None:
         return _error("La ventana no puede preguntarte ahora: no he creado la skill.")
-    if not await _host.confirm(permission_title(CREATE_SKILL), describe_tool(CREATE_SKILL, shown)):
+    who = getattr(_host, "assistant_name", lambda: "Claude")()
+    if not await _host.confirm(permission_title(CREATE_SKILL, who), describe_tool(CREATE_SKILL, shown)):
         return _error(f"{config.USER_NAME} no quiso crear la skill: no he escrito nada.")
     try:
         skill = skills.create_skill(name, description, body, systems)
