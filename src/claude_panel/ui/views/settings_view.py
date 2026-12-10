@@ -18,6 +18,7 @@ from claude_panel.core.account import AccountStatus
 from claude_panel.theme.fonts import pt, ui_family
 from claude_panel.theme.palette import ERROR_TEXT, GREEN, MUTED, YELLOW
 from claude_panel.ui.components.elided_combo import ElidedCombo
+from claude_panel.ui.components.flow_layout import FlowLayout
 from claude_panel.ui.components.smooth_scroll import SmoothScroll
 from claude_panel.ui.components.wrap_check import WrapCheckBox
 from claude_panel.ui.helpers import AccentIcon
@@ -98,10 +99,12 @@ class SettingsView(QWidget):
         note.setWordWrap(True)
         col.addWidget(note)
 
-        buttons = QHBoxLayout()
         self._status = QLabel("")
         self._status.setObjectName("muted")
-        buttons.addWidget(self._status, 1)
+        self._status.setWordWrap(True)
+        self._status.hide()  # an empty label would still take its line
+        col.addWidget(self._status)
+        buttons = FlowLayout(spacing=8)  # two buttons do not fit in a line with a wide system font: wrap
         self._logout = QPushButton("Cerrar sesión")
         self._logout.setObjectName("danger")
         self._logout.clicked.connect(self._logout_clicked)
@@ -158,6 +161,7 @@ class SettingsView(QWidget):
         self._login.setEnabled(True)
         self._logout.setEnabled(True)
         self._status.setText(status.error)
+        self._status.setVisible(bool(status.error))
         if status.logged_in:
             self._email.setText(status.email or "Sesión iniciada")
             parts = [p for p in (status.organization, f"Plan {status.plan}" if status.plan else "") if p]
@@ -400,6 +404,7 @@ class SettingsView(QWidget):
     def _login_clicked(self) -> None:
         self._login.setEnabled(False)
         self._status.setText(config.LOGIN_WAITING)
+        self._status.show()
         self.login_requested.emit()
 
     def _logout_clicked(self) -> None:
@@ -410,6 +415,7 @@ class SettingsView(QWidget):
             return
         self._logout.setEnabled(False)
         self._status.setText("Cerrando sesión…")
+        self._status.show()
         self.logout_requested.emit()
 
     def _cancel_confirm(self) -> None:
