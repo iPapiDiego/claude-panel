@@ -270,7 +270,9 @@ def test_the_menu_item_works_too_and_the_box_follows(make_window):
 
 
 def test_the_box_shows_what_is_on_disk_not_the_preferences(make_window):
-    login_item.set_enabled(True)  # on disk (made at another time), whatever the preferences say
+    login_item.set_enabled(
+        True, platform="linux", root=ROOT
+    )  # on disk (made at another time), whatever the preferences say
     main = make_window()
     assert main._login_section.start_at_login.isChecked() and main.tray._login.isChecked()
 

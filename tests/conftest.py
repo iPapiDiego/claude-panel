@@ -2,6 +2,7 @@ import atexit
 import functools
 import os
 import shutil
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -19,6 +20,11 @@ def _own_user_folders(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MEMORY_DIR", tmp_path / "user-memory")
     monkeypatch.setattr(config, "USER_SKILLS_DIR", tmp_path / "user-skills")
     monkeypatch.setattr(config, "CHAT_PROVIDERS_FILE", tmp_path / "chat-providers.json")
+    from claude_panel.core import last_session
+
+    # `saved_at()` reads the date of this file: with the real one a test passed on a machine that had used the app
+    # (an old file) and failed on CI (none). Now nobody has a last chat file unless the test writes it.
+    monkeypatch.setattr(last_session, "LAST_SESSION_FILE", tmp_path / "last-session")
 
 
 class FakeKeychain:
@@ -114,3 +120,48 @@ def wait_for(condition, seconds=5.0):
 def settle(seconds=0.05):
     """For checks that something does *not* happen: give it a chance to, with delays patched short."""
     wait_for(lambda: False, seconds)
+
+
+# ------------------------------------------------------------ a clean exit
+# PySide6 can crash while the interpreter tears Qt down at exit (a segfault after all tests passed: exit code 139 on
+# macOS and Ubuntu CI, a core dump with Python 3.15 that KDE reports as a crash). So the run ends here: close what is
+# open, delete the QApplication before the garbage collector does it in any order, and leave with pytest's exit code.
+_exit_status = [0]
+
+
+def pytest_sessionfinish(session, exitstatus):
+    _exit_status[0] = int(exitstatus)
+
+
+def _close_qt() -> None:
+    import gc
+
+    try:
+        import shiboken6
+        from PySide6.QtCore import QCoreApplication
+        from PySide6.QtWidgets import QApplication
+    except ImportError:  # no Qt: nothing to close
+        return
+    app = QCoreApplication.instance()
+    if app is None:
+        return
+    if isinstance(app, QApplication):
+        for widget in QApplication.topLevelWidgets():
+            widget.close()
+    for _ in range(3):
+        QCoreApplication.processEvents()
+    gc.collect()
+    shiboken6.delete(app)
+    gc.collect()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    """The very last hook, after the summary: close Qt cleanly and leave with the real exit code (1 on a failure)."""
+    if os.environ.get("PYTEST_KEEP_PYTHON_EXIT") or hasattr(config, "workerinput"):  # opt out; xdist workers
+        return
+    _close_qt()
+    atexit._run_exitfuncs()  # os._exit skips them (the folder of fake programs is deleted by one)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(_exit_status[0])

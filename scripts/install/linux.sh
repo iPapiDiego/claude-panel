@@ -195,7 +195,8 @@ ORDER=$(general Order)
 READ_LIST="$LIST"
 [ -z "$LIST" ] && READ_LIST="$ORDER"
 IFS=, read -ra ORDERED <<< "$ORDER"
-for id in "${ORDERED[@]}"; do
+# bash 3.2 (macOS runs the tests of this script) fails with `set -u` on an empty array: hence the `+`
+for id in ${ORDERED[@]+"${ORDERED[@]}"}; do
   case ",$LIST," in *",$id,"*) ;; *) LIST="${LIST:+$LIST,}$id" ;; esac
 done
 UNLISTED=""  # our rules that KWin is not reading

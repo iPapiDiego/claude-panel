@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QWidget
 
 from claude_panel import config
@@ -20,14 +20,34 @@ def settle():
         QApplication.processEvents()
 
 
-@pytest.fixture(params=[1.0, 1.2], ids=["10pt", "12pt"])
+WIDE = ("DejaVu Sans", "Verdana", "Droid Sans", "Noto Sans", "Open Sans", "Inter Variable", "Cantarell")
+SAMPLE = "Esfuerzo medio · Suscripción · Aprobar solos los comandos"
+
+
+def widest_family() -> str:
+    """The widest of the usual families that this machine has: Ubuntu's CI has DejaVu Sans (wide), Fedora has others.
+
+    The test must not depend on which one is installed: with whatever is the widest here, plus a scale that stands
+    for a wider one (`WIDEST`), the page has to fit.
+    """
+    for path in INTER.glob("*.ttf") if INTER.is_dir() else ():
+        QFontDatabase.addApplicationFont(str(path))
+    installed = set(QFontDatabase.families())
+    found = [name for name in WIDE if name in installed] or [fonts.ui_family()]
+
+    def width(name: str) -> int:
+        font = QFont(name)
+        font.setPointSizeF(10)
+        return QFontMetrics(font).horizontalAdvance(SAMPLE)
+
+    return max(found, key=width)
+
+
+@pytest.fixture(params=[1.0, 1.2, 1.32], ids=["10pt", "12pt", "12pt-on-a-wider-font"])
 def scaled(request, qapp, monkeypatch):
-    """The app with Inter (if installed) at 10 or 12 pt, the stylesheet applied again as the app does."""
-    family = fonts.ui_family()
-    if INTER.is_dir():
-        for path in INTER.glob("*.ttf"):
-            QFontDatabase.addApplicationFont(str(path))
-        family = "Inter Variable"
+    """The app with the widest usual font here at 10 pt, at 12 pt, and at 12 pt on a font ~10 % wider than that
+    (DejaVu Sans against Inter), the stylesheet applied again as the app does."""
+    family = widest_family()
     monkeypatch.setattr(fonts, "_ui", family)
     monkeypatch.setattr(fonts, "_scale", request.param)
     font = QFont(family)
@@ -137,8 +157,15 @@ def test_the_claude_access_combo_of_the_provider_list_shows_its_items_whole(win)
         assert not access.is_elided(), access.currentText()  # «Suscripción» and «API key», whole, also at 12 pt
 
 
-def test_the_model_and_the_effort_show_whole_in_the_composer(win):
+def test_the_model_always_shows_whole_and_the_effort_gives_way_first(win, scaled):
     win.header.settings.setChecked(False)
     settle()
-    for combo in (win.composer.model, win.composer.effort):
-        assert not combo.is_elided(), combo.currentText()  # the row has room for both at 420 px, also at 12 pt
+    composer = win.composer
+    assert not composer.model.is_elided(), (
+        composer.model.currentText()
+    )  # «Opus 5.5»: at 420 px, at 12 pt, on a wide font
+    if composer.effort.is_elided():  # only the effort is cut, and its full text is one hover away
+        assert scaled > 1.0 and composer.effort.currentText() in composer.effort.toolTip()
+    else:
+        assert composer.effort.currentText() not in composer.effort.toolTip()
+    assert composer.minimumSizeHint().width() <= composer.width()

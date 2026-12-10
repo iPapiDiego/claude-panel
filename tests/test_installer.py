@@ -587,3 +587,10 @@ def test_linux_uninstall_stops_the_app_and_nothing_else(desktop, name, stopped):
     finally:
         running.kill()
         running.wait()
+
+
+def test_an_array_that_may_be_empty_is_expanded_the_way_bash_3_2_accepts():
+    """macOS ships bash 3.2: with `set -u`, "${ORDERED[@]}" of an empty array is «unbound variable» (CI found it)."""
+    script = (config.ROOT / "scripts" / "install" / "linux.sh").read_text(encoding="utf-8")
+    assert '"${ORDERED[@]}"; do' not in script
+    assert '${ORDERED[@]+"${ORDERED[@]}"}' in script

@@ -308,9 +308,14 @@ class SettingsView(QWidget):
         button.clicked.connect(signal)
         name = QLabel(label)
         name.setWordWrap(True)  # at a large system font the row wraps instead of widening the page
-        row.addWidget(name)
-        row.addWidget(status, 1)
-        row.addWidget(button)
+        text = (
+            QVBoxLayout()
+        )  # what it is and how it stands, one over the other: with a large font they do not fit in a line
+        text.setSpacing(0)
+        text.addWidget(name)
+        text.addWidget(status)
+        row.addLayout(text, 1)
+        row.addWidget(button, 0, Qt.AlignVCenter)
         col.addLayout(row)
         return status, button
 

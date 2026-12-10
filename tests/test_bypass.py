@@ -121,6 +121,8 @@ def make_window(qapp, monkeypatch):
     monkeypatch.setattr(window.desktop_actions, "accessibility_access", lambda: True)
     monkeypatch.setattr(window.desktop_actions, "typing_ready", lambda: True)
     monkeypatch.setattr(window.last_session, "load", lambda: chat["id"])
+    monkeypatch.setattr(window.last_session, "saved_at", lambda: 1.0)  # an old chat: from before the providers existed
+
     monkeypatch.setattr(window.last_session, "save", lambda _: None)
     monkeypatch.setattr(window.history, "load_transcript", lambda *_: chat["items"])
     monkeypatch.setattr(bridge_mod, "ClaudeBridge", ModeBridge)

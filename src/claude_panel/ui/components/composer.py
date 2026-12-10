@@ -133,8 +133,9 @@ class CompactCombo(ElidedCombo):
 
     MIN_WIDTH = 72
 
-    def __init__(self):
+    def __init__(self, shrinks: bool = True):
         super().__init__()
+        self._shrinks = shrinks
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.currentIndexChanged.connect(lambda _i: self.updateGeometry())
 
@@ -144,6 +145,8 @@ class CompactCombo(ElidedCombo):
         )
 
     def minimumSizeHint(self):
+        if not self._shrinks:
+            return self.sizeHint()
         return QSize(self.MIN_WIDTH, super().minimumSizeHint().height())
 
     def select_data(self, value, quiet: bool = False) -> None:
@@ -218,7 +221,7 @@ class Composer(QWidget):
         attach.setMenu(menu)
         attach.setPopupMode(QToolButton.InstantPopup)
 
-        self.model = CompactCombo()
+        self.model = CompactCombo(shrinks=False)  # the model is what must be read: the effort gives way first
         self.model.setToolTip("Modelo")
         self.effort = CompactCombo()
         self.effort.setToolTip(EFFORT_TIP)
