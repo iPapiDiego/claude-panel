@@ -361,6 +361,7 @@ class SettingsView(QWidget):
         pic = AccentIcon("tool")
         heading = QLabel("Conectores (MCP)")
         heading.setObjectName("sectionTitle")
+        heading.setWordWrap(True)  # next to the button: with a large font the title goes to a second line, not out
         refresh = QPushButton("Actualizar")
         refresh.setObjectName("secondary")
         refresh.setCursor(Qt.PointingHandCursor)

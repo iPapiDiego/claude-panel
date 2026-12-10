@@ -67,6 +67,7 @@ class MemorySection(QFrame):
         pic = AccentIcon("memory")
         heading = QLabel("Lo que el panel sabe de ti")
         heading.setObjectName("sectionTitle")
+        heading.setWordWrap(True)  # a long title goes to a second line with a large font, not out of the card
         head.addWidget(pic)
         head.addWidget(heading, 1)
         self.col.addLayout(head)

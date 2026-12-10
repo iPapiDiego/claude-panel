@@ -10,6 +10,7 @@ from claude_panel import config
 from claude_panel.core import window_size
 from claude_panel.theme import fonts, style
 from claude_panel.ui.components.elided_combo import ElidedCombo
+from conftest import wait_for
 from test_memory_window import make_window  # noqa: F401 - the fixture
 
 INTER = Path.home() / ".local" / "share" / "fonts" / "Inter"
@@ -43,10 +44,10 @@ def widest_family() -> str:
     return max(found, key=width)
 
 
-@pytest.fixture(params=[1.0, 1.2, 1.32], ids=["10pt", "12pt", "12pt-on-a-wider-font"])
+@pytest.fixture(params=[1.0, 1.2, 1.45], ids=["10pt", "12pt", "12pt-on-a-wider-font"])
 def scaled(request, qapp, monkeypatch):
-    """The app with the widest usual font here at 10 pt, at 12 pt, and at 12 pt on a font ~10 % wider than that
-    (DejaVu Sans against Inter), the stylesheet applied again as the app does."""
+    """The app with the widest usual font here at 10 pt, at 12 pt, and at 12 pt on a font ~20 % wider than that
+    (DejaVu Sans is ~10 % wider than Inter: 1.2 x 1.2 = 1.45 covers it with room), the stylesheet applied again."""
     family = widest_family()
     monkeypatch.setattr(fonts, "_ui", family)
     monkeypatch.setattr(fonts, "_scale", request.param)
@@ -169,3 +170,39 @@ def test_the_model_always_shows_whole_and_the_effort_gives_way_first(win, scaled
     else:
         assert composer.effort.currentText() not in composer.effort.toolTip()
     assert composer.minimumSizeHint().width() <= composer.width()
+
+
+def test_a_provider_with_its_key_saved_shows_its_three_buttons_inside_the_card(win, scaled, keychain):  # noqa: F811
+    keychain.put("deepseek", "sk-test-0123456789")  # a key saved: the keychain answers it asked in a thread
+    win.header.settings.setChecked(True)
+    section = win.provider_section
+    section.radios["deepseek"].click()
+    section.key_field.setText(
+        "sk-test-0123456789"
+    )  # and one typed: «Borrar key», «Usar este proveedor», «Guardar y probar»
+    assert wait_for(lambda: section.delete.isVisibleTo(section) and section.use.isVisibleTo(section))
+    settle()
+    buttons = [section.delete, section.use, section.save]
+    assert all(button.isVisibleTo(section) for button in buttons)
+    rects = [button.geometry() for button in buttons]
+    row = section.buttons_row.rect()
+    for rect in rects:
+        assert row.contains(rect), "a button leaves its row"  # none is cut at the card's edge
+    for i, first in enumerate(rects):
+        for second in rects[i + 1 :]:
+            assert not first.adjusted(-4, -4, 4, 4).intersects(second), (first, second)
+    scroll = win.settings._scroll
+    assert scroll.widget().minimumSizeHint().width() <= scroll.viewport().width()
+
+
+def test_the_claude_selector_is_under_its_radio_and_does_not_move_when_another_is_picked(win):
+    win.header.settings.setChecked(True)
+    section = win.provider_section
+    settle()
+    radio, access = section.radios["claude"], section.access
+    assert access.mapTo(section, access.rect().topLeft()).y() > radio.mapTo(section, radio.rect().bottomLeft()).y() - 2
+    assert access.x() >= radio.x() + 16  # indented to the level of the text of the radio
+    before = access.mapTo(section, access.rect().topLeft())
+    section.radios["deepseek"].click()
+    settle()
+    assert access.mapTo(section, access.rect().topLeft()) == before  # nothing above it changed size

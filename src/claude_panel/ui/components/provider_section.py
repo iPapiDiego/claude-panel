@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QRadioButton,
+    QSizePolicy,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -23,6 +25,7 @@ from claude_panel.core import providers
 from claude_panel.theme.icons import provider_icon
 from claude_panel.theme.palette import GREEN, MUTED, RED
 from claude_panel.ui.components.elided_combo import ElidedCombo
+from claude_panel.ui.components.flow_layout import FlowLayout
 from claude_panel.ui.helpers import AccentIcon
 
 CONFIRM_MS = 4000  # the second click of «Borrar key» must come within this time
@@ -78,16 +81,23 @@ class ProviderSection(QFrame):
             self._group.addButton(radio)
             self.radios[provider.id] = radio
             row.addWidget(radio)
+            row.addStretch()
+            self.rows.addLayout(row)
             if provider.id == providers.CLAUDE.id:
+                # Under the radio, at the level of its text: next to the bold «Claude · activo» it did not fit with a
+                # large system font. It is always there, so nothing moves when another provider is picked.
                 self.access = ElidedCombo(fit_items=True)
                 self.access.setObjectName("setting")
                 for label, value in CLAUDE_ACCESS:
                     self.access.addItem(label, value)
                 self.access.setCursor(Qt.PointingHandCursor)
+                self.access.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
                 self.access.currentIndexChanged.connect(self._access_changed)
-                row.addWidget(self.access)
-            row.addStretch()
-            self.rows.addLayout(row)
+                access_row = QHBoxLayout()
+                access_row.setContentsMargins(self._text_indent(radio), 0, 0, 0)
+                access_row.addWidget(self.access)
+                access_row.addStretch()
+                self.rows.addLayout(access_row)
             radio.toggled.connect(lambda on, p=provider: on and self._picked(p.id))
         col.addLayout(self.rows)
 
@@ -106,8 +116,7 @@ class ProviderSection(QFrame):
         col.addWidget(self.message)
 
         self.buttons_row = QWidget()  # hidden when no button is shown (the subscription): it would leave a gap
-        buttons = QHBoxLayout(self.buttons_row)
-        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons = FlowLayout(self.buttons_row, spacing=8)  # three buttons do not fit in a line with a large font: wrap
         self.delete = QPushButton("Borrar key")
         self.delete.setObjectName("danger")
         self.save = QPushButton("Guardar y probar")
@@ -120,7 +129,6 @@ class ProviderSection(QFrame):
         self.save.clicked.connect(self._save_clicked)
         self.use.clicked.connect(lambda: self.activate_requested.emit(self.selected()))
         buttons.addWidget(self.delete)
-        buttons.addStretch()
         buttons.addWidget(self.use)
         buttons.addWidget(self.save)
         col.addWidget(self.buttons_row)
@@ -131,6 +139,14 @@ class ProviderSection(QFrame):
         self._timer.setInterval(CONFIRM_MS)
         self._timer.timeout.connect(self._cancel_confirm)
         self.set_active(self.active, announce=False)
+
+    @staticmethod
+    def _text_indent(radio: QRadioButton) -> int:
+        """Where the text of a radio starts (its circle, the gap, the icon and the gap again)."""
+        style = radio.style()
+        circle = style.pixelMetric(QStyle.PM_ExclusiveIndicatorWidth, None, radio)
+        gap = style.pixelMetric(QStyle.PM_RadioButtonLabelSpacing, None, radio)
+        return circle + gap + radio.iconSize().width() + gap
 
     @staticmethod
     def _muted(text: str) -> QLabel:
