@@ -322,7 +322,7 @@ class FakeBridge(QObject):
 def make_window(qapp, monkeypatch):
     made, saved_prefs, calls = [], {}, []
 
-    def make(platform="macos", prefs=None, can_post=False, started=None, tray=True):
+    def make(platform="macos", prefs=None, can_post=False, started=None, tray=True, real_can_post=False):
         monkeypatch.setattr(config, "PLATFORM", platform)
         monkeypatch.setattr(window, "SAVE_DELAY_MS", 20)
         monkeypatch.setattr(window, "FIRST_PAINT_MS", 0)
@@ -344,7 +344,8 @@ def make_window(qapp, monkeypatch):
         monkeypatch.setattr(window.active_window, "screen_access", lambda: True)  # Linux has no CoreGraphics
         monkeypatch.setattr(window.desktop_actions, "accessibility_access", lambda: True)
         monkeypatch.setattr(window.desktop_actions, "typing_ready", lambda: True)
-        monkeypatch.setattr(window.macos, "can_post_notifications", lambda: can_post)
+        if not real_can_post:  # Linux never reaches the Objective-C runtime: the real function must not be needed
+            monkeypatch.setattr(window.macos, "can_post_notifications", lambda: can_post)
         monkeypatch.setattr(window.QApplication, "quit", staticmethod(lambda: calls.append("quit")))
         monkeypatch.setattr(window, "notify", lambda *a, **k: calls.append(("osascript", a[0])))
         main = window.MainWindow()
@@ -605,6 +606,16 @@ def test_outside_an_app_it_is_osascript(make_window, notices):
     main, shown = notices(can_post=False)
     main._notify("Claude terminó", "listo")
     assert shown == [] and make_window.calls == [("osascript", "Claude terminó")]
+
+
+def test_linux_with_a_tray_notifies_with_notify_send(make_window, monkeypatch):
+    """`macos.can_post_notifications` cannot even load its runtime on Linux: it is not asked there."""
+    main = make_window("linux", real_can_post=True)
+    shown = []
+    monkeypatch.setattr(main.tray.icon, "showMessage", lambda *args: shown.append(args))
+    main._post_notification("Claude terminó", "listo")
+    assert make_window.calls == [("osascript", "Claude terminó")]  # `notify`, whatever the fixture calls it
+    assert shown == [] and main._unseen is None
 
 
 def test_capture_hides_instead_of_minimizing(make_window, monkeypatch):

@@ -1207,7 +1207,7 @@ class MainWindow(QWidget):
         self._post_notification(title, body)
 
     def _post_notification(self, title: str, body: str) -> None:
-        if self.tray and macos.can_post_notifications():  # in the name of the app
+        if self.tray and config.PLATFORM == "macos" and macos.can_post_notifications():  # in the name of the app
             self.tray.show_message(title, body)
             self._unseen = (title, body)
             QTimer.singleShot(NOTICE_CHECK_MS, self._check_notification)
