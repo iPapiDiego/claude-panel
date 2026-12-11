@@ -202,8 +202,8 @@ async def whatsapp_send(args: dict) -> dict:
     if not outcome.ok:
         return _error(outcome.text)
     content = [_text(outcome.text)]
-    # the window after the action, so that Claude checks it without another call
-    if active_window.screen_access():
+    # the window after the action, so that Claude checks it without another call; never to a model without vision
+    if (_sees_images is None or _sees_images()) and active_window.screen_access():
         info = active_window.frontmost_window()
         picture = await _picture("window", info) if info else None
         if picture:

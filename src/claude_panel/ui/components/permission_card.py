@@ -3,14 +3,55 @@
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout
+from PySide6.QtGui import QFont, QKeySequence
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout
 
 from claude_panel.core.text import soft_breaks
 from claude_panel.theme import fonts, palette
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import CODE_BG, CODE_TEXT, MUTED
 from claude_panel.ui.helpers import copy_text
+
+DETAIL_MAX_HEIGHT = 240  # px: a longer text scrolls inside the card instead of pushing the buttons away
+
+
+class _DetailLabel(QLabel):
+    """The text of the card: Ctrl+C copies the selection without the invisible break points of `soft_breaks`."""
+
+    def keyPressEvent(self, event) -> None:
+        if event.matches(QKeySequence.Copy) and self.hasSelectedText():
+            copy_text(self.selectedText())
+        else:
+            super().keyPressEvent(event)
+
+
+class _Detail(QScrollArea):
+    """The text a card asks about, whole, as tall as it needs up to DETAIL_MAX_HEIGHT and then scrolling."""
+
+    def __init__(self, label: QLabel):
+        super().__init__()
+        self._label = label
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.setStyleSheet(f"QScrollArea {{ background:{CODE_BG}; border-radius:8px; }}")
+        self.viewport().setAutoFillBackground(False)
+        self.setWidget(label)
+        label.setStyleSheet(f"background:transparent; color:{CODE_TEXT}; padding:7px 9px;")
+
+    def _fit(self) -> None:
+        width = self.viewport().width()
+        if width > 0:
+            self.setFixedHeight(min(self._label.heightForWidth(width), DETAIL_MAX_HEIGHT))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._fit()
 
 
 class PermissionCard(QFrame):
@@ -37,16 +78,16 @@ class PermissionCard(QFrame):
         head.addWidget(heading, 1)
         lay.addLayout(head)
 
+        self.detail_label = None
         if detail:
-            d = QLabel(soft_breaks(detail))  # long paths wrap instead of widening the chat
+            d = self.detail_label = _DetailLabel(soft_breaks(detail))  # long paths wrap instead of widening the chat
             d.setTextFormat(Qt.PlainText)  # `<a title='…'>` would hide part of the command
             d.setWordWrap(True)
             d.setTextInteractionFlags(Qt.TextSelectableByMouse)
             d.setContextMenuPolicy(Qt.CustomContextMenu)  # copy without the invisible break points
             d.customContextMenuRequested.connect(lambda pos: self._menu(d, detail, pos))
             d.setFont(fonts.mono(9))
-            d.setStyleSheet(f"background:{CODE_BG}; color:{CODE_TEXT}; border-radius:8px; padding:7px 9px;")
-            lay.addWidget(d)
+            lay.addWidget(_Detail(d))  # all of it: the user approves what will really run, write or be sent
 
         row = QHBoxLayout()
         self.result = QLabel("")

@@ -318,6 +318,21 @@ def test_whatsapp_answers_with_the_window_to_check_it(acting):
     assert [scope for scope, _ in acting.screen.grabbed] == ["window"]
 
 
+def test_whatsapp_with_a_model_without_vision_sends_no_capture(acting):
+    tools_server.set_vision(lambda: False)
+    acting.outcome = desktop_actions.Outcome(True, "Enviado a Jimmy.")
+    result = run(tools_server.whatsapp_send({"contact": "Jimmy", "message": "hola"}))
+    assert [block["type"] for block in result["content"]] == ["text"] and not result.get("is_error")
+    assert text_of(result) == "Enviado a Jimmy." and acting.screen.grabbed == []  # nothing captured, nothing sent out
+    assert acting.calls == [("whatsapp_send", "Jimmy", "hola", True, None)]  # the message still goes
+
+
+def test_whatsapp_with_a_model_that_sees_images_keeps_the_capture(acting):
+    tools_server.set_vision(lambda: True)
+    result = run(tools_server.whatsapp_send({"contact": "Jimmy", "message": "hola"}))
+    assert [block["type"] for block in result["content"]] == ["image", "text"]
+
+
 def test_whatsapp_written_without_sending(acting):
     acting.outcome = desktop_actions.Outcome(True, "Escrito sin enviar a Jimmy.")
     result = run(tools_server.whatsapp_send({"contact": "Jimmy", "message": "hola", "send": False}))
@@ -398,7 +413,8 @@ def test_crear_skill_asks_first_and_then_writes_only_a_skill_md(skill_host, tmp_
     ((title, detail),) = skill_host.asked
     assert title == "Claude quiere crear una skill"
     assert "ordenar-fotos" in detail and "linux" in detail and "Ordenar las fotos" in detail
-    assert "1. Mirar la carpeta" in detail and "5. Listo" not in detail  # only the first lines
+    assert "1. Mirar la carpeta" in detail and "2. Mover cada foto" in detail  # all of it: the user approves it
+    assert "todos tus chats futuros" in detail
     folder = tmp_path / "mias/ordenar-fotos"
     assert [p.name for p in folder.iterdir()] == ["SKILL.md"]
     assert "sistemas: linux" in (folder / "SKILL.md").read_text(encoding="utf-8")

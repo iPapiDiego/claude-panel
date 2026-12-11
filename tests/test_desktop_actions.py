@@ -560,7 +560,7 @@ def scripts(mac):
 def test_whatsapp_looks_the_phone_up_in_contacts_and_opens_the_chat(mac):
     mac.answers[da.OSASCRIPT] = lambda args, kwargs: JIMMY if "Contacts" in args[1] else b""
     outcome = run(da.whatsapp_send("Jimmy", "hola", True, None))
-    assert outcome.ok and outcome.text == "Enviado a Jimmy Pérez."
+    assert outcome.ok and outcome.text == "Enviado a Jimmy Pérez (+593991234567)."
     lookup, chat = scripts(mac)
     assert 'whose name contains "Jimmy"' in lookup
     assert 'open location "whatsapp://send?phone=593991234567&text=hola"' in chat and chat.rstrip().endswith(
@@ -579,7 +579,7 @@ def test_whatsapp_with_several_contacts_asks_which(mac):
 
 def test_whatsapp_with_a_phone_does_not_look_in_contacts(mac):
     outcome = run(da.whatsapp_send("Jimmy", "hola", True, "+593 99 123 4567"))
-    assert outcome.ok and outcome.text == "Enviado a Jimmy."
+    assert outcome.ok and outcome.text == "Enviado a Jimmy (+593991234567)."  # the number, not only the name
     [script] = scripts(mac)
     assert "Contacts" not in script and "phone=593991234567" in script
 
@@ -606,7 +606,7 @@ def test_whatsapp_uses_the_search_when_the_contact_has_no_country_code(mac):
 
 def test_whatsapp_written_but_not_sent(mac):
     outcome = run(da.whatsapp_send("Jimmy", "hola", False, "+593991234567"))
-    assert outcome.text == "Escrito sin enviar a Jimmy."
+    assert outcome.text == "Escrito sin enviar a Jimmy (+593991234567)."
     assert "key code 36" not in scripts(mac)[0]
 
 
@@ -625,7 +625,7 @@ def test_whatsapp_failure_says_what_to_check(mac):
 def test_linux_opens_whatsapp_web_and_presses_enter(linux):
     linux.window = in_front("firefox", "(1) WhatsApp — Mozilla Firefox")
     outcome = run(da.whatsapp_send("Jimmy", "hola mundo", True, "+593 99 123 4567"))
-    assert outcome.ok and outcome.text == "Enviado a Jimmy."
+    assert outcome.ok and outcome.text == "Enviado a Jimmy (+593991234567)."
     [(args, kwargs)] = linux.run.of(da.XDG_OPEN)
     assert args == ["https://web.whatsapp.com/send?phone=593991234567&text=hola%20mundo"]
     assert kwargs["capture"] is False  # the browser stays alive holding its output
@@ -646,7 +646,7 @@ def test_linux_does_not_press_enter_if_whatsapp_never_shows(linux):
 def test_linux_written_but_not_sent(linux):
     linux.window = in_front("firefox", "WhatsApp")
     outcome = run(da.whatsapp_send("Jimmy", "hola", False, "+593991234567"))
-    assert outcome.text == "Escrito sin enviar a Jimmy." and linux.run.of(da.YDOTOOL) == []
+    assert outcome.text == "Escrito sin enviar a Jimmy (+593991234567)." and linux.run.of(da.YDOTOOL) == []
 
 
 # ------------------------------------------------------------ what is missing in the system

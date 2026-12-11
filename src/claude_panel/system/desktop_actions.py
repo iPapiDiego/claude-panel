@@ -656,7 +656,8 @@ def _bad_phone(phone: str) -> Outcome:
 async def whatsapp_send(contact: str, message: str, send: bool, phone: str | None) -> Outcome:
     """Open the chat with that person and write the message; send it unless send is False.
 
-    The text of a success starts with "Enviado a" or "Escrito sin enviar a" and names who it went to.
+    The text of a success starts with "Enviado a" or "Escrito sin enviar a" and names who it went to,
+    with the number when there is one.
     """
     if phone and normalize_phone(phone) is None:
         return _bad_phone(phone)
@@ -665,8 +666,11 @@ async def whatsapp_send(contact: str, message: str, send: bool, phone: str | Non
     return await _whatsapp_linux(contact, message, send, phone)
 
 
-def _sent(recipient: str, send: bool) -> Outcome:
-    return Outcome(True, f"Enviado a {recipient}." if send else f"Escrito sin enviar a {recipient}.")
+def _sent(recipient: str, send: bool, phone: str | None = None) -> Outcome:
+    """The number goes in the answer: the phone, not the name, is what really opens the chat."""
+    digits = normalize_phone(phone) if phone else None
+    who = f"{recipient} (+{digits})" if digits else recipient
+    return Outcome(True, f"Enviado a {who}." if send else f"Escrito sin enviar a {who}.")
 
 
 async def _whatsapp_mac(contact: str, message: str, send: bool, phone: str | None) -> Outcome:
@@ -686,7 +690,7 @@ async def _whatsapp_mac(contact: str, message: str, send: bool, phone: str | Non
             "No pude usar WhatsApp. Comprueba que esté instalada, abierta y con la sesión iniciada, "
             "y que Claude Panel tenga el permiso de Accesibilidad.",
         )
-    return _sent(recipient, send)
+    return _sent(recipient, send, phone)
 
 
 async def _whatsapp_linux(contact: str, message: str, send: bool, phone: str | None) -> Outcome:
@@ -703,4 +707,4 @@ async def _whatsapp_linux(contact: str, message: str, send: bool, phone: str | N
     await asyncio.sleep(WEB_LOAD_S)
     if send and not await _ydotool(ydotool_key_args(parse_keys("enter", "linux"))):
         return Outcome(False, "ydotool no pudo pulsar Enter.")
-    return _sent(contact, send)
+    return _sent(contact, send, phone)
