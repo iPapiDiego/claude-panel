@@ -86,6 +86,28 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
+FONTS_DIR = Path(__file__).parent / "fonts"
+DEJAVU = "DejaVu Sans"
+
+
+@pytest.fixture(scope="session")
+def dejavu(qapp):
+    """DejaVu Sans from tests/fonts, registered: every machine measures the layout with the same font.
+
+    It is the widest usual family (the one Ubuntu's CI had, where the old tests failed): the layout tests ask for
+    it by name instead of whichever font is installed. The fontconfig of scripts/ci-local.sh is the other half on
+    Linux; on macOS and without fontconfig, Qt gets it from here. Its license is next to it: tests/fonts/LICENSE.
+    """
+    from PySide6.QtGui import QFontDatabase
+
+    for name in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"):
+        path = FONTS_DIR / name
+        assert path.is_file(), path
+        QFontDatabase.addApplicationFont(str(path))
+    assert DEJAVU in QFontDatabase.families()
+    return DEJAVU
+
+
 @functools.cache
 def _runner() -> str:
     folder = Path(tempfile.mkdtemp(prefix="claude-panel-fakes-"))

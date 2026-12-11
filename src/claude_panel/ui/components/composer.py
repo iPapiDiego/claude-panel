@@ -23,6 +23,7 @@ from claude_panel.core.images import PreparedImage, prepare_image
 from claude_panel.theme import palette
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import DISABLED, TEXT, mode_color
+from claude_panel.ui.components.controls_layout import ControlsLayout
 from claude_panel.ui.components.elided_combo import ElidedCombo
 from claude_panel.ui.helpers import icon_button, rounded
 
@@ -207,8 +208,6 @@ class Composer(QWidget):
         self.input.textChanged.connect(self._update_send)
         col.addWidget(self.input)
 
-        controls = QHBoxLayout()
-        controls.setSpacing(2)  # the combos have their own padding: with a large system font every pixel counts
         attach = icon_button("plus", "Adjuntar", "attach", 16)
         menu = QMenu(attach)
         menu.setToolTipsVisible(True)  # the reason an item is off is in its tooltip
@@ -254,14 +253,10 @@ class Composer(QWidget):
         self.send.setCursor(Qt.PointingHandCursor)
         self.send.clicked.connect(lambda: self.stop_requested.emit() if self._shows_stop() else self.submit())
 
-        controls.addWidget(attach)
-        controls.addSpacing(2)
-        controls.addWidget(self.model)
-        controls.addWidget(self.effort)
-        controls.addWidget(self.mode)
-        controls.addStretch()
-        controls.addWidget(self.send)
-        col.addLayout(controls)
+        # One row: «+», model, effort, lock and send. Only if they do not fit (a wide font at a large size) the model
+        # and the effort go on a row of their own: the model is never cut, the effort gives way first.
+        self.controls = ControlsLayout(attach, self.model, self.effort, self.mode, self.send)
+        col.addLayout(self.controls)
         outer.addWidget(box)
         self.set_busy(False)
         self.set_mode(mode)

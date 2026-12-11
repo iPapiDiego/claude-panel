@@ -104,11 +104,10 @@ def test_the_tag_goes_under_the_text_and_not_beside_it(make_window):  # noqa: F8
     row = win.memory_section.fact_rows["correo"]
     [tag] = [w for w in row.findChildren(QLabel) if w.text() == memory_section.OBSERVING]
     assert tag.objectName() == "muted"
-    line = row.layout()
-    assert line.indexOf(tag) == -1  # not a direct child of the line with the buttons: it is in the column of the text
-    column = line.itemAt(0).layout()
-    assert [column.itemAt(i).widget() for i in range(column.count())] == [row.label, tag]
-    assert [line.itemAt(i).widget() for i in (1, 2)] == [row.correct, row.forget]
+    column = row.layout()  # the text, the tag under it, and then the row of the buttons
+    assert [column.itemAt(i).widget() for i in (0, 1)] == [row.label, tag]
+    buttons = column.itemAt(2).layout()  # under the text, to the right
+    assert [buttons.itemAt(i).widget() for i in (1, 2)] == [row.correct, row.forget]
 
 
 def test_correcting_a_fact_takes_the_tag_off(make_window, dialog):  # noqa: F811

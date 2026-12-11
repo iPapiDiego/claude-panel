@@ -18,6 +18,7 @@ venv/bin/ruff check src tests scripts  # lint
 venv/bin/ruff format src tests scripts # formato
 venv/bin/pytest -q                     # pruebas rápidas (sin interfaz, offscreen)
 venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores, hooks, self-test); es lo que corre CI
+scripts/ci-local.sh                    # como CI aquí: venv temporal (Python 3.13 + PySide6 de PyPI) y pytest -m "" con el DejaVu de tests/fonts; se corre antes de pedir un commit que toque la UI
 scripts/build-dmg.sh                   # solo macOS (arm64): dist/claude-panel-X.Y.Z-arm64.dmg y .sha256
 scripts/make-signing-cert.sh           # solo macOS, una vez: certificado de firma para que los permisos sobrevivan a las actualizaciones
 
@@ -189,6 +190,8 @@ grep y leer archivos enteros quedan como respaldo.
   ramas, un commit por cambio lógico (Conventional Commits).
 - Antes de dar un cambio por terminado (y antes de commitear, si lo pide): `ruff check`,
   `ruff format` y `pytest` (`pytest -m ""` antes de commitear o si tocaste `scripts/` o `.claude/hooks/`).
+  Si el cambio toca la UI, antes de pedir el commit: `scripts/ci-local.sh` (es la corrida que ve la letra
+  ancha del CI de Ubuntu).
 
 ## Verificar cambios de UI
 

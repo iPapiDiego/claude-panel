@@ -20,12 +20,11 @@ class _FactRow(QWidget):
     def __init__(self, fact: Fact):
         super().__init__()
         self.key = fact.key
-        line = QHBoxLayout(self)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(6)
-        text = QVBoxLayout()  # the text, and under it the small tag: the text keeps all the width the buttons leave
-        text.setContentsMargins(0, 0, 0, 0)
-        text.setSpacing(0)
+        # The text on top and the buttons under it, to the right: beside each other they do not fit with a wide
+        # system font at 420 px (the text would be cut, or the card would grow a horizontal scroll).
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(2)
         self.label = QLabel(fact.text)
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.PlainText)  # it comes from what the user wrote
@@ -36,17 +35,20 @@ class _FactRow(QWidget):
             button.setCursor(Qt.PointingHandCursor)
         self.correct.clicked.connect(lambda: self.edit_requested.emit(self.key))
         self.forget.clicked.connect(lambda: self.forget_requested.emit(self.key))
-        text.addWidget(self.label)
+        col.addWidget(self.label)
         # a fact of the profile that was seen only once: it still has to be repeated (notes never go up)
         self.observing = fact.category in PROFILE_CATEGORIES and not fact.in_profile
         if self.observing:
             tag = QLabel(OBSERVING)
             tag.setObjectName("muted")
             tag.setStyleSheet(f"font-size: {pt(8.5)}pt;")  # smaller than the text; the colour is the muted one
-            text.addWidget(tag)
-        line.addLayout(text, 1)
-        line.addWidget(self.correct)
-        line.addWidget(self.forget)
+            col.addWidget(tag)
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.addStretch()
+        buttons.addWidget(self.correct)
+        buttons.addWidget(self.forget)
+        col.addLayout(buttons)
 
 
 class MemorySection(QFrame):

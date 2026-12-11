@@ -53,6 +53,9 @@ class LimitationsDialog(QDialog):
             label.setTextFormat(Qt.RichText)
             label.setWordWrap(True)
             label.setFixedWidth(WIDTH)
+            # Qt's sizeHint for wrapped rich text can be shorter than what the text needs at this width (a wide
+            # system font): SetFixedSize would cut the last lines. The height it asks for is the minimum.
+            label.setMinimumHeight(label.heightForWidth(WIDTH))
             col.addWidget(label)
 
         buttons = QHBoxLayout()

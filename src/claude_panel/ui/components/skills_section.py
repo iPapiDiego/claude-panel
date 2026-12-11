@@ -4,7 +4,6 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -20,6 +19,7 @@ from claude_panel.core import skills
 from claude_panel.core.skills import Skill
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import MUTED
+from claude_panel.ui.components.wrap_check import WrapCheckBox
 from claude_panel.ui.helpers import AccentIcon, clear_layout
 
 CONFIRM_MS = 4000  # the second click of «Borrar» must come within this time
@@ -51,7 +51,7 @@ class _OwnSkillRow(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(2)
         line = QHBoxLayout()
-        self.check = QCheckBox(skill.name)
+        self.check = WrapCheckBox(skill.name)  # the name wraps: beside «Borrar» it does not fit with a wide font
         self.check.setChecked(enabled and here)
         self.check.setEnabled(here)
         self.check.toggled.connect(lambda on: self.toggled.emit(self.name, on))
