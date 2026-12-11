@@ -535,9 +535,84 @@ Ideas para después de la 0.8.0. Aquí solo está la descripción: nada de esto 
 
 ---
 
+## Pendientes de la revisión previa a 1.0.0 (hallazgos bajos)
+
+Dos revisiones de solo lectura (core y system; ui, scripts y empaquetado) encontraron lo que sigue. Los altos y medios, y
+los bajos que tocaban permisos, llaves o el repaso de memoria, ya están corregidos con sus pruebas. Esto es lo que quedó
+sin tocar: cada punto lleva el archivo y la línea de la revisión (pueden haberse movido unas líneas). Nada es un salto de
+permisos ni una fuga de key.
+
+### [ ] P1. Interfaz
+- `ui/window.py:856-859` (`answer` de `_on_permission`): pulsar «Permitir» en una tarjeta vieja, de un turno ya detenido,
+  deja «Trabajando…» fijo. Cambiar estado e indicador solo si `self.composer.busy`.
+- `ui/window.py:891` y `:1181`: si `claude auth status` contesta antes de los 150 ms de `_restore_last_chat`, `chat.clear()`
+  borra la tarjeta «Inicia sesión» sin poner `self._login_card = None`; y abrir Historial en esos 150 ms impide reabrir el
+  último chat. Poner `_login_card = None` antes de `chat.clear()`.
+- `ui/components/messages.py:153` (`ClaudeReply._copy`): el `QTimer.singleShot(1500, …)` toca un botón que puede estar
+  borrado (`RuntimeError` en el registro). Usar un `QTimer` hijo del botón o `shiboken6.isValid`.
+- `ui/components/composer.py:356`: «Adjuntar imágenes» abre `~/Imágenes`; en macOS y en otros idiomas es `~/Pictures`.
+  Usar `QStandardPaths.PicturesLocation`.
+- `selftest.py:1` promete no escribir nada, pero `MainWindow()` (`ui/window.py:162`) llama a `chat_providers.start()` y crea
+  `chat_providers.json`. Llamarlo desde `app.main`.
+- Detalle cosmético: los enlaces de «Acerca de» (`ui/components/about_dialog.py`) conservan el color si el diálogo estaba
+  abierto al cambiar de proveedor.
+
+### [ ] P2. Scripts
+- `scripts/install/linux.sh:79` y `:82`: con `set -euo pipefail`, `getent passwd` o `grep -m1 'model name' /proc/cpuinfo`
+  sin coincidencia cortan el instalador en silencio (aarch64). Poner `|| true` y un valor por defecto.
+- `scripts/toggle.sh:7`, `:27`, `:37`: el pid guardado se usa sin comprobar que sea la app (el desinstalador sí lo hace) y,
+  sin `XDG_RUNTIME_DIR`, el archivo va a `/tmp`. Exigir un pid numérico y que `ps -p "$PID" -o args=` contenga `claude_panel`.
+
+### [ ] P3. Datos y red
+- `system/capture.py:119-135` (`RegionCapture.start`): la captura de región va a `/tmp/claude-captura-<8 hex>.png` con
+  permisos 0644 en un directorio compartido. Usar `tempfile.mkdtemp` (0700) y borrarlo al terminar. Lo mismo para el log
+  en `config.py:58` cuando falta `XDG_RUNTIME_DIR`.
+- `system/notify.py:19-29`: `notify-send` sin `--`; una respuesta que empieza por `-` no notifica o inyecta opciones
+  (en macOS ya se usa `--`).
+- `core/usage.py:54-67` (`read_cache`): `float(...)` y `data.get` fuera del `try` revientan con un JSON mal formado del
+  archivo ajeno `~/.cache/claude-uso.json`, en el hilo de la UI. Capturar `TypeError`, `ValueError` y `AttributeError`.
+- `core/key_check.py:110-133` (`explain_error`): toma «Error 137» o «exit status 127» por un HTTP y oculta el error real.
+  Limitar la expresión a 400-599 y pedir «API Error» o «HTTP».
+- `system/first_run.py:33-36`: la escritura de preferencias ya es atómica (`core/prefs.py`), pero si el archivo se pierde la
+  app empaquetada de macOS lo toma por primer arranque y reactiva el LaunchAgent aunque el usuario lo hubiera apagado.
+  Distinguir «no existe» de «no se pudo leer».
+
+### [ ] P4. Proveedores y actualizaciones
+- `core/providers.py:36-64` (`MANAGED_VARS`): no vacía `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`,
+  `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_FOUNDRY_BASE_URL`, `AWS_BEARER_TOKEN_BEDROCK`, `ANTHROPIC_BEDROCK_BASE_URL`,
+  `ANTHROPIC_VERTEX_BASE_URL` ni `ANTHROPIC_BETAS`, que la CLI lee. Con una de ellas exportada y el helper fallando, la CLI
+  podría mandarla al servidor de un tercero. Añadirlas y probarlo con la CLI instalada (`tests/test_keyhelper.py`).
+- `core/providers.py:348-357` (`scrub`): solo enmascara `sk-…`; no las keys de GLM (`hex.secreto`), ni un JWT (MiniMax), ni el
+  valor tras `Authorization:` o `x-api-key`.
+- `system/updater.py:100-107` (`_verify`) y `core/updates.py:131-137`: el SHA-256 sale de la misma release y solo detecta
+  corrupción; `codesign --verify` acepta cualquier firma ad hoc. Comparar el requisito de diseño (`codesign -d -r-`) o el
+  hash del certificado del `.app` nuevo con el del que corre.
+
+- `scripts/uninstall/{linux,macos}.sh`: `--purge-data` no borra el `prefs.json` legado de la raíz del repo
+  (`config.LEGACY_PREFS_FILE`, la ubicación de la v0.3), que `core/prefs.py:load` aún lee como respaldo.
+- `core/workspace.py:is_protected_session_path`: un enlace duro **fuera** de `.claude/skills/` que apunte a
+  `.claude/settings.json` (por ejemplo `SESSION/atajo.json`) no se reconoce como protegido, porque `realpath` no ve los
+  enlaces duros y solo se comprueban los de `skills/`. Comparar `st_dev`/`st_ino` con los de `.claude/settings*.json` y `.mcp.json`.
+
+### [ ] P5. Carreras menores
+- `system/desktop_actions.py:541-543` y `:699-706`: `_in_front` compara por subcadena; en `_whatsapp_linux` se pulsa Enter
+  tras `WEB_LOAD_S` sin volver a mirar el foco, y en `_type_linux` no se revalida entre `wl-copy` y Ctrl+V.
+- `system/desktop_actions.py:364-369`: `ydotool_socket` acepta `/tmp/.ydotool_socket`, que cualquier usuario local puede crear.
+- `system/window_dbus.py:33-47`: cualquier proceso de la sesión puede llamar `SetActiveWindow` o `Command("quit")` (el mismo
+  usuario; informativo).
+- `system/single_instance.py:46`: `removeServer` antes de `listen` deja una carrera si el LaunchAgent y el usuario abren la
+  app a la vez.
+- `core/bridge.py:359`: en macOS `read_remote_mounts` ejecuta `mount` (límite de 5 s) dentro de `_connect` y bloquea el
+  bucle asyncio si hay un montaje NFS caído.
+- `core/bridge.py:277` (`close`): espera 3 s al `disconnect`; si no basta, la CLI queda viva al salir.
+
+---
+
 ## Hechas
 
 (Mueve aquí las tareas terminadas con su fecha y el hash del commit.)
 
+- [x] `ClaudeBridge._connect` sin generación (aviso de un proveedor ya dejado, cliente huérfano): `_connections`, `_connect_alone` y la
+  desconexión de un cliente que llega tarde (revisión previa a 1.0.0). 2026-12-11, sin commit todavía.
 - [x] Endurecer el clasificador de solo lectura (comentarios, `$'…'`, llaves, `xargs`, opciones
   abreviadas, `ping`/`dig` solo a destinos conocidos) y la tarjeta de permiso en texto plano. 2026-12-07, `ddeee7e`.

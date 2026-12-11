@@ -29,14 +29,14 @@ kill "$(cat "$XDG_RUNTIME_DIR/claude-panel.pid")"; scripts/toggle.sh   # reinici
 cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
 ```
 
-Venv: `uv venv --system-site-packages venv`, luego `uv pip install -e . ruff pytest`.
+Venv: `uv venv --system-site-packages venv`, luego `uv pip install -e . ruff pytest pytest-timeout`.
 PySide6 viene de Fedora (`python3-pyside6`), no del venv.
 
 En macOS:
 
 ```bash
 scripts/install.sh                     # crea el venv (PySide6 de pip) y el .app; repetirlo actualiza
-uv pip install --python venv/bin/python ruff pytest
+uv pip install --python venv/bin/python ruff pytest pytest-timeout
 pkill -f 'Claude Panel.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Claude Panel.app"   # reiniciar
 cat ~/Library/Logs/claude-panel.log    # solo si la abrió el arranque automático; si no, ciérrala
 venv/bin/python -m claude_panel        # y lánzala desde la terminal para ver los errores
@@ -143,6 +143,24 @@ grep y leer archivos enteros quedan como respaldo.
   también en Auto y Bypass. No está en `ACTION_TOOLS`: su handler pide la tarjeta con `ClaudeBridge.confirm` (en Bypass la
   CLI no llama a `can_use_tool`) y `_ask_permission` la deja pasar para no duplicarla. No la metas en `allowed_tools`
   ni en `ACTION_TOOLS`.
+  **Ajustes de la sesión:** la CLI carga `SESSION_DIR/.claude/` (ajustes con hooks, agentes, comandos) y `SESSION_DIR/.mcp.json`
+  (servidores MCP) y ejecutan comandos propios sin pasar por `_ask_permission`. El hook `PreToolUse`
+  `ClaudeBridge._protect_session` (matcher `Write|Edit|MultiEdit|NotebookEdit`, segundo de `_options`) **deniega** en todos los modos
+  cualquier escritura ahí (salvo `.claude/skills/`, donde un archivo con enlaces duros cuenta como protegido; una ruta ilegible, como un NUL, se deniega; sigue enlaces, ignora mayúsculas y cuenta las rutas relativas desde la sesión y
+  desde el `cwd` de la CLI: `core/workspace.py:is_protected_session_path`). Deniega y no pregunta porque en Bypass la CLI no
+  consulta `can_use_tool` (lo dice el SDK) y en Auto y «Aceptar ediciones» aprueba las ediciones sola. No lo quites ni lo cambies por «ask».
+  **Las tarjetas muestran todo:** `describe_tool` (la tarjeta y `crear_skill`) enseña el texto completo de `type_text`, `press_keys`,
+  `whatsapp_send` (con el teléfono normalizado) y de la skill, dentro de un `QScrollArea` con altura máxima; solo `summarize_tool` (la
+  línea del chat) recorta. No vuelvas a recortar lo que el usuario aprueba.
+  **Conexiones:** `_connect_alone`, `_reconnect` y `_suspend` corren de uno en uno (`ClaudeBridge._connections`); un cliente que
+  termina de conectar para un chat o proveedor que ya se dejó se desconecta. **Detener** no abandona el flujo: `_turn` (`_read_turn`) lee y descarta
+  lo que queda hasta el `ResultMessage` y emite `finished("")` una vez, también si Detener llegó mientras se enviaba el mensaje. Esa
+  espera tiene límite (`STOP_DRAIN_S`, 10 s; de inmediato si `interrupt()` falla): al vencer desconecta la CLI, deja `_client = None` (el
+  siguiente turno reconecta) y termina el turno.
+  **Memoria:** el repaso (`core/memory_review.py`) no lee lo que el usuario no escribió (el resumen de compactación ni los mensajes
+  pegados de más de `MAX_MESSAGE_CHARS`); un hecho solo es `explicit` (fijado en el perfil) si el usuario pidió recordarlo
+  («recuerda que…»), y `MemoryStore.apply` descarta lo que parece una orden o nombra herramientas, permisos o comandos
+  (`core/memory.py:looks_like_instruction`). El perfil va en el prompt de sistema de todos los chats: no lo ablandes.
   `tests/test_bridge_permissions.py` protege esto: debe seguir pasando. `tests/test_docs.py` comprueba que esta sección
   nombra cada herramienta `mcp__panel__*` (las de ver y las de actuar) y que la arquitectura nombra cada módulo que usa el SDK:
   si añades una herramienta o un módulo con el SDK, actualiza este archivo.

@@ -53,3 +53,9 @@ def test_the_permission_rules_say_that_creating_a_skill_always_asks():
 def test_the_server_gives_exactly_the_tools_the_rules_know():
     known = PANEL_TOOLS + ACTION_TOOLS + SKILL_TOOLS + MEMORY_TOOLS
     assert {tool.name for tool in TOOLS} == {name.rsplit("__", 1)[1] for name in known}
+
+
+def test_the_permission_rules_say_that_the_session_configuration_is_protected():
+    rules = " ".join(section("Reglas").split())
+    assert "_protect_session" in rules and ".mcp.json" in rules and "deniega" in rules
+    assert "Write|Edit|MultiEdit|NotebookEdit" in rules
