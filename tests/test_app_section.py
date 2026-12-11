@@ -37,8 +37,25 @@ class FakeUpdater(QObject):
         self.reopens.append(reopen)
 
 
+FLOWS: list = []
+
+
+@pytest.fixture(autouse=True)
+def _stop_the_timers_of_every_flow():
+    """The timers of an UpdateFlow outlive its test (an idle look every 30 s). One that fires in a later test, over
+    widgets the first test already dropped, crashed the whole run in the Qt event loop of the next one."""
+    yield
+    while FLOWS:
+        flow = FLOWS.pop()
+        for timer in (flow.flow._idle_timer, flow.flow._check_timer):
+            if shiboken6.isValid(timer):
+                timer.stop()
+        flow.flow.deleteLater()
+
+
 class Flow:
     def __init__(self, saved=None, writable=True):
+        FLOWS.append(self)
         self.section, self.header, self.updater = AppSection("0.4.0"), Header(), FakeUpdater()
         self.prefs = dict(saved or {})
         self.busy, self.writable, self.quits, self.pages, self.hidden = False, writable, 0, [], False
@@ -430,3 +447,33 @@ def test_it_says_it_was_updated(make_window, monkeypatch, before, said):
         settle()
     assert notices == ([f"Claude Panel se actualizó a {config.VERSION}"] if said else [])
     assert main.prefs.get("updated_from") is None
+
+
+def test_the_idle_timer_keeps_running_while_the_user_is_around(qapp):
+    """The window in sight at a tick only restarts the count: hiding it later still installs the update."""
+    flow = staged_in_the_background()
+    flow.hidden = False  # in sight (or Claude is working)
+    for _ in range(3):
+        flow.flow.look_for_idle()
+    assert flow.flow._idle_timer.isActive() and flow.flow._idle_since is None
+    flow.hidden = True
+    flow.flow.look_for_idle()
+    assert flow.flow._idle_timer.isActive() and flow.flow._idle_since is not None  # the count starts now
+
+
+def test_the_idle_timer_stops_when_nothing_is_waiting(qapp):
+    flow = staged_in_the_background()
+    flow.flow._new = None  # e.g. a newer version replaced it
+    flow.flow.look_for_idle()
+    assert not flow.flow._idle_timer.isActive()
+
+
+def test_a_download_that_ends_after_a_check_found_nothing_does_not_break(qapp):
+    flow = Flow({"auto_update": True})
+    flow.flow.check_if_due()
+    flow.updater.checked.emit(RELEASE, "")  # the silent download starts
+    flow.flow.check_now()
+    flow.updater.checked.emit(None, "")  # meanwhile a manual check says there is nothing (release -> None)
+    flow.updater.staged.emit("/tmp/new.app")  # used to raise AttributeError on `self._release.version`
+    assert flow.flow._new is None and not flow.flow._idle_timer.isActive()
+    assert flow.section.status.text() != "Lista para instalar: versión 0.5.0"

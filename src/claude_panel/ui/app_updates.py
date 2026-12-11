@@ -147,6 +147,9 @@ class UpdateFlow(QObject):
     def _on_staged(self, new: str) -> None:
         silent, self._silent = self._silent, False
         self._installing, self._new, self._idle_since = False, new, None
+        if self._release is None:  # a manual check found nothing while it downloaded: there is no version to offer
+            self._new = None
+            return
         if silent:
             self._section.show_ready(self._release.version)
             self._watch_idle(True)  # out of sight and idle for a while: install it and reopen hidden
@@ -171,10 +174,13 @@ class UpdateFlow(QObject):
 
     def look_for_idle(self) -> None:
         """Restart on our own once nobody would notice for a while."""
-        if not (self._automatic and self._new and not self._applied and self._can_restart_hidden()):
+        if not (self._automatic and self._new and not self._applied):
             self._idle_since = None
             self._watch_idle(False)  # nothing waiting (or no longer automatic): stop waking every 30 s
             return
+        if not self._can_restart_hidden():
+            self._idle_since = None  # the user is here (window in sight, Claude working): the count starts over, and
+            return  # the timer stays on: when they hide the window later it must still install
         now = time.monotonic()
         if self._idle_since is None:
             self._idle_since = now
