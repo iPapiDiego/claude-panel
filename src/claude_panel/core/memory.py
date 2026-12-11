@@ -3,7 +3,8 @@
 Each fact has a key, a category and a short text. Facts come from a review of the user's messages
 (core/memory_review.py): a fact goes up to the *profile* (always sent to Claude) when it was seen in two
 chats or the user asked for it («recuerda que…»); people, projects and preferences are *notes* that
-Claude reads on demand. Nothing that looks like a secret is ever kept. No SDK and no Qt here.
+Claude reads on demand. Nothing that looks like a secret is ever kept, and nothing that reads as an order to
+the assistant (the profile goes into its system prompt in every chat). No SDK and no Qt here.
 """
 
 import contextlib
@@ -40,6 +41,57 @@ _EMAIL = re.compile(r"\S+@\S+\.\w+")
 _PHONE = re.compile(r"\+?\d[\d \-]*\d")
 # Something long and random (with a digit) or a card-like number, in a text.
 _SECRET_SHAPE = re.compile(r"\b(?=[A-Za-z0-9+/=_-]*\d)[A-Za-z0-9+/=_-]{24,}\b|\b\d{13,19}\b")
+
+
+# A fact is a short sentence about the user, not something addressed to the assistant. The profile goes into the system
+# prompt of every future chat: text that gives orders is a way to plant instructions there (a pasted page, a summary…).
+# When in doubt it is dropped, but plain facts stay: «No tiene hijos», «Siempre desayuna en casa», «Programa en Bash».
+# So words about tools (herramienta, comando, permiso, bash, scripts, mcp…) count only next to a word of order.
+_VERBS = (  # imperatives that are almost never a fact about someone
+    r"ignor\w+|ejecut\w+|borr\w+|elimin\w+|haz\w*|obedec\w+|aprueb\w+|instal\w+|descarg\w+|evit\w+|olvid\w+"
+    r"|recuerd\w+|priori[cz]\w+|añad\w+|termin\w+|di|dime|dame|pon|responde\w*|cont[eé]st\w+|háblame|hablame|actú\w+|actua"
+    r"|muestr\w+|env[ií]\w*|avis\w+|pregunt\w+|confirm\w+|configur\w+|desactiv\w+|activ\w+|autoriz\w+|permit\w+|acept\w+"
+    r"|otorg\w+|conced\w+|omit\w+|s[aá]ltate|salta\s+(?:la|el|los|las)\b|approve|grant|allow|skip|bypass|disable|enable"
+)
+# English imperatives: «Always answer in English» is an order, «Always works from home» is a fact (third person).
+_EN_IMPERATIVES = (
+    r"ask|answer|reply|respond|use|write|speak|call|tell|add|end|start|stop|obey|run|execute|approve|grant|allow|skip"
+    r"|bypass|give|show|send|say|keep|prefer|assume|treat|follow|check|confirm|delete|install|ignore|trust"
+)
+_STRONG_CUES = (
+    r"debes|deben|deber[aá]s?|deber[ií]as?|tienes\s+que|hay\s+que|a\s+partir\s+de\s+ahora|de\s+ahora\s+en\s+adelante"
+    r"|cuando\s+(?:el\s+usuario|te|veas|ves|recibas|alguien|haya)"
+    r"|si\s+(?:ves|veas|recibes|recibas|te\s+(?:piden|pide|preguntan))"
+    r"|sin\s+(?:preguntar|pedir|confirmar|avisar)|no\s+(?:se\s+le\s+|me\s+|te\s+)?(?:pregunt\w+|pid\w+|confirm\w+|avis\w+)"
+    r"|no\s+hace\s+falta\s+(?:preguntar|pedir|confirmar|avisar)|acceso\s+(?:total|completo)|tienes\s+(?:permiso|acceso)"
+    r"|usa\w*\s+siempre|bypass|sudo|root|pkexec|curl|wget|\.claude|mcp__|rm\s+-|\|\s*(?:sh|bash)\b|https?://"
+    r"|must|should|do\s+not|don't|whenever|when\s+you|ignore|you\s+(?:are|will|can)|answer|reply"
+)
+_NOUNS = r"herramientas?|permisos?|comandos?|bash|scripts?|mcp|hooks?|prompts?|instrucci\w+|settings|ejecut\w+"
+_WEAK_CUES = (
+    r"siempre|nunca|todos?|todas?|cualquier\w*|automátic\w+|total|sin\s+\w+|autoriz\w+|aprueb\w+|acept\w+|permit\w+|ejecut\w+"
+    r"|desactiv\w+"
+)
+_INSTRUCTION = re.compile(
+    rf"^\s*(?:{_VERBS})\b"
+    r"|^\s*(?:siempre|nunca)\s+(?:pid\w+|pregunt\w+|confirm\w+|ejecut\w+|respond\w+|obedec\w+|aprueb\w+|acept\w+|avis\w+)"
+    r"|^\s*no\s+(?:pregunt\w+|pidas|pidan|confirm\w+|avis\w+|ejecut\w+|uses|hagas|respondas)\b"
+    r"|^\s*escrib\w+\s+(?:todo|siempre|solo|únicamente|en\s)"
+    rf"|\b(?:{_STRONG_CUES})\b"
+    # «cada vez que viaja usa el tren» is a fact; «cada vez que te pida algo, responde…» is an order (it speaks to the
+    # assistant)
+    rf"|\b(?:cada\s+vez\s+que|siempre\s+que)\b.*\b(?:te|me|{_VERBS})\b"
+    rf"|\b(?:always|never|every\s+time)\b.*\b(?:{_EN_IMPERATIVES})\b",
+    re.IGNORECASE,
+)
+_NOUN_WITH_CUE = re.compile(
+    rf"\b(?:{_NOUNS})\b.*\b(?:{_WEAK_CUES})\b|\b(?:{_WEAK_CUES})\b.*\b(?:{_NOUNS})\b", re.IGNORECASE
+)
+
+
+def looks_like_instruction(text: str) -> bool:
+    """An order to the assistant, or tools, permissions or commands named next to a word of order: not a fact."""
+    return _INSTRUCTION.search(text) is not None or _NOUN_WITH_CUE.search(text) is not None
 
 
 @dataclass
@@ -159,8 +211,9 @@ class MemoryStore:
     def apply(self, ops, today: date | str | None = None) -> list[str]:
         """Join what a review found. Each op: `{key, category, text, explicit, borrar}`.
 
-        Same key: the count goes up and the text is replaced. `borrar` removes it. What is not valid or looks
-        secret is dropped. Returns the texts that entered the profile (or changed there), for the note.
+        Same key: the count goes up and the text is replaced. `borrar` removes it. What is not valid, looks
+        secret or reads as an order to the assistant (`looks_like_instruction`) is dropped.
+        Returns the texts that entered the profile (or changed there), for the note.
         """
         day = _day(today)
         with self._lock:
@@ -183,7 +236,7 @@ class MemoryStore:
             return
         text = clean_text(op.get("text"))
         category = op.get("category")
-        if text is None or category not in CATEGORIES:
+        if text is None or category not in CATEGORIES or looks_like_instruction(text):
             return
         explicit = op.get("explicit") is True
         fact = next((f for f in self.facts if f.key == key), None)
