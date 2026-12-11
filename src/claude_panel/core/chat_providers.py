@@ -16,6 +16,7 @@ from pathlib import Path
 
 from claude_panel import config
 from claude_panel.core import providers
+from claude_panel.core.fileio import write_text_atomic
 
 _SESSION_ID = re.compile(r"[0-9a-fA-F-]{8,64}")
 MAX_CHATS = 500  # the newest ones; the file does not grow forever
@@ -26,14 +27,19 @@ def _path(path: Path | None) -> Path:
     return path or config.CHAT_PROVIDERS_FILE
 
 
-def _read(path: Path | None) -> tuple[float | None, dict[str, str]]:
-    """(`since`, chat id -> provider id). The first version of the file was just the dictionary of chats."""
+def _load(path: Path | None) -> tuple[float | None, dict[str, str]] | None:
+    """(`since`, chat id -> provider id); (None, {}) if there is no file yet; None if there is one that cannot be read.
+
+    The first version of the file was just the dictionary of chats.
+    """
     try:
         data = json.loads(_path(path).read_text())
+    except FileNotFoundError:
+        return None, {}
     except (OSError, ValueError):
-        return None, {}
+        return None
     if not isinstance(data, dict):
-        return None, {}
+        return None
     chats = data["chats"] if isinstance(data.get("chats"), dict) else {k: v for k, v in data.items() if k != "since"}
     since = data.get("since")
     return (float(since) if isinstance(since, int | float) else None), {
@@ -41,11 +47,14 @@ def _read(path: Path | None) -> tuple[float | None, dict[str, str]]:
     }
 
 
+def _read(path: Path | None) -> tuple[float | None, dict[str, str]]:
+    """`_load`, with an unreadable file as «no records»: those chats stay unknown, never assumed Claude's."""
+    return _load(path) or (None, {})
+
+
 def _write(since: float, chats: dict[str, str], path: Path | None) -> None:
     try:
-        target = _path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps({"since": since, "chats": dict(list(chats.items())[-MAX_CHATS:])}))
+        write_text_atomic(_path(path), json.dumps({"since": since, "chats": dict(list(chats.items())[-MAX_CHATS:])}))
     except OSError:
         pass
 
@@ -62,7 +71,10 @@ def since(path: Path | None = None) -> float | None:
 
 def start(path: Path | None = None) -> None:
     """Note the day the providers began, once. Call it at the start of the app."""
-    started, chats = _read(path)
+    loaded = _load(path)
+    if loaded is None:
+        return  # there is a file and it cannot be read: a new `since` would turn every chat before now into Claude's
+    started, chats = loaded
     if started is None:
         _write(time.time(), chats, path)
 
@@ -71,7 +83,10 @@ def remember(session_id: str | None, provider_id: str, path: Path | None = None)
     """Note that this chat is with this provider. Only the first time: a chat never changes provider."""
     if not session_id or not _SESSION_ID.fullmatch(session_id):
         return
-    started, chats = _read(path)
+    loaded = _load(path)
+    if loaded is None:
+        return  # unreadable: writing over it would lose the records and `since` it still has
+    started, chats = loaded
     if session_id in chats:
         return
     chats[session_id] = provider_id

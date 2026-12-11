@@ -39,3 +39,19 @@ def test_broken_file_gives_empty(tmp_path):
 )
 def test_startup_mode(data, mode):
     assert prefs.startup_mode(data) == mode
+
+
+def test_save_is_atomic(tmp_path, monkeypatch):
+    import os
+
+    f = tmp_path / "prefs.json"
+    prefs.save({"model": "sonnet"}, f)
+
+    def broken(source, destination):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", broken)
+    prefs.save({"model": "haiku"}, f)  # does not raise
+    monkeypatch.undo()
+    assert prefs.load(f, legacy=None) == {"model": "sonnet"}  # the old preferences, whole
+    assert [p.name for p in tmp_path.iterdir()] == ["prefs.json"]  # and no temporary file

@@ -11,6 +11,7 @@ from claude_panel.config import (
     PERMISSION_MODES,
     PREFS_FILE,
 )
+from claude_panel.core.fileio import write_text_atomic
 
 
 def load(path: Path = PREFS_FILE, legacy: Path | None = LEGACY_PREFS_FILE) -> dict:
@@ -44,7 +45,6 @@ def startup_mode(data: dict) -> str:
 
 def save(data: dict, path: Path = PREFS_FILE) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data))
+        write_text_atomic(path, json.dumps(data))  # a crash while saving keeps the old preferences, not half a file
     except OSError:
         pass
