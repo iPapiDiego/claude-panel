@@ -93,7 +93,6 @@ SAFE = {
     "hexdump",
     "strings",
     "readlink",
-    "getent",
     "lsof",
     "dmesg",
     "seq",
@@ -124,7 +123,18 @@ _RISKY_FLAGS = {
         "--smart-relinquish-var",
     },
     "dnf": {"-y", "--assumeyes"},
-    "dmesg": {"-C", "--clear", "-c", "--read-clear", "-D", "--console-off", "-E", "--console-on", "-n"},
+    "dmesg": {
+        "-C",
+        "--clear",
+        "-c",
+        "--read-clear",
+        "-D",
+        "--console-off",
+        "-E",
+        "--console-on",
+        "-n",
+        "--console-level",
+    },
 }
 # Where a program may live when it is called with a path: anything else could be a planted file.
 _SYSTEM_BIN_DIRS = {"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
@@ -164,11 +174,19 @@ _COMMON_FLAGS = {
 }
 
 
+# `--flag=value` that systemctl and its siblings take without acting or leaving the machine.
+# getopt takes a unique prefix too (`--pro=Id`), so `_long_matches` is used with it.
+_VALUE_FLAGS = {"--property", "--type", "--state", "--output", "--lines", "--legend", "--json", "--timestamp"}
+# They point the tool at another host, container, directory or image: never without asking.
+_REMOTE_FLAGS = {"--host", "--machine", "--root", "--image", "--directory"}
+
+
 def _verb(args: list[str], allowed: set[str], flags: set[str]) -> str | None:
     """The first word that is not a flag. "" if there is none; None if a flag we do not know comes first.
 
     Flags that take a separate value (`-p Id show`) are unknown on purpose: the value would
-    be taken for the verb. Only valueless flags and `--flag=value` are skipped.
+    be taken for the verb. Only valueless flags and `--flag=value` for the names in `_VALUE_FLAGS`
+    (or a prefix of one) are skipped: `--host=NAME` would connect to NAME, `--root=` and `--image=` look elsewhere.
     """
     flag_verb = ""
     for a in args:
@@ -176,7 +194,7 @@ def _verb(args: list[str], allowed: set[str], flags: set[str]) -> str | None:
             if a in allowed:  # `--failed`, `--version`: the verb only if no real one follows
                 flag_verb = a
                 continue
-            if a in flags or (a.startswith("--") and "=" in a):
+            if a in flags or (a.startswith("--") and "=" in a and _long_matches(a, _VALUE_FLAGS)):
                 continue
             return None
         return a
@@ -187,6 +205,9 @@ def _verbs(allowed: set[str], flags: set[str] = _COMMON_FLAGS, bare: bool = True
     """Validator: the first word (the verb) must be one of `allowed`."""
 
     def check(args: list[str]) -> bool:
+        # anywhere, not only before the verb: `systemctl status x --host=NAME`; getopt accepts `--ho=`
+        if _has_short(args, "HM") or any(_long_matches(a, _REMOTE_FLAGS) for a in args):
+            return False
         verb = _verb(args, allowed, flags)
         if verb is None:
             return False
@@ -450,6 +471,8 @@ _RPM_BAD = {
     "--macros",
     "--rcfile",
     "--pipe",
+    "-E",
+    "--eval",
 }
 
 
@@ -462,37 +485,53 @@ def _safe_rpm(args: list[str]) -> bool:
         return len(args) > 1 and all(re.fullmatch(r"%\{?[A-Za-z_]\w*\}?", a) for a in args[1:])
     if not (first.startswith("-q") or first in ("--query", "-V", "-Va", "--verify", "-K", "--checksig", "--version")):
         return False
-    return not any(_flag_name(a) in _RPM_BAD for a in args)
+    if any(_flag_name(a) in _RPM_BAD for a in args):  # `--eval=...` too; popt takes no abbreviations
+        return False
+    # Short flags travel together (`-qE`, `-qD`, `-Dx`): E and D run macros, e, U and F change packages.
+    # `i` is `--info` right after `-q` (`-qi`) and an install anywhere else.
+    for n, a in enumerate(args):
+        if a.startswith("-") and not a.startswith("--") and any(c in a[1:] for c in ("EDeUF" if n == 0 else "EDeUFi")):
+            return False
+    return True
 
 
-_AWK_BAD_FLAGS = (
-    "-f",
-    "-i",
-    "-l",
-    "-E",
-    "-p",
-    "-o",
-    "-d",
-    "--file",
-    "--include",
-    "--load",
-    "--exec",
-    "--profile",
-    "--dump-variables",
-    "--pretty-print",
-    "--debug",
-    "--source",
-)
+# gawk takes abbreviations of long options (`--inclu`) and `-W name`: only these flags are accepted.
+_AWK_PLAIN = {"--version", "--posix", "--sandbox", "--traditional"}
+_AWK_UNSAFE_TEXT = re.compile(r"system|getline|\||@")
+
+
+def _awk_text_ok(text: str) -> bool:
+    # comparisons like NR>1 are fine; "print > file", pipes and commands are not. Any `>` after
+    # a print counts: a string ("a;" or "}") could hide where the print ends. `@f()` calls by name.
+    return not (_AWK_UNSAFE_TEXT.search(text) or re.search(r"\bprintf?\b.*>", text, re.S))
 
 
 def _safe_awk(args: list[str]) -> bool:
-    """awk/gawk only printing: no system(), pipes, redirections, getline, extensions or script/profile files."""
-    for a in args:
-        if a.startswith(_AWK_BAD_FLAGS):
-            return False
-        # comparisons like NR>1 are fine; "print > file", pipes and commands are not. Any `>` after
-        # a print counts: a string ("a;" or "}") could hide where the print ends. `@f()` calls by name.
-        if not a.startswith("-") and (re.search(r"system|getline|\||@", a) or re.search(r"\bprintf?\b.*>", a, re.S)):
+    """awk/gawk only printing: no system(), pipes, redirections, getline, extensions or script/profile files.
+
+    Before the program only `-F SEP`, `-v VAR=VALUE`, `--` and the flags of `_AWK_PLAIN` are accepted.
+    """
+    options = True
+    i = 0
+    while i < len(args):
+        a = args[i]
+        i += 1
+        if a.startswith("-") and a != "-":
+            if not options:
+                return False  # after the program: a file named like an option, or one we do not know
+            if a == "--":
+                options = False
+            elif a in ("-F", "-v"):
+                if i >= len(args) or "\n" in args[i]:
+                    return False
+                i += 1  # its separate value: a separator or an assignment, never the program
+            elif a[:2] in ("-F", "-v") and "\n" not in a:
+                pass  # `-F:`, `-F'|'`, `-vFS=|`
+            elif a not in _AWK_PLAIN:
+                return False
+            continue
+        options = False
+        if not _awk_text_ok(a):
             return False
     return True
 
@@ -502,7 +541,8 @@ def _safe_rg(args: list[str]) -> bool:
 
 
 def _safe_identify(args: list[str]) -> bool:
-    return "-write" not in args
+    """`-write` saves a file. `msl:x` runs a script that writes and `ephemeral:x` deletes its input."""
+    return "-write" not in args and not any(re.match(r"[A-Za-z0-9]+:", a) for a in args if not a.startswith("-"))
 
 
 _NVIDIA_FLAGS = {
@@ -699,6 +739,19 @@ def _safe_host(args: list[str]) -> bool:
     return 1 <= len(names) <= 2 and all(_known_destination(n) for n in names)
 
 
+_GETENT_LOCAL = {"passwd", "group", "services", "protocols"}
+_GETENT_NAMES = {"hosts", "ahosts", "ahostsv4", "ahostsv6", "networks"}
+
+
+def _safe_getent(args: list[str]) -> bool:
+    """Local databases freely. `hosts` and `networks` resolve names through DNS: only known destinations."""
+    if not args or any(a.startswith("-") for a in args):  # -s loads other NSS modules
+        return False
+    if args[0] in _GETENT_LOCAL:
+        return True
+    return args[0] in _GETENT_NAMES and all(_known_destination(a) for a in args[1:])
+
+
 def _safe_fetch(args: list[str]) -> bool:
     """fastfetch/neofetch: a config file or --command-* can run commands, and --gen-config writes one."""
     return not any(_flag_name(a).startswith(("--gen-config", "--config", "--command")) or a == "-c" for a in args)
@@ -768,6 +821,8 @@ _CHECKS: dict[str, Callable[[list[str]], bool]] = {
     "host": _safe_host,
     "fastfetch": _safe_fetch,
     "neofetch": _safe_fetch,
+    "getent": _safe_getent,
+    "dmesg": lambda args: not _has_short(args, "CcDEn"),  # `-TC`: the clustered forms of the risky flags
     "rpm": _safe_rpm,
     "nmcli": _safe_nmcli,
     "ip": _safe_ip,
@@ -1256,8 +1311,11 @@ def _is_built_in(path: str) -> bool:
 
 def _is_read_only_script(words: list[_Word], cwd: Path | None) -> bool:
     """`python3 <skill script> [N]`: e.g. the exact RAM per app of the diagnostic skill."""
-    if words[0].text.rsplit("/", 1)[-1] not in ("python3", "python") or not 2 <= len(words) <= 3:
+    name = words[0].text
+    if name.rsplit("/", 1)[-1] not in ("python3", "python") or not 2 <= len(words) <= 3:
         return False
+    if "/" in name and name.rsplit("/", 1)[0] not in _SYSTEM_BIN_DIRS:
+        return False  # /tmp/x/python3 could be any file with that name
     path = _resolve(words[1], cwd)
     return path in _read_only_scripts() and _is_built_in(path) and (len(words) == 2 or words[2].text.isdigit())
 
