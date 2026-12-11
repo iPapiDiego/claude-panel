@@ -15,7 +15,7 @@ dependencies = ["claude-agent-sdk==0.2.190", "keyring>=25", "certifi>=2024.2.2",
 claude-panel = "claude_panel.app:main"
 
 [dependency-groups]
-dev = ["ruff>=0.8", "pytest>=8"]
+dev = ["ruff>=0.8", "pytest>=8", "pytest-timeout>=2.3"]
 
 [build-system]
 requires = ["hatchling"]
@@ -44,3 +44,7 @@ addopts = '-m "not slow"'
 markers = ["slow: runs the installer scripts, the git hooks or the whole app for real"]
 # A test stuck this long prints the traceback of every thread (CI hung on macOS once without a clue).
 faulthandler_timeout = 180
+# pytest-timeout: a test that does not end in 2 minutes fails (with the stacks of every thread) instead of holding the
+# run until the job times out. `thread` also works when the main thread is stuck in C code or the loop of a bridge.
+timeout = 120
+timeout_method = "thread"

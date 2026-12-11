@@ -31,7 +31,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           uv venv --managed-python  # as the installer: a framework Python is another app
-          uv pip install -e . pytest
+          uv pip install -e . pytest pytest-timeout
           uv run --no-sync pytest -q -m ""
       # Firma estable (docs/publicar-version.md, «Firma estable»): con el certificado en los secretos, macOS
       # recuerda los permisos entre versiones. Sin él se firma ad hoc y se avisa.

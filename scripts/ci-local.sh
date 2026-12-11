@@ -17,7 +17,7 @@ if [ ! -x "$PYTHON" ]; then
   echo "Creando el venv temporal de CI en $VENV…"
   uv venv --python 3.13 --managed-python "$VENV"
 fi
-uv pip install --python "$PYTHON" -e "$ROOT" pytest pyside6
+uv pip install --python "$PYTHON" -e "$ROOT" pytest pytest-timeout pyside6
 
 # Qt on Linux asks fontconfig for the families; the tests also register them (tests/conftest.py).
 FONTCONFIG_FILE="$VENV/fonts.conf"

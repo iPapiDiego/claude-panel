@@ -45,11 +45,11 @@ jobs:
         # On macOS PySide6 is a dependency in pyproject.toml.
         run: |
           uv venv --managed-python  # as the installer: a framework Python is another app
-          uv pip install -e . pytest
+          uv pip install -e . pytest pytest-timeout
       - name: PySide6 (from the system on Fedora, from PyPI here)
         if: runner.os == 'Linux'
         run: uv pip install pyside6
       # -m "": also the slow tests, which the everyday run skips
-      # -v names each test before it runs and --fulltrace skips the traceback filter: if one hangs (macOS did),
-      # the log says which one and what failed.
-      - run: uv run --no-sync pytest -m "" -v --fulltrace
+      # -v names each test before it runs; if one hangs (macOS did) the log says which, and pytest-timeout
+      # (120 s per test, pyproject.toml) fails it with the stacks of every thread instead of holding the job.
+      - run: uv run --no-sync pytest -m "" -v
