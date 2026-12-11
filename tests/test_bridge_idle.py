@@ -5,6 +5,7 @@ import time
 import pytest
 
 from claude_panel.core import bridge as bridge_mod
+from conftest import stop_bridge
 
 
 class FakeClient:
@@ -30,7 +31,7 @@ def bridge(monkeypatch):
     b._connection.result(timeout=2)
     b.connects = connects
     yield b
-    b._loop.call_soon_threadsafe(b._loop.stop)
+    stop_bridge(b)
 
 
 def wait_for(cond, timeout=2.0):
@@ -81,7 +82,7 @@ def test_starts_resuming_the_given_session(monkeypatch, tmp_path):
     try:
         assert b._options().resume == "abc"
     finally:
-        b._loop.call_soon_threadsafe(b._loop.stop)
+        stop_bridge(b)
 
 
 def test_announces_session_changes(bridge):

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from claude_panel import config
+from conftest import stop_bridge
 
 
 def test_platform():
@@ -86,7 +87,7 @@ def test_session_shell(platform, env, monkeypatch, tmp_path):
         # the provider's variables go along empty (core/providers.py): only the shell is a real value
         assert {k: v for k, v in bridge._options().env.items() if v} == env
     finally:
-        bridge._loop.call_soon_threadsafe(bridge._loop.stop)
+        stop_bridge(bridge)
 
 
 def test_root_texts():

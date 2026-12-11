@@ -12,7 +12,7 @@ from claude_panel.core import bridge as bridge_mod
 from claude_panel.core import providers, tools_server
 from claude_panel.system import active_window
 from claude_panel.system.active_window import WindowInfo
-from conftest import settle
+from conftest import settle, stop_bridge, wait_for
 
 STILL_WAITING_S = 0.05  # enough to see that nothing answered for the user
 
@@ -29,19 +29,7 @@ def bridge(request, monkeypatch):
     b = bridge_mod.ClaudeBridge("haiku", "low", provider=provider.id)
     b._connection.result(2)  # await the constructor's _connect (no_connect) before a test can replace it
     yield b
-
-    async def drain():
-        """Let the answers given by the test reach their coroutines; cancel anything the test left waiting."""
-        for _ in range(3):
-            await asyncio.sleep(0)
-        for task in asyncio.all_tasks():
-            if task is not asyncio.current_task():
-                task.cancel()
-        await asyncio.sleep(0)
-
-    b._connection.result(2)  # let the loop run (and await) the _connect of the constructor before it stops
-    asyncio.run_coroutine_threadsafe(drain(), b._loop).result(2)
-    b._loop.call_soon_threadsafe(b._loop.stop)
+    stop_bridge(b)
 
 
 def ask(b, answer):
@@ -50,8 +38,7 @@ def ask(b, answer):
     b.permission_requested.connect(lambda rid, t, d: requests.append((rid, t, d)), Qt.DirectConnection)
     ctx = NS(tool_use_id="t1", title=None)
     fut = asyncio.run_coroutine_threadsafe(b._ask_permission("Bash", {"command": "rm -rf x"}, ctx), b._loop)
-    with pytest.raises(TimeoutError):
-        fut.result(timeout=STILL_WAITING_S)  # blocked until the user answers
+    waits_for_the_user(fut, requests)  # blocked until the user answers
     assert requests == [("t1", f"{b.provider.name} quiere usar Bash", "rm -rf x")]
     if answer is not None:
         b.answer_permission("t1", answer)
@@ -121,11 +108,12 @@ def test_read_only_command_runs_without_card(bridge):
 
 def test_read_only_auto_approval_can_be_turned_off(bridge):
     bridge.auto_read_only = False
+    requests = []
+    bridge.permission_requested.connect(lambda rid, t, d: requests.append((rid, t, d)), Qt.DirectConnection)
     fut = asyncio.run_coroutine_threadsafe(
         bridge._ask_permission("Bash", {"command": "free -h"}, NS(tool_use_id="r2", title=None)), bridge._loop
     )
-    with pytest.raises(TimeoutError):
-        fut.result(timeout=STILL_WAITING_S)  # asks the user
+    waits_for_the_user(fut, requests)  # asks the user
     bridge.answer_permission("r2", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
 
@@ -149,6 +137,87 @@ def test_modes_that_do_not_ask_are_left_alone(bridge, mode):
     assert hook_decision(bridge, mode) is None
 
 
+# The session's .claude/ and .mcp.json are loaded by the CLI and run commands of their own: Claude cannot write them.
+MODES = ["default", "acceptEdits", "plan", "dontAsk", "auto", "bypassPermissions", None]
+
+
+def file_hook(b, session, tool, tool_input, mode="default", cwd=None):
+    data = {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd or session)}
+    data |= {"permission_mode": mode} if mode else {}
+    out = asyncio.run_coroutine_threadsafe(b._protect_session(data, "t1", {}), b._loop).result(timeout=2)
+    return out.get("hookSpecificOutput", {}).get("permissionDecision")
+
+
+@pytest.fixture
+def session(monkeypatch, tmp_path):
+    folder = tmp_path / "session"
+    (folder / ".claude/skills").mkdir(parents=True)
+    monkeypatch.setattr(bridge_mod, "SESSION_DIR", folder)
+    return folder
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    ("tool", "field", "name"),
+    [
+        ("Write", "file_path", ".claude/settings.json"),
+        ("Edit", "file_path", ".claude/settings.local.json"),
+        ("MultiEdit", "file_path", ".claude/hooks/x.sh"),
+        ("Write", "file_path", ".mcp.json"),
+        ("NotebookEdit", "notebook_path", ".claude/settings.json"),
+        ("Write", "file_path", ".CLAUDE/Settings.json"),
+        ("Write", "file_path", ".claude/skills/../settings.json"),
+        ("Write", "file_path", "notas/../.mcp.json"),
+    ],
+)
+def test_the_session_configuration_cannot_be_written_in_any_mode(bridge, session, tool, field, name, mode):
+    absolute = str(session / name)
+    assert file_hook(bridge, session, tool, {field: absolute}, mode) == "deny"
+    assert file_hook(bridge, session, tool, {field: name}, mode) == "deny"  # relative: from the session
+
+
+def test_a_relative_path_counts_from_where_the_cli_shell_is(bridge, session):
+    assert file_hook(bridge, session, "Write", {"file_path": "settings.json"}, cwd=session / ".claude") == "deny"
+    assert file_hook(bridge, session, "Write", {"file_path": "settings.json"}, cwd=session) is None
+
+
+def test_a_link_into_the_configuration_is_followed(bridge, session):
+    (session / ".claude/settings.json").write_text("{}")
+    (session / "atajo.json").symlink_to(session / ".claude/settings.json")
+    (session / ".claude/skills/atajo").symlink_to(session / ".claude/settings.json")
+    assert file_hook(bridge, session, "Write", {"file_path": str(session / "atajo.json")}) == "deny"
+    assert file_hook(bridge, session, "Write", {"file_path": str(session / ".claude/skills/atajo")}) == "deny"
+
+
+@pytest.mark.parametrize(
+    "name", [".claude/skills/diagnostico/SKILL.md", "notas.md", "src/main.py", ".claude.json", "mcp.json", ".mcpx.json"]
+)
+def test_everything_else_in_the_session_is_not_stopped(bridge, session, name):
+    assert file_hook(bridge, session, "Write", {"file_path": str(session / name)}, "default") is None
+    assert file_hook(bridge, session, "Write", {"file_path": name}, "bypassPermissions") is None
+
+
+def test_files_outside_the_session_are_not_stopped(bridge, session, tmp_path):
+    other = tmp_path / "otro/.claude/settings.json"  # the .claude of another project is not the session's
+    assert file_hook(bridge, session, "Write", {"file_path": str(other)}) is None
+    assert file_hook(bridge, session, "Write", {}) is None
+    assert file_hook(bridge, session, "Write", {"file_path": None}) is None
+
+
+def test_a_skill_that_is_a_link_into_the_users_folder_can_still_be_edited(bridge, session, tmp_path):
+    mine = tmp_path / "mias/recetas"
+    mine.mkdir(parents=True)
+    (session / ".claude/skills/recetas").symlink_to(mine, target_is_directory=True)
+    path = str(session / ".claude/skills/recetas/SKILL.md")
+    assert file_hook(bridge, session, "Edit", {"file_path": path}) is None
+
+
+def test_the_denial_tells_claude_what_to_do(bridge, session):
+    data = {"tool_name": "Write", "tool_input": {"file_path": str(session / ".mcp.json")}}
+    out = asyncio.run_coroutine_threadsafe(bridge._protect_session(data, "t", {}), bridge._loop).result(timeout=2)
+    assert "dile a" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
 # ------------------------------------------------------------ Claude's own tools to see the desktop
 LOOK = "mcp__panel__look_at_screen"
 CONTEXT = "mcp__panel__active_context"
@@ -162,7 +231,12 @@ def start(b, tool_name, tool_input=None):
     return fut, requests
 
 
-def waits_for_the_user(fut):
+def waits_for_the_user(fut, requests):
+    """The card was asked for (however slow the machine is) and nobody answered for the user.
+
+    Waiting a fixed time and then reading `requests` failed on a slow runner: the card had not been asked for yet.
+    """
+    assert wait_for(lambda: requests, seconds=10), "the card was never asked for"
     with pytest.raises(TimeoutError):
         fut.result(timeout=STILL_WAITING_S)
 
@@ -177,7 +251,7 @@ def test_active_context_asks_when_read_only_is_off(bridge):
     bridge.auto_read_only = False
     bridge.companion = True  # the eye approves captures, not this setting
     fut, requests = start(bridge, CONTEXT)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     assert requests == [("s1", f"{bridge.provider.name} quiere ver tu escritorio", "Ver qué app tienes delante")]
     bridge.answer_permission("s1", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
@@ -186,7 +260,7 @@ def test_active_context_asks_when_read_only_is_off(bridge):
 def test_looking_at_the_screen_asks_with_companion_off(bridge):
     assert bridge.companion is False and bridge.auto_read_only is True
     fut, requests = start(bridge, LOOK, {"scope": "window"})
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     assert requests == [
         ("s1", f"{bridge.provider.name} quiere ver tu escritorio", "Mirar tu pantalla (ventana activa)")
     ]
@@ -203,8 +277,8 @@ def test_looking_at_the_screen_needs_no_card_in_companion_mode(bridge):
 
 def test_companion_approves_nothing_else(bridge):
     bridge.companion = True
-    fut, _ = start(bridge, "mcp__other__look_at_screen")
-    waits_for_the_user(fut)
+    fut, requests = start(bridge, "mcp__other__look_at_screen")
+    waits_for_the_user(fut, requests)
     bridge.answer_permission("s1", False)
 
 
@@ -393,9 +467,10 @@ def test_the_panel_server_is_not_listed_as_a_connector(bridge):
 
 def test_the_hook_is_registered_for_shell_tools(bridge, monkeypatch, tmp_path):
     monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
-    [matcher] = bridge._options().hooks["PreToolUse"]
+    matcher, files = bridge._options().hooks["PreToolUse"]
     assert matcher.matcher == "Bash|Monitor"
     assert matcher.hooks == [bridge._send_to_app]
+    assert files.matcher == "Write|Edit|MultiEdit|NotebookEdit" and files.hooks == [bridge._protect_session]
 
 
 # ------------------------------------------------------------ Claude's tools to act in other apps
@@ -412,7 +487,7 @@ ACTIONS = [
 @pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
 def test_each_action_asks_with_one_clear_card(bridge, tool, tool_input, card):
     fut, requests = start(bridge, tool, tool_input)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     assert requests == [("s1", f"{bridge.provider.name} quiere actuar en tus apps", card)]
     bridge.answer_permission("s1", True)
     assert isinstance(fut.result(timeout=2), PermissionResultAllow)
@@ -420,8 +495,8 @@ def test_each_action_asks_with_one_clear_card(bridge, tool, tool_input, card):
 
 @pytest.mark.parametrize(("tool", "tool_input", "card"), ACTIONS)
 def test_denying_an_action(bridge, tool, tool_input, card):
-    fut, _ = start(bridge, tool, tool_input)
-    waits_for_the_user(fut)
+    fut, requests = start(bridge, tool, tool_input)
+    waits_for_the_user(fut, requests)
     bridge.answer_permission("s1", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
 
@@ -439,7 +514,7 @@ def test_actions_run_alone_in_auto_and_bypass(bridge, tool, tool_input, card, mo
 def test_the_other_modes_still_ask(bridge, tool, tool_input, card, mode):
     bridge.permission_mode = mode
     fut, requests = start(bridge, tool, tool_input)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     assert len(requests) == 1
     bridge.answer_permission("s1", False)
 
@@ -449,7 +524,7 @@ def test_the_eye_does_not_approve_actions(bridge, tool, tool_input, card):
     bridge.companion = True  # looking is allowed; acting is not
     bridge.auto_read_only = True
     fut, requests = start(bridge, tool, tool_input)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     assert len(requests) == 1
     bridge.answer_permission("s1", False)
 
@@ -457,14 +532,14 @@ def test_the_eye_does_not_approve_actions(bridge, tool, tool_input, card):
 def test_read_only_setting_does_not_approve_actions(bridge):
     assert bridge.auto_read_only is True
     fut, requests = start(bridge, TYPE, {"text": "x"})
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     bridge.answer_permission("s1", False)
     assert len(requests) == 1
 
 
 def test_whatsapp_not_sent_says_so_on_the_card(bridge):
     fut, requests = start(bridge, WHATSAPP, {"contact": "Jimmy", "message": "hola", "send": False})
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     assert requests[0][2] == "Escribir a Jimmy por WhatsApp, sin enviar: «hola»"
     bridge.answer_permission("s1", False)
 
@@ -473,7 +548,7 @@ def test_the_actions_do_not_add_allowed_tools_or_change_the_hook(bridge, monkeyp
     monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
     opts = bridge._options()
     assert opts.allowed_tools == []
-    assert opts.hooks["PreToolUse"][0].matcher == "Bash|Monitor"
+    assert opts.hooks["PreToolUse"][0].matcher == "Bash|Monitor"  # the shell hook is still the first one
 
 
 # ------------------------------------------------------------ crear_skill: asks by itself, in every mode
@@ -510,7 +585,7 @@ def test_creating_a_skill_asks_in_every_mode(bridge, user_skills, mode):
     """Even in Bypass, where the CLI never calls can_use_tool: the card comes from the tool itself."""
     bridge.permission_mode = mode
     fut, requests = create_skill(bridge)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     [(request_id, title, detail)] = requests
     assert title == f"{bridge.provider.name} quiere crear una skill"
     assert "ordenar-fotos" in detail and "Ordenar las fotos" in detail
@@ -526,7 +601,7 @@ def test_creating_a_skill_asks_in_every_mode(bridge, user_skills, mode):
 def test_denying_the_card_of_a_skill_writes_nothing(bridge, user_skills, mode):
     bridge.permission_mode = mode
     fut, requests = create_skill(bridge)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     bridge.answer_permission(requests[0][0], False)
     assert fut.result(timeout=2).get("is_error") is True
     assert not user_skills.exists()
@@ -537,8 +612,8 @@ def test_a_restart_denies_a_skill_that_was_waiting(bridge, user_skills, monkeypa
         return None
 
     monkeypatch.setattr(bridge_mod.ClaudeBridge, "_reconnect", no_reconnect)
-    fut, _requests = create_skill(bridge)
-    waits_for_the_user(fut)
+    fut, requests = create_skill(bridge)
+    waits_for_the_user(fut, requests)
     bridge._restart()
     assert fut.result(timeout=2).get("is_error") is True and not user_skills.exists()
 
@@ -564,7 +639,7 @@ def test_confirm_waits_for_the_users_answer(bridge):
     requests = []
     bridge.permission_requested.connect(lambda rid, t, d: requests.append((rid, t, d)), Qt.DirectConnection)
     fut = asyncio.run_coroutine_threadsafe(bridge.confirm("Título", "Detalle"), bridge._loop)
-    waits_for_the_user(fut)
+    waits_for_the_user(fut, requests)
     [(request_id, title, detail)] = requests
     assert (title, detail) == ("Título", "Detalle")
     bridge.answer_permission(request_id, True)

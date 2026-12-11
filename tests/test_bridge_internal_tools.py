@@ -8,7 +8,7 @@ from claude_agent_sdk import AssistantMessage, StreamEvent, ToolUseBlock
 from PySide6.QtCore import Qt
 
 from claude_panel.core import bridge as bridge_mod
-from claude_panel.core import tools_server
+from conftest import stop_bridge
 
 
 @pytest.fixture
@@ -23,8 +23,7 @@ def bridge(monkeypatch):
     b.tool_used.connect(b.notes.append, Qt.DirectConnection)
     b.activity.connect(b.doing.append, Qt.DirectConnection)
     yield b
-    tools_server.set_cover(None)
-    b._loop.call_soon_threadsafe(b._loop.stop)
+    stop_bridge(b)
 
 
 def handle(b, message):

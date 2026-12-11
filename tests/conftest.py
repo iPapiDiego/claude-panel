@@ -128,6 +128,47 @@ def program(path: Path, body: str) -> str:
     return str(path)
 
 
+def stop_bridge(b) -> None:
+    """Shut down the loop of a ClaudeBridge a test built, and leave nothing of it behind.
+
+    Cancel what is still waiting, stop the loop, wait for its thread and close it: a loop that only gets `stop()`
+    stays open with its thread, and tests that build one each (hundreds) pile them up. The module-level hooks of
+    core/tools_server.py point at the newest bridge: a test must not leave them pointing at a dead one.
+    """
+    import asyncio
+
+    from claude_panel.core import tools_server
+
+    loop = b._loop
+
+    async def drain():
+        for _ in range(3):
+            await asyncio.sleep(0)  # the answers the test gave reach their coroutines
+        for task in asyncio.all_tasks():
+            if task is not asyncio.current_task():
+                task.cancel()
+        await asyncio.sleep(0)
+
+    try:
+        b._connection.result(2)  # the constructor's _connect must have run before the loop stops
+    except Exception:  # noqa: BLE001 - a test that replaced _submit has no real future
+        pass
+    if loop.is_running():
+        try:
+            asyncio.run_coroutine_threadsafe(drain(), loop).result(2)
+        except Exception:  # noqa: BLE001 - whatever the test left, the loop stops anyway
+            pass
+        loop.call_soon_threadsafe(loop.stop)
+    thread = getattr(b, "_thread", None)
+    if thread is not None:
+        thread.join(5)
+    if not loop.is_running():
+        loop.close()
+    tools_server.set_host(None)
+    tools_server.set_cover(None)
+    tools_server.set_vision(None)
+
+
 def wait_for(condition, seconds=5.0):
     """Run Qt's events until `condition` holds (or the time runs out); returns its last value."""
     from PySide6.QtCore import QCoreApplication

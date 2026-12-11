@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from claude_panel.core import bridge as bridge_mod
 from claude_panel.core import memory_review, providers
 from claude_panel.system import claude_auth
-from conftest import wait_for
+from conftest import stop_bridge, wait_for
 
 KEY = "sk-test-0123456789"
 
@@ -54,7 +54,7 @@ def make(monkeypatch, tmp_path, keychain):
 
     yield build
     for b in built:
-        b._loop.call_soon_threadsafe(b._loop.stop)
+        stop_bridge(b)
 
 
 def settle(b):

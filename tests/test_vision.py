@@ -10,6 +10,7 @@ from claude_panel.ui.components import limitations_dialog
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.views.settings_view import SettingsView
+from conftest import stop_bridge
 from test_memory_window import make_window, notes  # noqa: F401 - the fixture
 
 KEY = "sk-test-0123456789"
@@ -170,8 +171,7 @@ def test_the_bridge_tells_the_tools_whether_the_model_sees(monkeypatch):
         b.model = "deepseek-flash"
         assert tools_server._sees_images() is True  # asked on every call
     finally:
-        b._loop.call_soon_threadsafe(b._loop.stop)
-        tools_server.set_vision(None)
+        stop_bridge(b)
 
 
 # ------------------------------------------------------------ the dialog before using a provider

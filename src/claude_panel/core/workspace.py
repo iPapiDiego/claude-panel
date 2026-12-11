@@ -1,6 +1,8 @@
 """Folders the assistant can work in, folders it must ignore, and the skills it loads."""
 
+import os
 import re
+import stat
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
@@ -147,3 +149,50 @@ def link_skills(
         if link.is_symlink():  # a real folder with that name is the user's: not counted
             linked.append(name)
     return sorted(linked)
+
+
+def is_protected_session_path(path: str, session_dir: Path, cwd: str | None = None) -> bool:
+    """Whether writing this file would change what the CLI loads from the session as configuration.
+
+    That is `SESSION/.claude/` (settings with hooks, agents, commands…) except `skills/`, and `SESSION/.mcp.json`
+    (servers the CLI starts). Both run commands of their own, with no permission card. Relative paths count from the
+    session and from `cwd` (where the CLI's shell is); links are followed, and the case is ignored (macOS). A file in
+    `skills/` with more than one hard link could be `settings.json` under another name (`realpath` cannot see it): it
+    counts as protected. A path that cannot be read (a NUL, `~nobody`) is denied: the safe answer.
+    """
+    if not isinstance(path, str) or not path.strip():
+        return False
+    try:
+        return _is_protected(path, session_dir, cwd)
+    except (ValueError, RuntimeError, OSError):
+        return True
+
+
+def _is_protected(path: str, session_dir: Path, cwd: str | None) -> bool:
+    raw = Path(path).expanduser()
+    joined = [raw] if raw.is_absolute() else [Path(base) / raw for base in (session_dir, cwd) if base]
+    found = [Path(f(p)) for p in joined for f in (os.path.abspath, os.path.realpath)]
+    candidates = {str(c).lower(): c for c in found}
+    for root in {Path(os.path.abspath(session_dir)), Path(os.path.realpath(session_dir))}:
+        config_dir = str(root / ".claude").lower()
+        skills_dir = str(root / ".claude" / "skills").lower()
+        mcp_file = str(root / ".mcp.json").lower()
+        for lowered, original in candidates.items():
+            if lowered in (mcp_file, config_dir):
+                return True
+            if not lowered.startswith(config_dir + os.sep):
+                continue
+            if not (lowered == skills_dir or lowered.startswith(skills_dir + os.sep)):
+                return True
+            if _hard_linked(original):
+                return True
+    return False
+
+
+def _hard_linked(path: Path) -> bool:
+    """An existing regular file with more than one name."""
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink > 1

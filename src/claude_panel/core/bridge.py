@@ -81,7 +81,7 @@ from claude_panel.core.tools import (
     with_context,
 )
 from claude_panel.core.usage import Tokens, calculated_context, context_gauge, rate_limit_gauges
-from claude_panel.core.workspace import extra_dirs, link_skills, read_remote_mounts
+from claude_panel.core.workspace import extra_dirs, is_protected_session_path, link_skills, read_remote_mounts
 from claude_panel.system import secrets
 
 # One JSON line from the CLI can carry a capture (the SDK's default is 1 MB and ends the session)
@@ -96,6 +96,8 @@ _API_ERRORS = {
     "server_error": 500,
 }
 HIDE_TIMEOUT_S = 2.0  # most that a capture waits for the panel to get out of the way
+STOP_DRAIN_S = 10.0  # most that the rest of a stopped turn is waited for: then the CLI is dropped (see _read_turn)
+STOP_POLL_S = 0.25  # how often a turn waiting for the CLI looks at «Detener» and at a chat that was left behind
 
 
 class ClaudeBridge(QObject):
@@ -152,12 +154,15 @@ class ClaudeBridge(QObject):
         self._error_hint: int | None = (
             None  # the HTTP status the CLI named for the last API error (AssistantMessage.error)
         )
+        self._connections = asyncio.Lock()  # one connect, reconnect or suspend at a time (see _connect_alone)
+        self._interrupt_failed = -1  # the value of `_stops` whose `interrupt()` failed: nothing to wait for then
         self._stops = 0  # +1 on «Detener»: a message still preparing (desktop context, connecting) is dropped
         self._hidden: asyncio.Future | None = None  # the window's answer to capture_privacy(True, …)
         self.suspended = False
         self._loop = asyncio.new_event_loop()
-        threading.Thread(target=self._loop.run_forever, daemon=True).start()
-        self._connection: Future = self._submit(self._connect())
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._thread.start()
+        self._connection: Future = self._submit(self._connect_alone())
         tools_server.set_cover(self)
         tools_server.set_host(self)
         tools_server.set_vision(self.sees_images)
@@ -174,7 +179,13 @@ class ClaudeBridge(QObject):
     def stop(self) -> None:
         self._stops += 1  # also while the message is not with the CLI yet: _turn sees it and gives up
         if self._client:
-            self._submit(self._client.interrupt())
+            stops = self._stops
+            self._submit(self._client.interrupt()).add_done_callback(lambda fut: self._interrupted(fut, stops))
+
+    def _interrupted(self, fut: Future, stops: int) -> None:
+        """The CLI did not take the interrupt: the rest of the turn may never come, so do not wait for it."""
+        if fut.cancelled() or fut.exception() is not None:
+            self._interrupt_failed = stops
 
     def set_model(self, model: str) -> None:
         previous, self.model = self.model, model
@@ -269,7 +280,7 @@ class ClaudeBridge(QObject):
         """Reconnect in the background after `suspend()` (e.g. when the window shows)."""
         if self.suspended:
             self.suspended = False
-            self._connection = self._submit(self._connect())
+            self._connection = self._submit(self._connect_alone())
 
     def close(self) -> None:
         if self._client:
@@ -380,37 +391,61 @@ class ClaudeBridge(QObject):
             max_buffer_size=MAX_MESSAGE_BYTES,
             mcp_servers={PANEL_SERVER: tools_server.create_server()},
             can_use_tool=self._ask_permission,
-            hooks={"PreToolUse": [HookMatcher(matcher="Bash|Monitor", hooks=[self._send_to_app])]},
+            hooks={
+                "PreToolUse": [
+                    HookMatcher(matcher="Bash|Monitor", hooks=[self._send_to_app]),
+                    HookMatcher(matcher="Write|Edit|MultiEdit|NotebookEdit", hooks=[self._protect_session]),
+                ]
+            },
             disallowed_tools=[] if self.capabilities().web_search else ["WebSearch"],
         )
 
+    async def _connect_alone(self) -> None:
+        """`_connect` on its own: after whatever connect, reconnect or suspend is still running."""
+        async with self._connections:
+            await self._connect()
+
     async def _connect(self) -> None:
+        """Start the CLI. Runs with `_connections` held (by `_connect_alone` or `_reconnect`).
+
+        A second connection racing this one would leave a CLI process (~150 MB) that nobody disconnects.
+        """
+        generation = self._conversation  # the chat this connection is for
         self.suspended = False
+        client: ClaudeSDKClient | None = None
         try:
             await asyncio.to_thread(self._require_key)
             client = ClaudeSDKClient(options=self._options())
             await client.connect()
+            if self._client is not None or generation != self._conversation:
+                await self._disconnect(client)  # one is already there, or the chat/provider was left behind
+                return
             self._client = client  # only after a successful connect
             self.ready.emit()
             if self.session_id:
                 await self._emit_context()
         except Exception as e:  # noqa: BLE001 - shown to the user
-            self.finished.emit(f"No pude iniciar {self.provider.name}: {self._friendly(str(e))}")
+            if client is not None:
+                await self._disconnect(client)  # `connect()` may fail with the CLI process already started
+            if generation == self._conversation:  # not the failure of a provider or chat that was left behind
+                self.finished.emit(f"No pude iniciar {self.provider.name}: {self._friendly(str(e))}")
 
-    async def _reconnect(self) -> None:
-        if self._client:
-            try:
-                await self._client.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
-            self._client = None
-        await self._connect()
-
-    async def _suspend(self) -> None:
-        client, self._client = self._client, None  # a turn started meanwhile reconnects
+    @staticmethod
+    async def _disconnect(client: ClaudeSDKClient | None) -> None:
         if client:
             with contextlib.suppress(Exception):
                 await client.disconnect()
+
+    async def _reconnect(self) -> None:
+        async with self._connections:
+            client, self._client = self._client, None
+            await self._disconnect(client)
+            await self._connect()
+
+    async def _suspend(self) -> None:
+        async with self._connections:
+            client, self._client = self._client, None  # a turn started meanwhile reconnects
+            await self._disconnect(client)
 
     def _restart(self) -> None:
         for fut in list(self._pending.values()):  # deny anything still waiting
@@ -420,8 +455,10 @@ class ClaudeBridge(QObject):
 
     async def _ready_client(self) -> ClaudeSDKClient | None:
         await asyncio.wrap_future(self._connection)
-        if self._client is None:  # first connect failed: retry once
-            self._connection = self._submit(self._connect())
+        async with self._connections:  # a suspend asked for just before runs first: then the client is gone
+            pass
+        if self._client is None:  # first connect failed, or it was suspended: connect again
+            self._connection = self._submit(self._connect_alone())
             await asyncio.wrap_future(self._connection)
         return self._client
 
@@ -432,6 +469,28 @@ class ClaudeBridge(QObject):
         if data.get("permission_mode") in ("auto", BYPASS_MODE):  # the user chose not to be asked
             return {}
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}}
+
+    async def _protect_session(self, data, tool_use_id, context):
+        """PreToolUse for the tools that write files: the session's `.claude/` (hooks, agents) and `.mcp.json` run
+        commands of their own, outside `_ask_permission`, so no write to them is allowed in any mode.
+
+        Denied rather than asked: in Bypass the CLI never calls `can_use_tool` (the SDK says so: the callback is
+        not consulted), and in Auto and «Aceptar ediciones» it approves edits by itself.
+        """
+        tool_input = data.get("tool_input") or {}
+        path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+        if not is_protected_session_path(path, SESSION_DIR, data.get("cwd")):
+            return {}
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    "Claude Panel no deja cambiar los ajustes de su propia sesión (.claude/ ni .mcp.json, salvo las "
+                    f"skills): si hace falta, dile a {USER_NAME} que lo haga él."
+                ),
+            }
+        }
 
     def assistant_name(self) -> str:
         """Who answers (the active provider): the cards the panel's own tools ask say «<name> quiere…»."""
@@ -535,16 +594,55 @@ class ClaudeBridge(QObject):
                 await client.query(stream())
             else:
                 await client.query(text)
-            if self._dropped(conversation, stops):  # «Nuevo chat» / another provider while it was sent
+            if conversation != self._conversation:  # «Nuevo chat» / another provider while it was sent
                 return
-            self.turn_started.emit()
-            async for msg in client.receive_response():
-                if self._dropped(conversation, stops) or client is not self._client:
-                    return  # a message of a chat or a CLI that is no longer the current one
-                await self._handle(msg, conversation)
+            if stops == self._stops:
+                self.turn_started.emit()
+            # «Detener» while it was being sent still leaves the CLI answering: that answer is read and thrown away
+            await self._read_turn(client, conversation, stops)
         except Exception as e:  # noqa: BLE001 - shown to the user
             if conversation == self._conversation:  # not the error of a chat/provider that was left behind
                 self.finished.emit(f"Error: {self._friendly(str(e))}")
+
+    async def _read_turn(self, client: ClaudeSDKClient, conversation: int, stops: int) -> None:
+        """Handle the messages of the turn until its ResultMessage.
+
+        After «Detener» the CLI still sends the rest of the turn and its ResultMessage: they are read and thrown away,
+        because left in the stream the next turn would start with them. The stream only ends with a ResultMessage,
+        so that wait has a limit (`STOP_DRAIN_S`, at once if `interrupt()` failed): then the CLI is disconnected (the
+        next turn connects again) and the turn ends. A stopped turn ends with `finished("")`, once.
+        """
+        stream = client.receive_response().__aiter__()
+        result_handled = False
+        stopped_at: float | None = None
+        while True:
+            pending = asyncio.ensure_future(stream.__anext__())
+            while True:
+                if conversation != self._conversation or client is not self._client:
+                    pending.cancel()
+                    return  # a chat or a CLI that is no longer the current one: its stream goes with it
+                if stops != self._stops:
+                    stopped_at = stopped_at if stopped_at is not None else time.monotonic()
+                    if self._interrupt_failed == self._stops or time.monotonic() - stopped_at > STOP_DRAIN_S:
+                        pending.cancel()
+                        if self._client is client:
+                            self._client = None  # the next turn connects again
+                        await self._disconnect(client)
+                        self.finished.emit("")
+                        return
+                if pending.done():
+                    break
+                await asyncio.wait({pending}, timeout=STOP_POLL_S)
+            try:
+                msg = pending.result()
+            except StopAsyncIteration:
+                break
+            if stops != self._stops:
+                continue  # thrown away
+            await self._handle(msg, conversation)
+            result_handled = result_handled or isinstance(msg, ResultMessage)
+        if stops != self._stops and not result_handled and conversation == self._conversation:
+            self.finished.emit("")  # the stopped turn is over now: the window leaves «trabajando», once
 
     async def _handle(self, msg, conversation: int | None = None) -> None:
         """Handle one message of a turn. `conversation` is the turn's generation: a message of a chat that was left

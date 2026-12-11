@@ -24,6 +24,7 @@ from claude_panel.theme import palette
 from claude_panel.ui import window
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.usage import UsageBar, UsageStrip
+from conftest import stop_bridge
 from test_key_check import server  # noqa: F401 - the fixture
 from test_memory_window import make_window  # noqa: F401 - the fixture
 
@@ -157,18 +158,8 @@ def make_bridge(monkeypatch):
         return b
 
     yield build
-
-    async def drain():
-        for _ in range(3):
-            await asyncio.sleep(0)
-        for task in asyncio.all_tasks():
-            if task is not asyncio.current_task():
-                task.cancel()
-        await asyncio.sleep(0)
-
     for b in made:
-        asyncio.run_coroutine_threadsafe(drain(), b._loop).result(2)
-        b._loop.call_soon_threadsafe(b._loop.stop)
+        stop_bridge(b)
 
 
 def handle(b, message, conversation=None):

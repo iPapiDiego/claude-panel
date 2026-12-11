@@ -15,7 +15,7 @@ from claude_panel.system import active_window, capture, kwin_watch
 from claude_panel.system.active_window import WindowInfo
 from claude_panel.ui import capture_cover
 from claude_panel.ui.capture_cover import CaptureCover
-from conftest import wait_for
+from conftest import stop_bridge, wait_for
 
 
 # ------------------------------------------------------------ pure decisions
@@ -191,8 +191,7 @@ def bridge(monkeypatch):
     b.events = []
     b.capture_privacy.connect(lambda hide, region: b.events.append((hide, region)), Qt.DirectConnection)
     yield b
-    tools_server.set_cover(None)
-    b._loop.call_soon_threadsafe(b._loop.stop)
+    stop_bridge(b)
 
 
 def call(b, coroutine):

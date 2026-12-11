@@ -7,13 +7,14 @@ from claude_panel import config
 from claude_panel.core import workspace
 from claude_panel.core.workspace import (
     extra_dirs,
+    is_protected_session_path,
     link_skills,
     mac_remote_mounts,
     read_remote_mounts,
     remote_mounts,
     steam_library_dirs,
 )
-from conftest import program
+from conftest import program, stop_bridge
 
 VDF = """"libraryfolders"
 {
@@ -167,7 +168,7 @@ def test_session_options_link_the_platform_skills(tmp_path, monkeypatch):
         bridge._options()
         assert set(links(tmp_path / "s")) == MACOS_SKILLS
     finally:
-        bridge._loop.call_soon_threadsafe(bridge._loop.stop)
+        stop_bridge(bridge)
 
 
 def user_skill(root, name, systems=None):
@@ -254,7 +255,7 @@ def test_session_options_link_the_users_skills_and_skip_the_disabled(tmp_path, m
         bridge._options()  # the next chat: the link goes away
         assert "recetas" not in links(tmp_path / "s") and "solo-mac" in links(tmp_path / "s")
     finally:
-        bridge._loop.call_soon_threadsafe(bridge._loop.stop)
+        stop_bridge(bridge)
 
 
 MOUNTS = """/dev/nvme0n1p3 / btrfs rw 0 0
@@ -321,3 +322,112 @@ def test_read_remote_mounts_on_linux(tmp_path):
     (tmp_path / "Library/CloudStorage/x").mkdir(parents=True)  # only looked at on a Mac
     assert read_remote_mounts("linux", tmp_path, mounts) == remote_mounts(MOUNTS)
     assert read_remote_mounts("linux", tmp_path, tmp_path / "missing") == []
+
+
+# ------------------------------------------------------------ what the CLI loads from the session
+def session_folder(tmp_path):
+    session = tmp_path / "session"
+    (session / ".claude/skills").mkdir(parents=True)
+    (session / ".claude/settings.json").write_text("{}")
+    (session / ".mcp.json").write_text("{}")
+    return session
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/hooks/x.sh",
+        ".claude/skills/../settings.json",
+        ".claude/./settings.json",
+        "./.claude/settings.json",
+        "notas/../.mcp.json",
+        ".mcp.json",
+        ".CLAUDE/SETTINGS.JSON",
+    ],
+)
+def test_a_write_to_the_session_configuration_is_protected(tmp_path, path):
+    session = session_folder(tmp_path)
+    assert is_protected_session_path(path, session)
+    assert is_protected_session_path(str(session / path), session)
+
+
+@pytest.mark.parametrize("path", [".claude", ".mcp.json"])
+def test_the_absolute_spellings_are_protected_too(tmp_path, path):
+    session = session_folder(tmp_path)
+    assert is_protected_session_path(str(session / path), session)
+    assert is_protected_session_path("/./" + str(session / path).lstrip("/"), session)
+    assert is_protected_session_path("//" + str(session / path).lstrip("/"), session)
+
+
+def test_relative_paths_count_from_the_session_and_the_shell(tmp_path):
+    session = session_folder(tmp_path)
+    assert is_protected_session_path("settings.json", session, str(session / ".claude"))
+    assert not is_protected_session_path("settings.json", session, str(session))
+    assert not is_protected_session_path("settings.json", session, str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "path", [".claude/skills/x/SKILL.md", "notas.md", "notas/.mcp.json", ".claude.json", "mcp.json"]
+)
+def test_the_rest_of_the_session_is_not_stopped(tmp_path, path):
+    session = session_folder(tmp_path)
+    assert not is_protected_session_path(path, session)
+    assert not is_protected_session_path(str(session / path), session)
+
+
+def test_everything_outside_the_session_is_not_stopped(tmp_path):
+    session = session_folder(tmp_path)
+    assert not is_protected_session_path(str(tmp_path / "otro/.claude/settings.json"), session)
+
+
+def test_a_link_into_the_configuration_is_followed(tmp_path):
+    session = session_folder(tmp_path)
+    shortcut = session / "atajo"
+    shortcut.symlink_to(session / ".claude/settings.json")
+    assert is_protected_session_path(str(shortcut), session)
+    config_link = session / ".claude/skills/cfg"
+    config_link.symlink_to(session / ".claude", target_is_directory=True)
+    assert is_protected_session_path(str(config_link / "settings.json"), session)
+
+
+def test_a_users_skill_that_is_a_link_is_not_stopped(tmp_path):
+    session = session_folder(tmp_path)
+    mine = tmp_path / "mias/recetas"
+    mine.mkdir(parents=True)
+    (session / ".claude/skills/recetas").symlink_to(mine, target_is_directory=True)
+    assert not is_protected_session_path(str(session / ".claude/skills/recetas/SKILL.md"), session)
+
+
+def test_a_broken_or_looping_link_does_not_raise(tmp_path):
+    session = session_folder(tmp_path)
+    (session / "roto").symlink_to(tmp_path / "no-existe")
+    (session / "bucle").symlink_to(session / "bucle")
+    assert not is_protected_session_path(str(session / "roto"), session)
+    assert not is_protected_session_path(str(session / "bucle"), session)
+
+
+@pytest.mark.parametrize("path", ["\0", ".claude/\0x", "notas/\0", "~usuario-que-no-existe-xyz/.claude/settings.json"])
+def test_a_path_that_cannot_be_read_does_not_raise_and_is_denied(tmp_path, path):
+    session = session_folder(tmp_path)
+    assert is_protected_session_path(path, session) is True  # the safe answer, not an opaque error
+
+
+def test_a_hard_link_to_the_settings_inside_skills_is_protected(tmp_path):
+    session = session_folder(tmp_path)
+    hard = session / ".claude/skills/hard.json"
+    hard.hardlink_to(session / ".claude/settings.json")
+    assert is_protected_session_path(str(hard), session)
+    mcp = session / ".claude/skills/otro.json"
+    mcp.hardlink_to(session / ".mcp.json")
+    assert is_protected_session_path(str(mcp), session)
+
+
+def test_a_plain_file_in_skills_is_not_protected_even_if_it_exists(tmp_path):
+    session = session_folder(tmp_path)
+    skill = session / ".claude/skills/mia/SKILL.md"
+    skill.parent.mkdir()
+    skill.write_text("---\nname: mia\n---\n")
+    assert not is_protected_session_path(str(skill), session)
+    assert not is_protected_session_path(str(session / ".claude/skills/nueva/SKILL.md"), session)  # does not exist yet

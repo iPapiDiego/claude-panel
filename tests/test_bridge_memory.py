@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from claude_panel.core import bridge as bridge_mod
 from claude_panel.core import memory_review, tools_server
 from claude_panel.core.memory import MemoryStore
+from conftest import stop_bridge
 
 CONSULT = "mcp__panel__consultar_memoria"
 
@@ -25,8 +26,7 @@ def bridge(monkeypatch, tmp_path):
     b = bridge_mod.ClaudeBridge("haiku", "low")
     b.memory = MemoryStore(tmp_path / "memoria.json")
     yield b
-    b._connection.result(2)  # let the loop run (and await) the _connect of the constructor before it stops
-    b._loop.call_soon_threadsafe(b._loop.stop)
+    stop_bridge(b)
 
 
 def learn(b, *ops):
