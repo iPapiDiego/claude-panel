@@ -50,4 +50,6 @@ jobs:
         if: runner.os == 'Linux'
         run: uv pip install pyside6
       # -m "": also the slow tests, which the everyday run skips
-      - run: uv run --no-sync pytest -q -m ""
+      # -v names each test before it runs and --fulltrace skips the traceback filter: if one hangs (macOS did),
+      # the log says which one and what failed.
+      - run: uv run --no-sync pytest -m "" -v --fulltrace
