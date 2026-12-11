@@ -594,3 +594,45 @@ def test_an_array_that_may_be_empty_is_expanded_the_way_bash_3_2_accepts():
     script = (config.ROOT / "scripts" / "install" / "linux.sh").read_text(encoding="utf-8")
     assert '"${ORDERED[@]}"; do' not in script
     assert '${ORDERED[@]+"${ORDERED[@]}"}' in script
+
+
+def fake_venv_python(desktop, exit_code: int = 0) -> Path:
+    """venv/bin/python that writes down it was called (and the code it was given) and ends with `exit_code`."""
+    code = desktop.repo.parent / "keys-code.py"
+    return Path(
+        program(
+            desktop.repo / "venv" / "bin" / "python",
+            f'echo "venv-python $1" >> "{desktop.log}"\nprintf "%s" "$3" > "{code}"\nexit {exit_code}',
+        )
+    )
+
+
+def test_linux_purge_forgets_the_provider_keys_before_removing_the_venv(desktop):
+    fake_venv_python(desktop)
+    out = desktop.uninstall("--purge-data")
+    assert out.returncode == 0 and out.stderr == "", out.stdout + out.stderr
+    assert "venv-python -I" in desktop.calls() and not (desktop.repo / "venv").exists()
+    code = (desktop.repo.parent / "keys-code.py").read_text()
+    assert "secrets.delete_key(provider.id)" in code and "uses_key" in code
+    assert "keys de los proveedores borradas" in out.stdout
+
+
+def test_linux_uninstall_without_purge_leaves_the_keys(desktop):
+    fake_venv_python(desktop)
+    assert desktop.uninstall().returncode == 0
+    assert "venv-python" not in desktop.calls()
+
+
+def test_linux_purge_says_so_when_a_key_cannot_be_deleted(desktop):
+    fake_venv_python(desktop, exit_code=1)  # a locked keychain
+    out = desktop.uninstall("--purge-data")
+    assert out.returncode == 0 and not (desktop.repo / "venv").exists()  # the rest goes on
+    assert "No pude borrar las keys" in out.stdout and "llavero" in out.stdout
+
+
+def test_linux_purge_without_a_venv_warns_that_the_keys_stay(desktop):
+    shutil.rmtree(desktop.repo / "venv")
+    out = desktop.uninstall("--purge-data")
+    assert out.returncode == 0 and out.stderr == "", out.stdout + out.stderr
+    assert "No hay venv" in out.stdout and "llavero" in out.stdout
+    assert not any(path.exists() for path in desktop.data)

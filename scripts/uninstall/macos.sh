@@ -15,6 +15,7 @@ DATA=(
 )
 
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '  ! %s\n' "$*"; }
 
 PURGE=no
 for arg in "$@"; do
@@ -25,6 +26,33 @@ for arg in "$@"; do
        if [ "$arg" = -h ] || [ "$arg" = --help ]; then exit 0; else exit 2; fi ;;
   esac
 done
+
+# The keys of the providers live in the system keychain, not in the data folders: with --purge-data they go too. They
+# are deleted with the app's own code (venv/bin/python), so this runs before the venv is removed. It never prints a key.
+forget_keys() {
+  local py="$ROOT/venv/bin/python"
+  if [ ! -x "$py" ]; then
+    warn "No hay venv: si guardaste la key de un proveedor, sigue en el llavero (servicio «claude-panel»): bórralas en «Acceso a Llaveros»."
+    return 0
+  fi
+  if "$py" -I -c '
+from claude_panel.core import providers
+from claude_panel.system import secrets
+
+failed = 0
+for provider in providers.PROVIDERS:
+    if provider.uses_key:
+        try:
+            secrets.delete_key(provider.id)
+        except Exception:
+            failed = 1
+raise SystemExit(failed)
+' >/dev/null 2>&1; then
+    ok "keys de los proveedores borradas del llavero"
+  else
+    warn "No pude borrar las keys de los proveedores del llavero (¿está bloqueado?): siguen en él (servicio «claude-panel»): bórralas en «Acceso a Llaveros»."
+  fi
+}
 
 echo "== Quitando claude-panel"
 launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
@@ -41,6 +69,7 @@ if [ -d "$APP" ]; then
     echo "  ! $APP no es de claude-panel: no se toca."
   fi
 fi
+if [ "$PURGE" = yes ]; then forget_keys; fi
 rm -rf "$ROOT/venv"
 rm -f "$LOG"
 TMP="${TMPDIR:-/tmp}"

@@ -32,6 +32,33 @@ for arg in "$@"; do
   esac
 done
 
+# The keys of the providers live in the system keychain, not in the data folders: with --purge-data they go too. They
+# are deleted with the app's own code (venv/bin/python), so this runs before the venv is removed. It never prints a key.
+forget_keys() {
+  local py="$ROOT/venv/bin/python"
+  if [ ! -x "$py" ]; then
+    warn "No hay venv: si guardaste la key de un proveedor, sigue en el llavero (servicio «claude-panel»): bórralas en KWalletManager o en Contraseñas y claves."
+    return 0
+  fi
+  if "$py" -I -c '
+from claude_panel.core import providers
+from claude_panel.system import secrets
+
+failed = 0
+for provider in providers.PROVIDERS:
+    if provider.uses_key:
+        try:
+            secrets.delete_key(provider.id)
+        except Exception:
+            failed = 1
+raise SystemExit(failed)
+' >/dev/null 2>&1; then
+    ok "keys de los proveedores borradas del llavero"
+  else
+    warn "No pude borrar las keys de los proveedores del llavero (¿está bloqueado?): siguen en él (servicio «claude-panel»): bórralas en KWalletManager o en Contraseñas y claves."
+  fi
+}
+
 echo "== Quitando claude-panel"
 PID=$(cat "$PIDF" 2>/dev/null || true)
 # Only if that number is still the app: after a crash it may belong to another program.
@@ -100,6 +127,7 @@ else
   ok "no había regla de ventana de KWin"
 fi
 
+if [ "$PURGE" = yes ]; then forget_keys; fi
 rm -rf "$ROOT/venv"
 ok "venv"
 

@@ -303,3 +303,30 @@ def test_uninstall_leaves_another_app_with_the_same_name(machine):
     (machine.app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.other.app"}))
     out = machine.run("uninstall.sh")
     assert out.returncode == 0 and machine.app.is_dir() and "no es de claude-panel" in out.stdout
+
+
+@mac_only
+@pytest.mark.slow
+def test_purge_forgets_the_provider_keys_before_removing_the_venv(machine):
+    assert machine.run("install.sh").returncode == 0
+    stub(machine.repo / "venv" / "bin" / "python", f'echo "venv-python $1" >> "{machine.log}"\nexit 0\n')
+    out = machine.run("uninstall.sh", "--purge-data")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "venv-python -I" in machine.calls() and not (machine.repo / "venv").exists()
+    assert "keys de los proveedores borradas" in out.stdout
+
+
+@mac_only
+@pytest.mark.slow
+def test_uninstall_without_purge_leaves_the_keys(machine):
+    assert machine.run("install.sh").returncode == 0
+    stub(machine.repo / "venv" / "bin" / "python", f'echo "venv-python $1" >> "{machine.log}"\nexit 0\n')
+    assert machine.run("uninstall.sh").returncode == 0
+    assert "venv-python" not in machine.calls()
+
+
+@mac_only
+@pytest.mark.slow
+def test_purge_without_a_venv_warns_that_the_keys_stay(machine):
+    out = machine.run("uninstall.sh", "--purge-data")
+    assert out.returncode == 0 and "No hay venv" in out.stdout and "llavero" in out.stdout
