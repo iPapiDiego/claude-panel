@@ -351,6 +351,24 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 
 ---
 
+## Versión 1.5.0 · Estrela (2026-12-12)
+
+### [x] Hecho (sin etiqueta ni Release todavía)
+- La app se llama **Estrela** (antes Claude Panel) y tiene icono nuevo; los identificadores internos no cambian.
+- Orbe animado, color violeta fijo y chat más limpio (una sola línea de actividad, sin saltos al escribir ni hueco al
+  agrandar). Animaciones con tope de 60 fps y pausa sin uso (*Ajustes › Ventana*). Arreglado un SIGSEGV intermitente.
+- La asistente se presenta como Estrela y dice con qué proveedor funciona.
+- `pyproject.toml` en 1.5.0, `docs/notas-version/1.5.0.md`, README con capturas de macOS (`scripts/make-screenshots.py`,
+  en `docs/img/`, fuera del `.dmg`), textos del lanzador de Linux e icono en la entrada de inicio automático.
+- El selector «Suscripción» de *Ajustes › Proveedor* ya no sale cortado en macOS (`ElidedCombo` medía sin decimales).
+
+### [ ] Pendiente antes de la etiqueta `v1.5.0`
+- Probar en Linux real (Fedora, KDE Plasma 6).
+- Probar las animaciones en monitores de 144 y 240 Hz.
+- Probar el salto de la 1.0.0 a la 1.5.0 con chats, keys y ajustes reales (con una copia de la app, el cambio del `.app` ya está probado).
+
+---
+
 ## Fase 1 · Asistente de escritorio (prioridad alta)
 
 ### [ ] R1. Acciones rápidas de KDE

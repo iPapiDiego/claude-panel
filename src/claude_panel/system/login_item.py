@@ -86,12 +86,14 @@ def exec_line(root: Path) -> str:
 
 
 def desktop_entry(root: Path, enabled: bool = True) -> str:
+    icon = str(root / "assets" / "estrela-icon.svg").replace("\\", "\\\\")  # a string value: backslashes doubled
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={BUNDLE_APP_NAME}\n"
         f"Comment=Abre {BUNDLE_APP_NAME} oculto al iniciar sesión\n"
         f"Exec={exec_line(root)}\n"
+        f"Icon={icon}\n"
         "Terminal=false\n"
         "NoDisplay=true\n"
         f"X-GNOME-Autostart-enabled={'true' if enabled else 'false'}\n"

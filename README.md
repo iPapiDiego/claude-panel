@@ -1,13 +1,47 @@
 # Estrela
 
+<p align="center"><img src="assets/estrela-icon.svg" width="128" alt="Icono de Estrela: un orbe de luz de colores"></p>
+
 *Estrela* significa «estrella» en portugués y gallego: una luz que te guía en tu PC.
 
-Ventanita de chat con Estrela, tu asistente, para la barra superior de KDE Plasma 6 (Fedora) y la barra de menús de macOS.
-Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso
-(contexto y tokens; «5 h» y «Semana» solo con la suscripción), imágenes / captura de zona, historial y modos de permiso
-(Preguntar, Plan, Aceptar ediciones, Auto, Bypass). Además, [Estrela ve tu pantalla](#estrela-ve-tu-pantalla)
-cuando se lo pides o con el modo acompañar, y puede actuar en tus apps: escribir texto, pulsar atajos y mandar
-un mensaje por WhatsApp (en *Preguntar*, cada acción te muestra antes su tarjeta; ver [Permisos](#permisos)).
+Estrela es una asistente de escritorio en una ventanita de chat: le preguntas o le pides cosas con tus palabras y, por
+defecto, te pide permiso antes de cambiar nada. Es para quien quiere ayuda con su equipo sin tener que saber de comandos.
+Funciona en la barra de menús de macOS (Mac con Apple silicon) y en la barra de KDE Plasma 6 (Fedora, Wayland).
+
+> **Necesitas [Claude Code](https://claude.ai/code) instalado, uses la IA que uses** (Claude, DeepSeek, Kimi, GLM o
+> MiniMax): es el motor de la app. Iniciar sesión en Claude solo hace falta si vas a usar tu suscripción.
+> Cómo instalar: [macOS](#instalar-en-macos) · [Fedora](#instalar-con-el-script-fedora-en-macos-para-desarrollar).
+
+<p align="center"><img src="docs/img/bienvenida.png" width="420" alt="La ventana de Estrela recién abierta: el orbe, «Buenos días, Ana» y la caja para escribir"></p>
+
+<p align="center"><sub>Las capturas de esta página son de macOS, con datos de ejemplo.</sub></p>
+
+## Qué puede hacer
+
+- **Ayudarte con tu equipo:** dudas, ajustes, programas, archivos y diagnóstico.
+- **[Ver tu pantalla](#estrela-ve-tu-pantalla)** cuando se lo pides, o con el ojo encendido.
+- **Actuar en tus apps:** escribir texto, pulsar atajos y mandar un mensaje por WhatsApp.
+- **[Preguntarte antes](#permisos):** cada acción sale en una tarjeta que permites o deniegas.
+- **Usar la IA que elijas:** Claude u [otro proveedor](#proveedores).
+- **Recordar cosas sobre ti,** en una memoria que puedes ver, cambiar y borrar en *Ajustes*.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/img/chat.png" width="420" alt="Un chat: «¿Por qué va lento mi equipo?» y una respuesta con una lista, firmada con el orbe"><br><sub>Respuestas cortas y claras</sub></td>
+    <td align="center" width="50%"><img src="docs/img/trabajando.png" width="420" alt="Estrela trabajando: el orbe junto a la línea que dice qué comando está ejecutando"><br><sub>Mientras trabaja, una línea dice qué está haciendo</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/img/permiso.png" width="420" alt="Tarjeta de permiso para abrir el Monitor de Actividad, con los botones Denegar y Permitir"><br><sub>Antes de actuar, te pide permiso</sub></td>
+    <td align="center" width="50%"><img src="docs/img/proveedores.png" width="420" alt="Ajustes, sección Proveedor: Claude, DeepSeek, Kimi, GLM y MiniMax"><br><sub>Tú eliges la IA en <i>Ajustes › Proveedor</i></sub></td>
+  </tr>
+</table>
+
+### Con más detalle
+
+Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso (contexto; «5 h» y «Semana» con la
+suscripción de Claude, y tokens con los demás), imágenes / captura de zona, historial y modos de permiso
+(Preguntar, Plan, Aceptar ediciones, Auto, Bypass). El orbe de Estrela se mueve mientras trabaja y, en reposo, se para
+tras un rato sin usar la ventana (*Ajustes › Ventana*).
 
 El asistente puede trabajar en toda tu carpeta personal y tus bibliotecas de Steam, pedir
 root con `pkexec` (KDE te pide la contraseña en una ventana) y trae habilidades para KDE,
@@ -15,143 +49,22 @@ paquetes de Fedora, juegos, ProtonDB, diagnóstico y organizar documentos
 ([`templates/skills/`](templates/skills/): `common/`, `linux/` y `macos/`; la sesión ve las
 comunes y las de su sistema). En macOS pide root con la ventana de contraseña del sistema y trae
 habilidades para los ajustes de macOS, Homebrew, diagnóstico y organizar documentos.
-Usa también tus conectores de claude.ai y los MCP que agregues con `claude mcp add --scope user`.
+Usa los MCP que agregues con `claude mcp add --scope user` y, con Claude por suscripción, también tus conectores de claude.ai.
 
 Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC, o, si prefieres, otro [proveedor](#proveedores).
-
-## Proveedores
-
-En *Ajustes > Proveedor* eliges con qué IA habla el chat. **Solo uno a la vez**: al cambiar empieza un chat nuevo (el
-historial de cada chat es de su proveedor). Cambiar nunca cierra tu sesión de Claude ni borra una key.
-
-| Proveedor | Imágenes y ojo | Búsqueda web | Modo Auto | Notas |
-|---|---|---|---|---|
-| **Claude** (suscripción de Claude Code) | sí | sí | sí | No hace falta ninguna key. Es el único con los límites «5 h» y «Semana». |
-| **Claude** (API key) | sí | sí | sí | Gasta de tu saldo de la API. Por probar con key real. |
-| **DeepSeek** | solo con Flash | sí | no | Pro no ve imágenes. |
-| **Kimi** | sí | no | no | |
-| **GLM** | no | no | no | Si tu key es del GLM Coding Plan, sus condiciones pueden no permitir usarla en apps de terceros: usa una key de API. |
-| **MiniMax** | sí | no | no | La key de su Coding Plan es distinta de la de la API. |
-
-Sin imágenes se apagan adjuntar, pegar, capturar y el ojo (el botón queda tachado y el chat lo explica). Los permisos
-(Preguntar, Plan, Aceptar ediciones, Bypass) funcionan igual con todos; *Auto* solo existe con Claude. Antes de usar un
-proveedor la app te muestra lo que no puede hacer.
-
-**Poner una key:** elige el proveedor, pega la key y pulsa **Guardar y probar**: la app hace una petición de un token para
-comprobarla y, si funciona, la guarda, te muestra lo que ese proveedor no puede hacer y lo activa si aceptas. «Borrar key» la quita. Cambiar de proveedor usa la que ya
-guardaste.
-
-**Dónde vive la key:** solo en el **llavero del sistema** (KWallet o Secret Service en Linux, Llavero en macOS), nunca en un
-archivo, en las preferencias, en un registro ni en el entorno de Claude (su `Bash` no puede verla con `printenv`): la CLI la
-pide al llavero cuando la necesita. Sin llavero no se guarda y la app lo dice. En Linux hace falta uno instalado y
-desbloqueado.
-
-**Privacidad:** con un proveedor de terceros, lo que escribes, las imágenes y capturas que mandas, lo que Estrela lee con sus
-herramientas y el resumen de tu memoria automática van a **ese proveedor**, no a la suscripción de Claude, y se rigen por sus
-condiciones y su saldo; con Claude por API key van a la API de Anthropic. El repaso de la memoria usa el proveedor del chat. La app no
-muestra dinero: con otro proveedor ves los tokens del chat y el contexto en lugar de «5 h» y «Semana».
-
-Kimi, GLM y MiniMax están probados con servidores locales; todavía no con una key real. Claude por API key real también está
-por probar.
-
-## Abrir al iniciar sesión
-
-Una casilla en *Ajustes > Inicio* (en la app del `.dmg`, *Ajustes > Aplicación*) y en el menú del icono. Muestra lo que de
-verdad hay en tu equipo y **empieza desactivada** en Linux (la app empaquetada de macOS la activa en el primer arranque). En
-Linux crea `~/.config/autostart/claude-panel.desktop`, que abre la app minimizada (Meta+C o el icono de la bandeja la traen); en
-macOS, el LaunchAgent que la abre oculta. Desmarcarla borra el archivo. Desde el repositorio en macOS hace falta la
-`~/Applications/Estrela.app` que crea el instalador: sin ella la casilla sale apagada y dice por qué.
-
-## Permisos
-
-Por defecto Estrela **pregunta antes de cada acción**. Con el candado de la caja de escritura eliges otro modo:
-Preguntar, Plan (solo lee y te propone un plan), Aceptar ediciones, Auto o Bypass. El modo elegido se recuerda.
-
-**Permiso global (Bypass).** Estrela actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,
-controla otras apps (escribir y enviar mensajes, hacer clic) y mira tu pantalla. Si lee una página, un archivo o un
-mensaje con instrucciones maliciosas, podría seguirlas. Antes de activarlo, una advertencia lo explica y hay que
-marcar «Entiendo los riesgos y los acepto».
-
-- Con «Recordarlo al abrir la app» (marcada por defecto) la app vuelve a arrancar en Bypass y te lo dice en el chat.
-  Sin ella, dura hasta que cierres la app.
-- Para dejarlo, elige «Preguntar» en el candado; para volver a Bypass hay que aceptar la advertencia otra vez.
-- Root sigue pidiendo tu contraseña en la ventana del sistema.
-- Bypass solo quita las preguntas de Estrela: macOS puede seguir pidiendo sus propios permisos (Automatización,
-  Accesibilidad, Grabación de pantalla, acceso a carpetas) la primera vez que haga falta cada uno.
-
-## Estrela ve tu pantalla
-
-Para trabajar juntos en un documento, un código o un ajuste sin pegar capturas a mano. Funciona en macOS y en
-Fedora KDE (Wayland). No graba ni captura de forma continua: solo se captura cuando
-Estrela lo necesita para responderte.
-
-- **Qué app tienes delante:** Estrela puede preguntar la app y el título de la ventana (en macOS, también la carpeta
-  de Finder o la dirección de la pestaña en Safari, Chrome, Brave, Edge y Arc). Es solo texto y no pide permiso,
-  salvo que desactives en Ajustes > Permisos los comandos de solo lectura.
-- **Mirar la pantalla:** pídele «mira mi pantalla» o «¿qué ves aquí?». Captura la ventana que tienes delante (o la
-  pantalla completa si se lo pides; en macOS, la principal) y antes **te muestra la tarjeta de permiso**. Nunca
-  sale el propio panel: si va a salir en la imagen (pantalla completa en macOS; en Fedora, siempre, porque la ventana
-  se recorta de la pantalla), se oculta unos 300 ms durante la captura y vuelve a su sitio sin quitarte el teclado.
-- **Modo acompañar (el ojo de la cabecera):** encendido, cada mensaje lleva en una línea la app, el título y, en
-  macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Estrela puede mirar la
-  pantalla **sin preguntar**.
-  La app recuerda el ojo al reiniciarse: apágalo si vas a tener delante algo que no quieres que vea.
-
-La imagen y el texto viajan al modelo como parte de la conversación, igual que una captura que adjuntes tú, y quedan
-en su historial. El modo de permisos del candado sigue mandando: en Bypass nada pregunta, tampoco esto.
-
-**El permiso de macOS.** Hace falta «Grabación de pantalla»: sin él, Estrela no ve los títulos de las ventanas ni
-puede capturar. En *Ajustes* (de Estrela) > *Ver y actuar* está el estado y el botón **Abrir Ajustes**;
-activa Estrela en *Privacidad y seguridad > Grabación de pantalla y audio del sistema* y vuelve a abrir la
-app. Como no tiene firma de Apple, macOS puede volver a pedirlo después de actualizar, salvo que la versión venga
-con la firma estable (ver abajo). La primera vez que consulte
-la carpeta de Finder o la dirección del navegador, macOS pregunta aparte si Estrela puede controlar esa app.
-
-## Qué permisos pide la app y para qué
-
-Ninguno se pide al instalar: cada uno aparece la primera vez que hace falta. Si lo niegas, solo falla esa función.
-En *Ajustes* (de Estrela) > *Ver y actuar* está el estado de los que se pueden mirar, con un botón para abrir el
-apartado y **Restablecer permisos** si macOS los dejó mal.
-
-### macOS
-
-| Permiso (Ajustes del Sistema > Privacidad y seguridad) | Para qué | Si falta |
-|---|---|---|
-| **Grabación de pantalla y audio del sistema** | Capturar la pantalla o una ventana (`look_at_screen`, la captura de `whatsapp_send`) y leer los títulos de las ventanas. | Estrela no ve títulos ni puede capturar; la herramienta explica cómo concederlo. |
-| **Accesibilidad** | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`), con System Events. | Esas tres herramientas devuelven un error con las instrucciones. |
-| **Automatización** (una vez por app) | Preguntar a Finder, Safari, Chrome, Brave, Edge o Arc la carpeta o la URL que tienes delante, y a System Events para actuar. | Estrela sigue viendo la app y el título, pero no la carpeta ni la URL. |
-| **Contactos** | Buscar el teléfono de un contacto cuando le pides un mensaje de WhatsApp por su nombre. | Hay que dar el teléfono (`phone`) o Estrela lo busca dentro de WhatsApp. |
-| **Archivos y carpetas** (Escritorio, Documentos, Descargas, unidades externas) | Leer y editar tus documentos cuando se lo pides. | macOS pregunta al tocar la carpeta; si dices que no, Estrela no puede abrirla. |
-
-Como la app no tiene firma de Apple, macOS puede volver a pedir Grabación de pantalla y Accesibilidad tras
-actualizar, salvo que la versión venga con la firma estable (`docs/publicar-version.md`). Con el modo Bypass, Estrela
-deja de preguntar, pero macOS sigue pidiendo estos permisos.
-
-### Fedora KDE (Wayland)
-
-No hay ventanas de permisos como en macOS. Lo que sí hace falta:
-
-| Qué | Para qué | Cómo |
-|---|---|---|
-| **`ydotool`** (servicio `ydotoold`) | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`). | *Ajustes > Ver y actuar > Activar*: una sola vez, con la ventana de contraseña del sistema (`pkexec`, nunca `sudo`). Instala el servicio `claude-panel-ydotoold`; para quitarlo, mira «Desinstalar». |
-| **`wl-clipboard`** (`wl-copy` y `wl-paste`) | Pegar texto sin perder lo que tenías copiado. | Lo instala el mismo botón; `scripts/install.sh` avisa si falta. |
-| **Spectacle** y **KWin** | Capturas y saber qué ventana tienes delante. | Vienen con Plasma; no piden nada. |
-
-Sin `ydotool`, Estrela sigue viendo la pantalla y las herramientas de actuar explican qué falta.
 
 ## Instalar en macOS
 
 Lo normal en macOS es la app en un `.dmg`: no hace falta Python, `uv` ni clonar nada.
 Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
 
-1. Instala [Claude Code](https://claude.ai/code) e inicia sesión (una vez) **solo si vas a usar Claude por suscripción**:
+1. Instala [Claude Code](https://claude.ai/code). Es **obligatorio**, también con otro proveedor. Iniciar sesión (una
+   vez) solo hace falta si vas a usar Claude por suscripción; con una key de API, no:
 
    ```bash
    curl -fsSL https://claude.ai/install.sh | bash
-   claude    # dentro: /login, luego /exit
+   claude    # solo para Claude por suscripción: dentro, /login y luego /exit
    ```
-
-   Con una key de API (Claude u otro proveedor) la CLI también es necesaria, pero no hace falta ese login.
 
 2. Descarga `claude-panel-X.Y.Z-arm64.dmg` de [Releases](https://github.com/iPapiDiego/claude-panel/releases/latest),
    ábrelo y **arrastra Estrela a Aplicaciones**. Ábrela desde ahí, no desde el `.dmg`.
@@ -227,8 +140,9 @@ En otro Linux, o sin KDE Plasma, el instalador no toca nada (`--force` lo intent
 ### En Fedora
 
 Se abre con **Meta+C** (o «Estrela» en el menú de aplicaciones). Mientras está abierta, su icono está en la bandeja
-del sistema, como en la barra de menús de macOS: clic para mostrarla u ocultarla, clic derecho para el menú (Nuevo chat,
-Ajustes, Salir). La ✕ solo la oculta; para cerrarla del todo, «Salir» en ese menú.
+del sistema, como en la barra de menús de macOS: clic para mostrarla u ocultarla, clic derecho para el menú (Abrir,
+Nuevo chat, Ajustes…, Abrir al iniciar sesión, Acerca de, Ayuda y Salir). La ✕ solo la oculta; para cerrarla del todo,
+«Salir» en ese menú.
 
 ### En macOS
 
@@ -240,8 +154,8 @@ pedirá permiso para leer esa carpeta. Hasta la 1.0 la app se llamaba «Claude P
 
 - **Abrir:** clic en el icono de la barra de menús, o «Estrela» en Spotlight. Al ocultarla vuelves a la app
   en la que estabas.
-- **Menú del icono** (clic derecho o Ctrl+clic): Abrir, Nuevo chat, Ajustes…, Acerca de, Ayuda y Salir. La app del
-  `.dmg` añade «Buscar actualizaciones…». Desde el repositorio, «Abrir al iniciar sesión» sale también en el menú y en Ajustes > Inicio.
+- **Menú del icono** (clic derecho o Ctrl+clic): Abrir, Nuevo chat, Ajustes…, Abrir al iniciar sesión, Acerca de,
+  Ayuda y Salir. La app del `.dmg` añade «Buscar actualizaciones…».
 - **Atajo de teclado:** en Atajos, un atajo con la acción «Abrir app» → Estrela y una tecla; en Raycast,
   un *Hotkey* para «Estrela». Volver a abrirla muestra u oculta la ventana.
 - **Permisos de macOS:** pulsa «Permitir» cuando pregunte por las notificaciones (hasta entonces los avisos
@@ -251,7 +165,7 @@ pedirá permiso para leer esa carpeta. Hasta la 1.0 la app se llamaba «Claude P
 
 ## Actualizar
 
-La app del `.dmg` se actualiza sola (arriba). Con el script, en los dos sistemas, el instalador se vuelve a correr (respeta tus notas y, en macOS, tu elección de arranque):
+La app del `.dmg` se actualiza desde *Ajustes > Aplicación* (arriba). Con el script, en los dos sistemas, el instalador se vuelve a correr (respeta tus notas y, en macOS, tu elección de arranque):
 
 ```bash
 cd ~/.local/share/claude-panel && git pull && scripts/install.sh
@@ -279,9 +193,131 @@ pkexec /bin/sh -c 'systemctl disable --now claude-panel-ydotoold.service; rm -f 
 
 `ydotool` y `wl-clipboard` (paquetes de `dnf`) se quedan instalados; quítalos con `sudo dnf remove ydotool wl-clipboard` si no los usas para otra cosa.
 
+## Proveedores
+
+En *Ajustes > Proveedor* eliges con qué IA habla el chat. **Solo uno a la vez**: al cambiar empieza un chat nuevo (el
+historial de cada chat es de su proveedor). Cambiar nunca cierra tu sesión de Claude ni borra una key.
+
+| Proveedor | Imágenes y ojo | Búsqueda web | Modo Auto | Notas |
+|---|---|---|---|---|
+| **Claude** (suscripción de Claude Code) | sí | sí | sí | No hace falta ninguna key. Es el único con los límites «5 h» y «Semana». |
+| **Claude** (API key) | sí | sí | sí | Gasta de tu saldo de la API. Por probar con key real. |
+| **DeepSeek** | solo con Flash | sí | no | Pro no ve imágenes. |
+| **Kimi** | sí | no | no | |
+| **GLM** | no | no | no | Si tu key es del GLM Coding Plan, sus condiciones pueden no permitir usarla en apps de terceros: usa una key de API. |
+| **MiniMax** | sí | no | no | La key de su Coding Plan es distinta de la de la API. |
+
+Sin imágenes se apagan adjuntar, pegar, capturar y el ojo (el botón queda tachado y el chat lo explica). Los permisos
+(Preguntar, Plan, Aceptar ediciones, Bypass) funcionan igual con todos; *Auto* solo existe con Claude. Antes de usar un
+proveedor la app te muestra lo que no puede hacer.
+
+**Poner una key:** elige el proveedor, pega la key y pulsa **Guardar y probar**: la app hace una petición de un token para
+comprobarla y, si funciona, la guarda, te muestra lo que ese proveedor no puede hacer y lo activa si aceptas. «Borrar key» la quita. Cambiar de proveedor usa la que ya
+guardaste.
+
+**Dónde vive la key:** solo en el **llavero del sistema** (KWallet o Secret Service en Linux, Llavero en macOS), nunca en un
+archivo, en las preferencias, en un registro ni en el entorno de Claude (su `Bash` no puede verla con `printenv`): la CLI la
+pide al llavero cuando la necesita. Sin llavero no se guarda y la app lo dice. En Linux hace falta uno instalado y
+desbloqueado.
+
+**Privacidad:** con un proveedor de terceros, lo que escribes, las imágenes y capturas que mandas, lo que Estrela lee con sus
+herramientas y el resumen de tu memoria automática van a **ese proveedor**, no a la suscripción de Claude, y se rigen por sus
+condiciones y su saldo; con Claude por API key van a la API de Anthropic. El repaso de la memoria usa el proveedor del chat. La app no
+muestra dinero: con otro proveedor ves los tokens del chat y el contexto en lugar de «5 h» y «Semana».
+
+Kimi, GLM y MiniMax están probados con servidores locales; todavía no con una key real. Claude por API key real también está
+por probar.
+
+## Abrir al iniciar sesión
+
+Una casilla en *Ajustes > Inicio* (en la app del `.dmg`, *Ajustes > Aplicación*) y en el menú del icono. Muestra lo que de
+verdad hay en tu equipo y **empieza desactivada** en Linux (la app empaquetada de macOS la activa en el primer arranque). En
+Linux crea `~/.config/autostart/claude-panel.desktop`, que abre la app minimizada (Meta+C o el icono de la bandeja la traen); en
+macOS, el LaunchAgent que la abre oculta. Desmarcarla borra el archivo. Desde el repositorio en macOS hace falta la
+`~/Applications/Estrela.app` que crea el instalador: sin ella la casilla sale apagada y dice por qué.
+
+## Permisos
+
+Por defecto Estrela **pregunta antes de cada acción** (los comandos que solo leen información, como ver el espacio en
+disco, pasan sin preguntar; se desactiva en *Ajustes > Permisos*). Con el candado de la caja de escritura eliges otro modo:
+Preguntar, Plan (solo lee y te propone un plan), Aceptar ediciones, Auto o Bypass. El modo elegido se recuerda.
+
+**Permiso global (Bypass).** Estrela actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,
+controla otras apps (escribir y enviar mensajes, hacer clic) y mira tu pantalla. Si lee una página, un archivo o un
+mensaje con instrucciones maliciosas, podría seguirlas. Antes de activarlo, una advertencia lo explica y hay que
+marcar «Entiendo los riesgos y los acepto».
+
+- Con «Recordarlo al abrir la app» (marcada por defecto) la app vuelve a arrancar en Bypass: lo ves en el candado, que
+  está en rojo. Sin ella, dura hasta que cierres la app.
+- Crear una skill es lo único que sigue preguntando, también en Bypass.
+- Para dejarlo, elige «Preguntar» en el candado; para volver a Bypass hay que aceptar la advertencia otra vez.
+- Root sigue pidiendo tu contraseña en la ventana del sistema.
+- Bypass solo quita las preguntas de Estrela: macOS puede seguir pidiendo sus propios permisos (Automatización,
+  Accesibilidad, Grabación de pantalla, acceso a carpetas) la primera vez que haga falta cada uno.
+
+## Estrela ve tu pantalla
+
+Para trabajar juntos en un documento, un código o un ajuste sin pegar capturas a mano. Funciona en macOS y en
+Fedora KDE (Wayland). No graba ni captura de forma continua: solo se captura cuando
+Estrela lo necesita para responderte.
+
+- **Qué app tienes delante:** Estrela puede preguntar la app y el título de la ventana (en macOS, también la carpeta
+  de Finder o la dirección de la pestaña en Safari, Chrome, Brave, Edge y Arc). Es solo texto y no pide permiso,
+  salvo que desactives en Ajustes > Permisos los comandos de solo lectura.
+- **Mirar la pantalla:** pídele «mira mi pantalla» o «¿qué ves aquí?». Captura la ventana que tienes delante (o la
+  pantalla completa si se lo pides; en macOS, la principal) y antes **te muestra la tarjeta de permiso**. Nunca
+  sale el propio panel: si va a salir en la imagen (pantalla completa en macOS; en Fedora, siempre, porque la ventana
+  se recorta de la pantalla), se oculta unos 300 ms durante la captura y vuelve a su sitio sin quitarte el teclado.
+- **Modo acompañar (el ojo de la cabecera):** encendido, cada mensaje lleva en una línea la app, el título y, en
+  macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Estrela puede mirar la
+  pantalla **sin preguntar**.
+  La app recuerda el ojo al reiniciarse: apágalo si vas a tener delante algo que no quieres que vea.
+
+La imagen y el texto viajan al modelo como parte de la conversación, igual que una captura que adjuntes tú, y quedan
+en su historial. El modo de permisos del candado sigue mandando: en Bypass nada pregunta, tampoco esto.
+
+**El permiso de macOS.** Hace falta «Grabación de pantalla»: sin él, Estrela no ve los títulos de las ventanas ni
+puede capturar. En *Ajustes* (de Estrela) > *Ver y actuar* está el estado y el botón **Abrir Ajustes**;
+activa Estrela en *Privacidad y seguridad > Grabación de pantalla y audio del sistema* y vuelve a abrir la
+app. Como no tiene firma de Apple, macOS puede volver a pedirlo después de actualizar, salvo que la versión venga
+con la firma estable (ver abajo). La primera vez que consulte
+la carpeta de Finder o la dirección del navegador, macOS pregunta aparte si Estrela puede controlar esa app.
+
+## Qué permisos pide la app y para qué
+
+Ninguno se pide al instalar: cada uno aparece la primera vez que hace falta. Si lo niegas, solo falla esa función.
+En *Ajustes* (de Estrela) > *Ver y actuar* está el estado de los que se pueden mirar, con un botón para abrir el
+apartado y **Restablecer permisos** si macOS los dejó mal.
+
+### macOS
+
+| Permiso (Ajustes del Sistema > Privacidad y seguridad) | Para qué | Si falta |
+|---|---|---|
+| **Grabación de pantalla y audio del sistema** | Capturar la pantalla o una ventana (`look_at_screen`, la captura de `whatsapp_send`) y leer los títulos de las ventanas. | Estrela no ve títulos ni puede capturar; la herramienta explica cómo concederlo. |
+| **Accesibilidad** | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`), con System Events. | Esas tres herramientas devuelven un error con las instrucciones. |
+| **Automatización** (una vez por app) | Preguntar a Finder, Safari, Chrome, Brave, Edge o Arc la carpeta o la URL que tienes delante, y a System Events para actuar. | Estrela sigue viendo la app y el título, pero no la carpeta ni la URL. |
+| **Contactos** | Buscar el teléfono de un contacto cuando le pides un mensaje de WhatsApp por su nombre. | Hay que dar el teléfono (`phone`) o Estrela lo busca dentro de WhatsApp. |
+| **Archivos y carpetas** (Escritorio, Documentos, Descargas, unidades externas) | Leer y editar tus documentos cuando se lo pides. | macOS pregunta al tocar la carpeta; si dices que no, Estrela no puede abrirla. |
+
+Como la app no tiene firma de Apple, macOS puede volver a pedir Grabación de pantalla y Accesibilidad tras
+actualizar, salvo que la versión venga con la firma estable (`docs/publicar-version.md`). Con el modo Bypass, Estrela
+deja de preguntar, pero macOS sigue pidiendo estos permisos.
+
+### Fedora KDE (Wayland)
+
+No hay ventanas de permisos como en macOS. Lo que sí hace falta:
+
+| Qué | Para qué | Cómo |
+|---|---|---|
+| **`ydotool`** (servicio `ydotoold`) | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`). | *Ajustes > Ver y actuar > Activar*: una sola vez, con la ventana de contraseña del sistema (`pkexec`, nunca `sudo`). Instala el servicio `claude-panel-ydotoold`; para quitarlo, mira «Desinstalar». |
+| **`wl-clipboard`** (`wl-copy` y `wl-paste`) | Pegar texto sin perder lo que tenías copiado. | Lo instala el mismo botón; `scripts/install.sh` avisa si falta. |
+| **Spectacle** y **KWin** | Capturas y saber qué ventana tienes delante. | Vienen con Plasma; no piden nada. |
+
+Sin `ydotool`, Estrela sigue viendo la pantalla y las herramientas de actuar explican qué falta.
+
 ## Acerca de y ayuda
 
-En *Ajustes > Acerca de* (Fedora y macOS), y en macOS también desde el menú del icono:
+En *Ajustes > Acerca de* y desde el menú del icono (Fedora y macOS):
 
 - **Acerca de:** versión, autor (Diego AP, iPapiDiego), licencia MIT, el código en GitHub y las versiones de
   Claude Code, del SDK, de Python y de Qt. **Copiar información** las copia para pegarlas donde haga falta.
@@ -298,10 +334,11 @@ En *Ajustes > Acerca de* (Fedora y macOS), y en macOS también desde el menú de
 src/claude_panel/
   core/        lógica: puente con el SDK, uso, imágenes, historial (sin widgets)
   ui/          components/ (piezas), views/ (pantallas), window.py (las une)
-  theme/       colores, iconos y estilo
+  theme/       colores, iconos, estilo y el orbe
   system/      notificaciones, captura y ventana activa
 scripts/       install.sh y uninstall.sh (detectan el sistema; lo de cada uno en install/ y uninstall/),
-               toggle.sh (abrir/ocultar con KWin), build-dmg.sh y claude-panel.spec (el .dmg de macOS)
+               toggle.sh (abrir/ocultar con KWin), build-dmg.sh y claude-panel.spec (el .dmg de macOS),
+               make-screenshots.py (las capturas de docs/img/)
 docs/          arquitectura, componentes, cómo agregar funciones y decisiones
 tests/         pruebas (pytest)
 ```
@@ -315,6 +352,7 @@ uv pip install --python venv/bin/python -e . ruff pytest pytest-timeout
 venv/bin/ruff check src tests scripts && venv/bin/pytest -q    # rápidas
 venv/bin/pytest -q -m ""                                       # todas, como en CI (Linux y macOS)
 scripts/build-dmg.sh                                           # solo macOS: dist/claude-panel-X.Y.Z-arm64.dmg
+venv/bin/python scripts/make-screenshots.py                    # solo macOS (pantalla Retina): rehace docs/img/
 ```
 
 ## Licencia

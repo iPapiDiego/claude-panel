@@ -1,7 +1,7 @@
 [project]
 name = "claude-panel"
-version = "1.0.0"
-description = "Estrela (Portuguese and Galician for «star»): a light that guides you on your PC; a chat window for Claude in the KDE Plasma 6 top panel and the macOS menu bar"
+version = "1.5.0"
+description = "Estrela (Portuguese and Galician for «star»): a desktop assistant for KDE Plasma 6 and macOS"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }

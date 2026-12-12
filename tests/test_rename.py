@@ -26,6 +26,7 @@ OLD_NAME = {
     "docs/arquitectura.md",
     "docs/componentes.md",
     "docs/notas-version/1.0.0.md",  # already published
+    "docs/notas-version/1.5.0.md",  # tells who comes from 1.0.0 that the app was renamed
     "docs/revision-1.0-macos-rendimiento.md",  # its title
 }
 CERTIFICATE = "Claude Panel Self-Signed"

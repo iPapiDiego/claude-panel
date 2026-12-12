@@ -3,7 +3,7 @@
 **Estrela** es el nombre visible de la app (Linux y macOS); los identificadores internos siguen siendo `claude-panel` (paquete `claude_panel`, `BUNDLE_ID`
 `io.github.claudepanel`, `EXECUTABLE`, `config.APP_ID`, carpetas de datos, pid, log, llavero, `claude-panel.desktop`, `resourceClass`, el repo de
 GitHub y los assets del `.dmg`). «Claude Panel» solo queda como `LEGACY_APP_NAME` (`system/bundle.py`) para la transición, el nombre del certificado de firma
-y las notas de versiones ya publicadas. Si «Claude» nombra la IA o el proveedor, se queda.
+y las notas de versiones (las ya publicadas y las que cuentan el cambio de nombre). Si «Claude» nombra la IA o el proveedor, se queda.
 
 Ventana de chat con Claude para la barra superior de KDE Plasma 6 (Fedora, Wayland) y la barra de
 menús de macOS.
