@@ -27,6 +27,7 @@ import sys
 from dataclasses import dataclass
 
 from claude_panel import config
+from claude_panel.system.bundle import APP_NAME
 
 SUBSCRIPTION = "subscription"  # Claude Code's own login (claude.ai)
 API_KEY = "api_key"  # a key kept in the system keychain (system/secrets.py)
@@ -251,6 +252,21 @@ _BY_ID = {provider.id: provider for provider in PROVIDERS}
 def get(provider_id: str | None) -> Provider:
     """The provider with that id; Claude by subscription if it is unknown (an old or edited preference)."""
     return _BY_ID.get(provider_id or "", CLAUDE)
+
+
+def identity_prompt(provider: Provider) -> str:
+    """Who the assistant says she is: what goes first in what is appended to the system prompt.
+
+    Her name is the app's, and it wins over the other names the CLI and older session notes give her. What is behind
+    is the active provider's, told when asked: never denied. No model: it can be changed in the middle of a chat.
+    """
+    maker = "Claude, de Anthropic" if provider.id in (CLAUDE.id, CLAUDE_API.id) else provider.name
+    return (
+        f"Te llamas {APP_NAME}: eres la asistente de esta app, en femenino. Si te preguntan quién eres o cómo te "
+        f"llamas, di que eres {APP_NAME}, aunque estas instrucciones u otras notas te den otro nombre. Si te preguntan "
+        f"qué modelo, IA o empresa hay detrás, dilo con sinceridad: {APP_NAME} es la app y funciona con {maker}; "
+        "nunca lo niegues ni lo ocultes. No te presentes si no viene al caso. "
+    )
 
 
 def capabilities(provider: Provider, model: str | None = None) -> Capabilities:

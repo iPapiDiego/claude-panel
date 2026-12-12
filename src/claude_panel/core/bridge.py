@@ -369,7 +369,7 @@ class ClaudeBridge(QObject):
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
         self.relink_skills()
         ignored = read_remote_mounts(PLATFORM, HOME)  # cloud and network folders: slow, skipped by default
-        append = SYSTEM_PROMPT_APPEND + self._memory_prompt()
+        append = providers.identity_prompt(self.provider) + SYSTEM_PROMPT_APPEND + self._memory_prompt()
         if ignored:
             names = ", ".join(str(p) for p in ignored)
             append += (

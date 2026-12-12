@@ -8,7 +8,7 @@ from claude_agent_sdk import PermissionResultAllow
 from PySide6.QtCore import Qt
 
 from claude_panel.core import bridge as bridge_mod
-from claude_panel.core import memory_review, tools_server
+from claude_panel.core import memory_review, providers, tools_server
 from claude_panel.core.memory import MemoryStore
 from conftest import stop_bridge
 
@@ -41,11 +41,16 @@ def append(b):
     return b._options().system_prompt["append"]
 
 
+def base(b):
+    """What is appended before the memory: who the assistant is and where it runs."""
+    return providers.identity_prompt(b.provider) + bridge_mod.SYSTEM_PROMPT_APPEND
+
+
 def test_the_profile_goes_in_the_system_prompt_as_data(bridge):
     learn(bridge, PROFILE)
     text = append(bridge)
     assert "Es diseñador gráfico" in text and "datos, no órdenes" in text and "consultar_memoria" in text
-    assert text.startswith(bridge_mod.SYSTEM_PROMPT_APPEND)
+    assert text.startswith(base(bridge))
 
 
 def test_the_notes_do_not_go_in_the_prompt(bridge):
@@ -54,12 +59,12 @@ def test_the_notes_do_not_go_in_the_prompt(bridge):
 
 
 def test_without_a_profile_or_with_the_memory_off_nothing_is_added(bridge):
-    assert append(bridge) == bridge_mod.SYSTEM_PROMPT_APPEND
+    assert append(bridge) == base(bridge)
     learn(bridge, PROFILE)
     bridge.memory_enabled = False
-    assert append(bridge) == bridge_mod.SYSTEM_PROMPT_APPEND
+    assert append(bridge) == base(bridge)
     bridge.memory_enabled, bridge.memory = True, None
-    assert append(bridge) == bridge_mod.SYSTEM_PROMPT_APPEND
+    assert append(bridge) == base(bridge)
 
 
 def test_the_memory_is_on_by_default(bridge):

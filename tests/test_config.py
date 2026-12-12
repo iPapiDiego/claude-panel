@@ -67,6 +67,12 @@ def test_session_notes_template(platform):
     assert sum("memoria-por-app" in line for line in text.splitlines()) == 1
 
 
+@pytest.mark.parametrize("platform", ["linux", "macos"])
+def test_session_notes_do_not_present_the_assistant_as_claude(platform):
+    text = (config.ROOT / "templates" / f"session-CLAUDE.{platform}.md").read_text()
+    assert "Estrela" in text and "Claude" not in text
+
+
 def test_macos_session_notes_have_nothing_from_linux():
     text = (config.ROOT / "templates" / "session-CLAUDE.macos.md").read_text()
     for word in ("pkexec", "Plasma", "KDE", "gio trash", "Steam", "Proton", "Fedora"):

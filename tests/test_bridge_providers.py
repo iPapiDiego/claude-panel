@@ -110,6 +110,51 @@ def test_the_macos_shell_is_kept_next_to_the_provider(make, monkeypatch):
     assert json.loads(options.settings)["env"][providers.SHELL_VAR] == "/bin/bash"
 
 
+def identity(maker):
+    return (
+        "Te llamas Estrela: eres la asistente de esta app, en femenino. Si te preguntan quién eres o cómo te "
+        "llamas, di que eres Estrela, aunque estas instrucciones u otras notas te den otro nombre. Si te preguntan "
+        "qué modelo, IA o empresa hay detrás, dilo con sinceridad: Estrela es la app y funciona con "
+        f"{maker}; nunca lo niegues ni lo ocultes. No te presentes si no viene al caso. "
+    )
+
+
+MAKERS = [
+    ("claude", "Claude, de Anthropic"),
+    ("claude-api", "Claude, de Anthropic"),
+    ("deepseek", "DeepSeek"),
+    ("kimi", "Kimi"),
+    ("glm", "GLM"),
+    ("minimax", "MiniMax"),
+]
+
+
+def test_every_provider_has_its_identity_case():
+    assert [provider_id for provider_id, _ in MAKERS] == [p.id for p in providers.PROVIDERS]
+
+
+@pytest.mark.parametrize(("provider_id", "maker"), MAKERS)
+def test_the_prompt_starts_by_saying_who_the_assistant_is(make, monkeypatch, provider_id, maker):
+    monkeypatch.setattr(bridge_mod, "read_remote_mounts", lambda *_: [])  # not the cloud folders of this machine
+    make(provider_id, KEY)
+    append = FakeClient.made[-1].options.system_prompt["append"]
+    assert append.startswith(identity(maker))
+    assert append.removeprefix(identity(maker)).startswith(bridge_mod.SYSTEM_PROMPT_APPEND)
+    if not provider_id.startswith("claude"):
+        assert "Claude" not in identity(maker) and "Anthropic" not in identity(maker)
+        assert "Claude" not in append and "Anthropic" not in append
+
+
+def test_changing_the_provider_reconnects_with_its_identity(make, keychain):
+    b = make()
+    keychain.put("deepseek", KEY)
+    b.set_provider("deepseek", "deepseek-flash", "high")
+    settle(b)
+    old, new = FakeClient.made[-2:]
+    assert old.disconnected and new.options.resume is None
+    assert new.options.system_prompt["append"].startswith(identity("DeepSeek"))
+
+
 def listen(b):
     """The messages the bridge gives the window when something fails."""
     got = []

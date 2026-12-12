@@ -697,6 +697,11 @@ nota existente.
 
 - `add_dirs`: la carpeta personal y las bibliotecas de Steam fuera de ella
   (`core/workspace.py:extra_dirs`, lee `libraryfolders.vdf`).
+Quién es la asistente va al principio de lo que se añade al prompt de sistema (`core/providers.py:identity_prompt`, lo
+compone `ClaudeBridge._options`): se llama Estrela aunque el prompt de la CLI o una nota de sesión antigua le den otro
+nombre (por eso esas notas no se migran), y si le preguntan qué hay detrás nombra al proveedor activo, sin negarlo y sin
+nombrar el modelo, que puede cambiar a mitad del chat.
+
 - Montajes de nube o red (Google Drive con rclone, sshfs, NFS, SMB) se detectan con
   `read_remote_mounts` (ver la tabla de arriba). El prompt le dice a Claude que los ignore
   salvo que el usuario los pida: no se bloquean, solo son lentos.
