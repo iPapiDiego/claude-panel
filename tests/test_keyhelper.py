@@ -203,18 +203,15 @@ def _sse(events):
 
 
 @pytest.mark.slow
-def test_the_real_cli_sends_the_key_from_the_helper_and_its_bash_does_not_see_it(backend_dir, tmp_path):
+def test_the_real_cli_sends_the_key_from_the_helper_and_its_bash_does_not_see_it(backend_dir, tmp_path, real_cli):
     """The A1 evidence: a local server stands for the provider; the CLI asks for a Bash `printenv`.
 
     A project settings file (the session folder is writable by Claude) also tries to redirect the base URL and to use
     another helper: the inline settings of the app must win.
     """
-    import shutil
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    if not shutil.which("claude"):
-        pytest.skip("sin la CLI de Claude")
     seen = {"headers": None, "printed": ""}
     message = {
         "id": "m",
@@ -312,7 +309,7 @@ def test_the_real_cli_sends_the_key_from_the_helper_and_its_bash_does_not_see_it
             )
         )
         command = [
-            "claude",
+            real_cli,
             "-p",
             "ejecuta printenv",
             "--permission-mode",

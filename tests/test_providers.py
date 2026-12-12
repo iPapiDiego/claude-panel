@@ -10,6 +10,7 @@ import pytest
 from claude_panel import config
 from claude_panel.core import providers
 from claude_panel.core.providers import MANAGED_VARS, provider_env
+from conftest import REAL_HOME
 
 KEY = "sk-test-0123456789"
 THIRD_PARTIES = ["deepseek", "kimi", "glm", "minimax"]
@@ -284,25 +285,22 @@ def test_limitations_name_what_each_provider_lacks():
 
 
 # ------------------------------------------------------------ the CLI really reads an empty variable as absent
-def _cli_auth_status(env_overrides: dict[str, str]) -> dict:
+def _cli_auth_status(claude: str, env_overrides: dict[str, str]) -> dict:
     import json
-    import shutil
 
-    claude = shutil.which("claude")
-    if not claude:
-        pytest.skip("sin la CLI de Claude")
-    env = {**os.environ, **env_overrides}
+    env = {**os.environ, "HOME": REAL_HOME, **env_overrides}  # it asks about the real login: only reads
+    env.pop("CLAUDE_CONFIG_DIR", None)
     out = subprocess.run([claude, "auth", "status", "--json"], env=env, capture_output=True, timeout=60, text=True)
     return json.loads(out.stdout)
 
 
 @pytest.mark.slow
-def test_the_installed_cli_reads_empty_credentials_as_none():
+def test_the_installed_cli_reads_empty_credentials_as_none(real_cli):
     """What provider_env relies on: «» in options.env overrides the shell and counts as not set."""
-    base = _cli_auth_status({})
+    base = _cli_auth_status(real_cli, {})
     if not base.get("loggedIn") or base.get("authMethod") != "claude.ai":
         pytest.skip("la CLI no tiene una sesión de suscripción")
     shell = {"ANTHROPIC_API_KEY": "sk-ant-not-real-000", "ANTHROPIC_AUTH_TOKEN": "not-real-000"}
-    assert _cli_auth_status(shell)["authMethod"] != "claude.ai"  # the shell variables do take over...
+    assert _cli_auth_status(real_cli, shell)["authMethod"] != "claude.ai"  # the shell variables do take over...
     neutral = provider_env(providers.CLAUDE)
-    assert _cli_auth_status({**shell, **neutral})["authMethod"] == "claude.ai"  # ...unless the provider empties them
+    assert _cli_auth_status(real_cli, {**shell, **neutral})["authMethod"] == "claude.ai"  # ...unless it empties them

@@ -384,16 +384,13 @@ def _sse(events):
 
 @pytest.mark.slow
 @pytest.mark.parametrize(("provider_id", "model"), [("minimax", "MiniMax-M4"), ("deepseek", "deepseek-flash")])
-def test_the_real_cli_gets_the_output_limit_and_returns_the_usage_of_the_answer(provider_id, model, tmp_path):
+def test_the_real_cli_gets_the_output_limit_and_returns_the_usage_of_the_answer(provider_id, model, tmp_path, real_cli):
     """A local server stands for the provider: the variable reaches the request and `usage` comes back summed."""
-    import shutil
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
-    if not shutil.which("claude"):
-        pytest.skip("sin la CLI de Claude")
     seen = {"max_tokens": [], "models": []}
     usage = {
         "input_tokens": 1234,
@@ -450,7 +447,12 @@ def test_the_real_cli_gets_the_output_limit_and_returns_the_usage_of_the_answer(
 
     async def run():
         options = ClaudeAgentOptions(
-            cwd=str(tmp_path), env=env, settings=json.dumps(settings), model=model, setting_sources=["project"]
+            cli_path=real_cli,
+            cwd=str(tmp_path),
+            env=env,
+            settings=json.dumps(settings),
+            model=model,
+            setting_sources=["project"],
         )
         async with ClaudeSDKClient(options) as client:
             await client.query("hola")

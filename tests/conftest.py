@@ -2,21 +2,77 @@ import atexit
 import functools
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 import pytest
+from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+# ------------------------------------------------------------ nothing of whoever runs the tests
+# Set here, before anything imports claude_panel: config computes its folders and CLAUDE_BIN at import time, so a
+# fixture is too late (`pytest -m ""` was starting the real CLI in the real session). tests/test_sandbox.py watches it.
+REAL_HOME = os.environ.get("HOME", "")
+REAL_CLAUDE = shutil.which("claude")  # only for the tests of the `real_cli` fixture
+SANDBOX = Path(tempfile.mkdtemp(prefix="claude-panel-tests-"))
+atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
+for _variable, _folder in (
+    ("HOME", "home"),
+    ("XDG_STATE_HOME", "state"),
+    ("XDG_CONFIG_HOME", "config"),
+    ("XDG_CACHE_HOME", "cache"),
+    ("CLAUDE_CONFIG_DIR", "claude"),  # where the SDK reads the chats from
+):
+    (SANDBOX / _folder).mkdir()
+    os.environ[_variable] = str(SANDBOX / _folder)
+os.environ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+
+# A `claude` that only fails, first in the PATH (config.CLAUDE_BIN and whoever looks for it find this one).
+_FAKE_CLI = SANDBOX / "bin" / "claude"
+_FAKE_CLI.parent.mkdir()
+_FAKE_CLI.write_text('#!/bin/sh\necho "CLI falsa: las pruebas no ejecutan la CLI real" >&2\nexit 1\n')
+_FAKE_CLI.chmod(0o755)
+os.environ["PATH"] = f"{_FAKE_CLI.parent}{os.pathsep}{os.environ.get('PATH', '')}"
+# Without a path the SDK prefers the CLI it brings inside (the venv of CI has it).
+SubprocessCLITransport._find_cli = lambda _self: str(_FAKE_CLI)
+
+_getaddrinfo = socket.getaddrinfo
+
+
+def _no_anthropic(host, *args, **kwargs):
+    name = host.decode() if isinstance(host, bytes) else str(host)
+    if name.rstrip(".").endswith(("anthropic.com", "claude.ai", "claude.com")):
+        raise OSError(f"una prueba no habla con Anthropic: {name}")
+    return _getaddrinfo(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _no_anthropic
+
+
+@pytest.fixture
+def real_cli() -> str:
+    """The installed CLI, for the few tests that check what it does against a server of their own.
+
+    Off unless asked for: CLAUDE_PANEL_REAL_CLI=1 venv/bin/pytest -m "" -k "real_cli or installed_cli".
+    """
+    if os.environ.get("CLAUDE_PANEL_REAL_CLI") != "1":
+        pytest.skip("ejecuta la CLI real: solo con CLAUDE_PANEL_REAL_CLI=1")
+    if not REAL_CLAUDE:
+        pytest.skip("sin la CLI de Claude")
+    return REAL_CLAUDE
 
 
 @pytest.fixture(autouse=True)
 def _own_user_folders(tmp_path, monkeypatch):
-    """Nothing a test does reaches the real memory or skills of whoever runs it."""
+    """Each test has its own memory and skills, and no test talks to an app that is open."""
     from claude_panel import config
+    from claude_panel.system import single_instance
 
+    monkeypatch.setattr(single_instance, "SERVER_NAME", f"cp-tests-{os.getpid()}")
     monkeypatch.setattr(config, "MEMORY_DIR", tmp_path / "user-memory")
     monkeypatch.setattr(config, "USER_SKILLS_DIR", tmp_path / "user-skills")
     monkeypatch.setattr(config, "CHAT_PROVIDERS_FILE", tmp_path / "chat-providers.json")
