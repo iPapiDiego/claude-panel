@@ -116,7 +116,7 @@ grep y leer archivos enteros quedan como respaldo.
   (`ui/components/animation_clock.py`): un solo `QTimer` preciso, **con tope por suscriptor** (`max_hz`; Diego lo aprobó el 2026-12-11 y
   sustituye a su regla anterior de «los Hz del monitor, sin tope», porque cada fotograma entregado cuesta también en WindowServer):
   60 por defecto (orbes trabajando, escritura, brillo del texto de actividad), 30 el orbe en reposo y hasta 120 el scroll suave y
-  `fade_in`, que duran un instante. El ritmo real es la frecuencia del monitor donde está la ventana (`QScreen.refreshRate()`; se
+  `fade_in`, que duran un instante, y estirar la ventana en macOS, mientras dura el arrastre. El ritmo real es la frecuencia del monitor donde está la ventana (`QScreen.refreshRate()`; se
   reajusta en `screenChanged` y `refreshRateChanged`) dividida por el menor entero que no pase del tope (120→60, 144→48, 165→55,
   240→60; en reposo 120→30), salvo un monitor de hasta 75 Hz, que va a sus Hz; mínimo `MIN_HZ` (`animation_hz`). El reloj corre al
   ritmo más alto que pida alguien en ese momento y los de ritmo menor se saltan los ticks que no les tocan (un solo flush por tick);
@@ -126,7 +126,9 @@ grep y leer archivos enteros quedan como respaldo.
   del número de ticks; los orbes devuelven cuántos píxeles van atrasados y el reloj los repinta (solo su rectángulo, `update(rect)`)
   cuando se vería distinto, todos a la vez. Lo demás (escritura de la respuesta, brillo del texto de actividad, entrada de los
   mensajes con `fade_in`, scroll suave con `SmoothScroll`, el vuelo de la ventana hacia su icono al cerrar, `ui/components/fly_away.py`,
-  que no se hace al capturar, al salir ni con «Reducir movimiento») usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
+  que no se hace al capturar, al salir ni con «Reducir movimiento», y el estirado por los bordes en macOS, `ui/components/edge_stretch.py`:
+  el ratón solo deja el último punto y hay como mucho un `setGeometry` por fotograma; al soltar se aplica el último y sale del reloj)
+  usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
   `QPropertyAnimation` ni `QVariantAnimation` para animar** (`tests/test_animation_clock.py` lo vigila). Los orbes se componen con
   capas pre-renderizadas una vez por tamaño y ratio (`theme/orb.orb_layers`, `paint_layers`: solo rotaciones, escala y opacidad por
   fotograma); el orbe grande (`detail` < 1) se compone en un búfer menor y se escala una vez. La variable `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor
@@ -140,8 +142,11 @@ grep y leer archivos enteros quedan como respaldo.
   interacción solo guarda la hora (`note()`) y, al vencer, se rearma lo que falte. La detección es un filtro de eventos en Python sobre
   `QApplication`, puesto solo con la ventana visible (+0,25 µs por evento: medido); un ratón quieto, o los movimientos que Qt se
   inventa bajo él, no cuentan. Si el reposo ya no se mueve (el ajuste apagado, «Reducir movimiento») no hay timer ni filtro: la pausa no
-  cambia nada (`MainWindow._apply_motion` se lo dice). Si cambias qué cuenta como uso, corre `tests/test_idle_pause.py`. La sombra de la ventana es una imagen hecha una vez por tamaño
-  (`ui/components/card_shadow.py`); **no pongas un `QGraphicsEffect` sobre la tarjeta**: re-renderiza y desenfoca toda la ventana en
+  cambia nada (`MainWindow._apply_motion` se lo dice). Si cambias qué cuenta como uso, corre `tests/test_idle_pause.py`. **Mientras el usuario
+  estira la ventana la app no la redimensiona sola** (`MainWindow._fit_size` lo deja pendiente y `_hand_done` lo hace al soltar, con el
+  aviso de KWin o tras un rato sin tamaños nuevos, por si el aviso no llega). La sombra de la ventana es una imagen pequeña (esquinas y un
+  tramo de cada borde) dibujada una vez por ratio y compuesta en 9 trozos para cualquier tamaño (`ui/components/card_shadow.py:paint`,
+  idéntica píxel a píxel al dibujo entero: `tests/test_card_shadow.py`); **no pongas un `QGraphicsEffect` sobre la tarjeta**: re-renderiza y desenfoca toda la ventana en
   cada repintado de cualquier hijo. Los logos de
   los proveedores solo se ven en Ajustes › Proveedor (y el historial); la app no pinta uno en su cabecera ni en su bandeja.
 - `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en

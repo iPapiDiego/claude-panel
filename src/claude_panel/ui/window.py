@@ -61,6 +61,7 @@ from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, ela
 from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.bypass_dialog import BypassDialog
 from claude_panel.ui.components.composer import Composer
+from claude_panel.ui.components.edge_stretch import EdgeStretch
 from claude_panel.ui.components.fly_away import FlyAway, anchor_point
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.idle_pause import IdlePause
@@ -140,6 +141,9 @@ class MainWindow(QWidget):
         self._claude_started = False  # no CLI until the window is first shown (see showEvent)
         self._resizing: tuple | None = None  # macOS: (edges, geometry, pointer) while stretching
         self._by_hand = False  # the user pressed an edge: the sizes that follow are theirs, not KWin's
+        self.stretcher = EdgeStretch(self, self._stretch)  # macOS: one new size per frame while stretching
+        self._hand_sizing = False  # sizes are coming from their hand: the app does not choose one meanwhile
+        self._fit_owed = False  # ...and it has to once they are done (`_hand_done`)
         self._activated_at = float("-inf")  # when the window last got the focus
         self._lost_focus_at = float("-inf")  # and when it last lost it
         self.tray: Tray | None = None  # menu bar icon (macOS)
@@ -662,6 +666,7 @@ class MainWindow(QWidget):
         """
         if self.fly_away.running:
             return
+        self._end_stretch()  # before its picture is taken: no new size under the flight
         if not self._can_fly() or not self.fly_away.start(self._icon_anchor(), self._hide_now):
             self._hide_now()
 
@@ -1273,6 +1278,7 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ size
     def _set_window_size(self, width_key: str, height_mode: str) -> None:
+        self._hand_sizing = False  # chosen in Ajustes: no edge is in their hand
         if width_key != self._width_key:  # a new preset replaces the width set by hand
             self._custom_width = None
             self._save_pref("window_custom_width", None)
@@ -1287,6 +1293,9 @@ class MainWindow(QWidget):
         History and settings keep the current size and scroll.
         """
         if self.pages.currentWidget() is not self.chat:
+            return
+        if self._resizing or self._hand_sizing:  # an edge in their hand: sizing it now would fight them at every step
+            self._fit_owed = True
             return
         content = self.chat.widget().sizeHint().height()
         chrome = max(0, self._card.height() - self.pages.height()) or self._card.sizeHint().height()
@@ -1319,12 +1328,16 @@ class MainWindow(QWidget):
                     self._save_pref("window_height", "fixed")
                     self.settings.set_window_size(self._width_key, "fixed")
             self._requested_size = size
+            if self._by_hand:
+                self._hand_sizing = True  # until the release, KWin's notice or a while without a new size
             self._save_size_timer.start()
         super().resizeEvent(e)
 
     def _save_position(self, text: str) -> None:
         """Saved so the window opens there again (scripts/toggle.sh on Linux, `_place` on macOS)."""
-        self._by_hand = False  # KWin says when a move or resize by the user ends
+        if not self._resizing:  # macOS saves it mid-drag too: stretching from the top or left moves the window
+            self._by_hand = False  # KWin says when a move or resize by the user ends
+            self._hand_done()
         pos = window_size.parse_position(text)
         if pos is not None and pos != tuple(self.prefs.get("window_pos") or ()):
             self._save_pref("window_pos", list(pos))
@@ -1332,6 +1345,14 @@ class MainWindow(QWidget):
     def _save_manual_size(self) -> None:
         self._save_pref("window_custom_width", self._custom_width)
         self._save_pref("window_fixed_height", self._fixed_height)
+        self._hand_done()  # a while without a new size: if KWin's notice never comes, this is the end
+
+    def _hand_done(self) -> None:
+        """The user's sizes are in: do the sizing that waited for them (`_fit_size`)."""
+        self._hand_sizing = False
+        if self._fit_owed:
+            self._fit_owed = False
+            self._fit_timer.start()
 
     # ------------------------------------------------------------ frameless resize
     def _edges(self, pos) -> Qt.Edges:
@@ -1348,9 +1369,9 @@ class MainWindow(QWidget):
 
     def mouseMoveEvent(self, e):
         if self._resizing and e.buttons() & Qt.LeftButton:
-            self._stretch(e.globalPosition().toPoint())
+            self.stretcher.move(e.globalPosition().toPoint())  # applied at the next frame
             return
-        self._resizing = None
+        self._end_stretch()  # no button held: the release never came
         edges = self._edges(e.position().toPoint())
         if edges in _RESIZE_CURSORS:
             self.setCursor(_RESIZE_CURSORS[edges])
@@ -1374,16 +1395,28 @@ class MainWindow(QWidget):
             self._by_hand = True
             if config.PLATFORM == "macos":  # startSystemResize does nothing there
                 self._resizing = (edges, self.geometry(), e.globalPosition().toPoint())
+                self.stretcher.start(e.globalPosition().toPoint())
             else:
                 self.windowHandle().startSystemResize(edges)
             return
         super().mousePressEvent(e)
 
     def mouseReleaseEvent(self, e):
-        self._resizing = None
+        if self._resizing:
+            self.stretcher.move(e.globalPosition().toPoint())  # the window ends exactly where the mouse is
+            self._end_stretch()
         if config.PLATFORM == "macos":  # on Linux KWin has the mouse until the end: see _save_position
             self._by_hand = False
         super().mouseReleaseEvent(e)
+
+    def _end_stretch(self, apply: bool = True) -> None:
+        """A drag of an edge (macOS) is over, however it ended. `apply`: with the size of the last point."""
+        if not self._resizing:
+            return
+        self.stretcher.stop(apply)  # still theirs here: a new height becomes the fixed one
+        self._resizing = None
+        self._by_hand = False
+        self._hand_done()
 
     def _stretch(self, pointer) -> None:
         edges, start, pressed = self._resizing
@@ -1394,10 +1427,11 @@ class MainWindow(QWidget):
         self.setGeometry(*window_size.drag_resize(start.getRect(), delta, edges, smallest, top))
 
     def paintEvent(self, e):
-        """The shadow around the card: a picture made once per size (see ui/components/card_shadow.py), so that a
-        repaint of anything inside (an orb) does not blur a shadow again."""
+        """The shadow around the card: a small picture made once, stretched to the size of the window (see
+        ui/components/card_shadow.py), so that neither a repaint of anything inside (an orb) nor a new size blurs a
+        shadow again."""
         painter = QPainter(self)
-        painter.drawPixmap(0, 0, card_shadow.shadow(self.size(), self.devicePixelRatioF()))
+        card_shadow.paint(painter, self.size(), self.devicePixelRatioF(), e.rect())
         painter.end()
 
     def showEvent(self, e):
@@ -1415,6 +1449,7 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ keys / close
     def hideEvent(self, e):
+        self._end_stretch(apply=False)  # hidden mid-drag: no release is coming, and no clock is left running
         self.fly_away.cancel()  # something else hid it (a capture): nothing left to fly
         self.idle_pause.hidden()
         super().hideEvent(e)
@@ -1493,6 +1528,7 @@ class MainWindow(QWidget):
     def changeEvent(self, e):
         if e.type() == QEvent.ActivationChange and not self.isActiveWindow():
             self._lost_focus_at = time.monotonic()
+            self._end_stretch()  # the mouse is somewhere else now
         # Window shown or focused again: reconnect in the background while the user types.
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self._activated_at = time.monotonic()
@@ -1506,6 +1542,7 @@ class MainWindow(QWidget):
                 self.set_status("conectando", YELLOW)
                 self._bridge.wake()
         if e.type() == QEvent.WindowStateChange and self.isMinimized():
+            self._end_stretch(apply=False)
             self.fly_away.cancel()  # minimized from outside meanwhile
         super().changeEvent(e)
 

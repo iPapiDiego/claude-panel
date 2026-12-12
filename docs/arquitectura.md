@@ -266,7 +266,7 @@ flowchart LR
   **Reloj común** (`ui/components/animation_clock.py`): **toda** animación propia de `ui/` va por un solo `QTimer` preciso, **con tope por
   suscriptor** (`max_hz`): 60 por defecto (orbes trabajando, escritura de la respuesta, brillo del texto de actividad), 30 el `Orb` en
   reposo (`Orb.max_hz`: solo `idle_motion`, sin `set_active`) y hasta 120 el scroll suave y `fade_in` (`Tween(max_hz=BRIEF_HZ)`), que duran
-  un instante. El ritmo de un suscriptor es la frecuencia del monitor de la ventana (`QScreen.refreshRate()`; se reajusta en `screenChanged`
+  un instante; también 120 el estirado de la ventana en macOS (`ui/components/edge_stretch.py:EdgeStretch`), mientras dura el arrastre. El ritmo de un suscriptor es la frecuencia del monitor de la ventana (`QScreen.refreshRate()`; se reajusta en `screenChanged`
   y `refreshRateChanged`) dividida por el menor entero que no pase de su tope (`animation_hz`: 120→60, 240→60, 144→48, 165→55; en reposo
   60→30 y 120→30), con una excepción: un monitor de hasta 75 Hz (1,25 veces el tope) va a sus Hz, porque 75 / 2 = 37,5 se vería peor; nunca
   menos de `MIN_HZ` (30). El reloj corre al ritmo **más alto que pida alguien en ese momento** y los de ritmo menor se saltan los ticks que
@@ -315,8 +315,13 @@ flowchart LR
   dibujar el orbe (0,3 ms con capas pre-renderizadas) sino **cada vaciado (`flush`) de la ventana**, de ~1,5 a 2 ms de CPU sea cual sea el
   tamaño de lo que cambió, así que lo que se ajusta es cuántas veces se repinta: solo cuando el cambio se vería (`VISIBLE_PX`; un orbe grande
   se compone en un búfer menor y un movimiento menor que un píxel de ese búfer no se pinta). La sombra del `QGraphicsDropShadowEffect` sobre la
-  tarjeta re-renderizaba y desenfocaba toda la ventana en cada repintado de un orbe: ahora es una imagen hecha una vez por tamaño
-  (`ui/components/card_shadow.py`, pintada en `MainWindow.paintEvent`).
+  tarjeta re-renderizaba y desenfocaba toda la ventana en cada repintado de un orbe, y una imagen del tamaño de la ventana costaba ~20 ms en
+  cada tamaño nuevo al estirarla. Ahora (`ui/components/card_shadow.py:paint`, desde `MainWindow.paintEvent`) se dibuja **una vez por ratio**
+  una imagen pequeña, las cuatro esquinas y un tramo de cada borde, y la ventana de cualquier tamaño se compone en 9 trozos: esquinas tal
+  cual, bordes estirados en su eje y el centro relleno con `palette.BG`; lo que se repinta dentro del cuerpo de la tarjeta (un orbe) es un
+  solo relleno. Es idéntica píxel a píxel al dibujo entero (`tests/test_card_shadow.py`). Con un ratio fraccionario hay una imagen por cada
+  forma de caer el tamaño en los píxeles (1,25: hasta 16), y una ventana más baja o estrecha que dos esquinas se dibuja entera. Medido
+  (offscreen, ratio 2): de ~20 ms a ~0,2 ms por tamaño nuevo.
 - **Iconos por proveedor** (`theme/icons.provider_icon`): los **logos originales** de DeepSeek, Kimi, GLM (Z.ai) y MiniMax, SVG de
   `assets/providers/<id>.svg` (de lobe-icons, licencia MIT; son marcas de sus dueños, el panel solo los usa para decir con quién
   hablas; origen en `assets/providers/README.md`). Se cargan desde `config.ROOT`, así que valen en la app empaquetada (el spec ya
@@ -771,7 +776,14 @@ nombrar el modelo, que puede cambiar a mitad del chat.
   encima (`WindowStaysOnTopHint`, como la regla KWin) y mantiene el borde derecho al cambiar de ancho.
   Se estira por el margen a mano (`window_size.drag_resize` + `setGeometry`), porque `startSystemResize`
   no hace nada en macOS; `macos.own_the_edges` quita las zonas de redimensionado propias del sistema (se
-  quedaban con las esquinas) y evita que los clics atraviesen el margen transparente.
+  quedaban con las esquinas) y evita que los clics atraviesen el margen transparente. **Un tamaño por fotograma:** el ratón solo deja su
+  último punto (`ui/components/edge_stretch.py`), que el reloj común aplica en su siguiente tick; al soltar se aplica siempre, así que el
+  tamaño final es el del ratón. El arrastre también termina si se pierde la suelta (un movimiento sin botón), si la ventana pierde el foco,
+  se oculta, se minimiza o empieza el vuelo de cierre, y el reloj queda libre.
+- **Mientras se estira, la app no elige el tamaño** (Linux y macOS): `_fit_size` (el chat que crece, el tope de alto de la pantalla) queda
+  pendiente y `_hand_done` lo hace al soltar. En Linux estira KWin y la app no ve la suelta: cuenta como terminado con su aviso por D-Bus
+  o, si no llega, tras `SAVE_DELAY_MS` sin tamaños nuevos. Antes, al estirar más allá del alto máximo, cada paso cambiaba dos veces de
+  tamaño.
 
 ## Mientras Claude trabaja
 

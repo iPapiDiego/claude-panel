@@ -168,3 +168,17 @@ Capturas, salir y cerrar de verdad siguen siendo inmediatos.
 
 ## T22 · Imagen para compartir (worker Sonnet B)
 `docs/img/social-preview.png`, 1280×640, menos de 1 MB, hecha con `scripts/make-screenshots.py`. La sube Diego en Settings › General › Social preview.
+
+# Plan · 1.5.1: estirar la ventana sin saltos (2026-12-12)
+
+## Contexto
+Al estirar, cada paso cuesta 25 a 133 ms (medido offscreen a 2x con 1, 10 y 40 preguntas). La sombra se redibuja entera en cada tamaño (~20 ms, dos veces desde la
+esquina) y el chat recoloca todo su texto. Diego aprobó los pasos 1 y 2; recolocar solo lo visible queda para la 1.5.2.
+
+## T23 · Sombra y ritmo (worker Sonnet)
+1. `card_shadow.py`: una imagen por ratio (esquinas y bordes) estirada por trozos al tamaño de la ventana; mismo aspecto. Objetivo: < 1 ms por tamaño nuevo.
+2. macOS: como mucho un `setGeometry` por fotograma del reloj común mientras se estira, y siempre el último punto al soltar.
+3. Averiguar por qué desde la esquina hay dos cambios de tamaño por paso y quitar el que sobre.
+
+### Estado
+T21, T22 y T23 hechas y revisadas. `scripts/ci-local.sh`: 4473 passed, 4 skipped. Falta probar el cierre y el estirado en KDE Plasma real.

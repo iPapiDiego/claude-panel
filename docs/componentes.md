@@ -107,6 +107,17 @@ El vuelo de la ventana hacia su icono al cerrarla. `FlyAway(window, below)` es u
 sombra nativa mientras dura). La función pura `anchor_point(window, icon, edge)` da el destino: con el rectángulo del icono, el borde de la
 ventana que lo mira; sin él, el borde del panel hacia el lado de la bandeja. Detalle en [arquitectura](arquitectura.md).
 
+## `ui/components/edge_stretch.py` · `EdgeStretch`
+
+El estirado por los bordes en macOS, un tamaño por fotograma. `EdgeStretch(window, apply)`: `start(point)` lo apunta al reloj común
+(`max_hz=BRIEF_HZ`), `move(point)` solo guarda el último punto, `advance(now)` llama a `apply(point)` si cambió y `stop(apply=True)` aplica el
+último (salvo `apply=False`) y lo quita del reloj.
+
+## `ui/components/card_shadow.py` · `paint`
+
+`paint(painter, size, ratio, exposed=None)` pinta el cuerpo de la tarjeta y su sombra para una ventana de `size`, en 9 trozos de una imagen
+pequeña hecha una vez por ratio; `exposed` es lo que hay que repintar. No crea objetos Qt con vida propia (se llama desde `paintEvent`).
+
 ## `ui/help_actions.py` · `Help`
 
 Lo que hacen «Acerca de» y «Ayuda», desde el menú del icono y desde Ajustes: `show_about`, `report`, `release_notes` y `open_logs` (si no hay registro, dice por qué).
@@ -130,7 +141,8 @@ En macOS, `MainWindow` crea el `Tray`, se coloca sola (`show_window`, `toggle_wi
 foco a la app anterior. En las dos plataformas, `_put_away` hace volar antes la ventana hacia su icono (`FlyAway`) y `_hide_now` es el
 ocultar de siempre. `shutdown` apaga el CLI una
 sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, `mousePressEvent` y
-`mouseMoveEvent` redimensionan a mano.
+`mouseMoveEvent` redimensionan a mano, con `stretcher` (`EdgeStretch`) y `_end_stretch`. Mientras el usuario estira (`_resizing` en macOS,
+`_hand_sizing` en los dos) `_fit_size` no toca el tamaño: lo apunta (`_fit_owed`) y `_hand_done` lo hace al terminar.
 
 ## `theme/`
 

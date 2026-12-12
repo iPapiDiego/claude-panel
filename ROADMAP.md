@@ -375,11 +375,30 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 - El actualizador acepta los Releases de `iPapiDiego/claude-panel` y de `iPapiDiego/estrela`, de nadie más.
 - `pyproject.toml` en 1.5.1 y `docs/notas-version/1.5.1.md`.
 - Al cerrar, la ventana se va hacia su icono (`ui/components/fly_away.py`): 180 ms, Linux y macOS, sin animación con «Reducir movimiento». Falta probarlo en KDE Plasma real.
+- Estirar la ventana va más fluido (2026-12-12): la sombra se dibuja una vez por ratio y se compone en 9 trozos (`ui/components/card_shadow.py`;
+  de ~20 ms a ~0,2 ms por tamaño nuevo), en macOS hay como mucho un tamaño por fotograma (`ui/components/edge_stretch.py`) y la app ya no
+  cambia el tamaño por su cuenta mientras se estira. Falta probarlo a mano con la app real en macOS y en KDE Plasma.
 
 ### [ ] Pendiente, en este orden
 - Publicar la 1.5.1 y actualizar con ella las instalaciones **antes** de renombrar: las anteriores dejarían de ver versiones nuevas.
 - Renombrar el repo de GitHub a `iPapiDiego/estrela`.
 - Ya renombrado, cambiar los enlaces (README, `REPOSITORY`, docs) y los remotos.
+
+### [ ] Para la 1.5.2: comandos `/` y aviso al compactar (lo primero)
+- Aviso «Resumiendo el chat…» y una nota al terminar, con `/compact` y cuando la CLI compacta sola. Hoy ya compacta (con los terceros, en
+  `Provider.compact_window`) y `/compact` se manda tal cual, pero la app no muestra nada.
+- Lista al escribir `/`, igual con todos los proveedores: `/compactar`, `/nuevo`, `/modelo`, `/esfuerzo`, `/historial`, `/captura` y `/ayuda`
+  (amplía R3).
+
+### [ ] Para la 1.5.2: recolocar solo los mensajes visibles al estirar
+El chat recoloca todo su texto en cada tamaño nuevo (`ChatView.resizeEvent`), así que el coste crece con la conversación. Medido offscreen a
+ratio 2 (mediana por paso, ancho / alto / esquina, en ms):
+
+| Preguntas | Antes de la 1.5.1 | Con la 1.5.1 |
+|---|---|---|
+| 1 | 25,0 / 24,3 / 49,7 | 3,4 / 1,6 / 3,4 |
+| 10 | 39,6 / 31,3 / 67,8 | 18,4 / 5,1 / 18,5 |
+| 40 | 91,5 / 55,5 / 132,5 | 69,0 / 17,1 / 69,2 |
 
 ---
 
