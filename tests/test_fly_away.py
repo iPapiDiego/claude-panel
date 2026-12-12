@@ -198,6 +198,7 @@ def test_a_capture_hides_at_once_also_in_the_middle_of_a_flight(make_window, mon
     main.start_capture()
     assert not main.fly_away.running and main.fly_away.picture is None
     assert main.isMinimized() if platform == "linux" else not main.isVisible()
+    settle()  # the capture takes a while: the notices of hiding it arrive before it comes back
     main._capture_done(QImage())
     settle(fly_mod.DURATION_S + 0.1)
     assert main.isVisible() and not main.isMinimized() and "hide app" not in make_window.calls

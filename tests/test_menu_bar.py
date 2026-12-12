@@ -450,7 +450,11 @@ def fake_clock(monkeypatch, now: list) -> None:
 
 def landed(main) -> bool:
     """Wait for the window to get to its icon (ui/components/fly_away.py); at once if it did not fly."""
-    return wait_for(lambda: not main.fly_away.running, 3)
+    arrived = wait_for(lambda: not main.fly_away.running, 3)
+    # The «minimized» notice of the platform may still be queued (Linux, glib): delivered during a later flight, it
+    # would cancel it. A person always leaves that time.
+    settle()
+    return arrived
 
 
 def test_toggle(make_window, monkeypatch):
@@ -524,6 +528,7 @@ def test_a_window_nobody_has_seen_does_not_launch_the_cli(make_window):
     main.show_window()
     assert wait_for(lambda: "chat" in started)
     main.hide()
+    settle()
     main.show_window()  # only the first time
     settle()
     assert sorted(started) == ["auth status", "chat"]
@@ -576,6 +581,7 @@ def test_tray_menu_opens_and_starts_a_chat(make_window, monkeypatch):
     main.tray.new_chat_requested.emit()
     assert chats == [True]
     main.hide()
+    settle()
     main.tray.open_requested.emit()
     assert main.isVisible()
 
@@ -642,6 +648,7 @@ def test_capture_hides_instead_of_minimizing(make_window, monkeypatch):
     main.show_window()
     main.start_capture()
     assert not main.isVisible()
+    settle()
     main._capture_done(QImage())
     assert main.isVisible() and main.pos() == QPoint(40, 50)
 
