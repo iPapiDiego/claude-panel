@@ -111,6 +111,21 @@ def test_open_the_log(helper):
     assert helper.opened[0].toLocalFile() == str(config.LOG_FILE)
 
 
+def test_a_notice_does_not_take_the_title_of_the_window(helper, monkeypatch):
+    # the KWin rule of install/linux.sh finds the window by that title: a notice with it would get the rule too
+    titles = []
+
+    class Box(help_actions.QMessageBox):
+        def __init__(self, icon, title, *args):
+            titles.append(title)  # macOS shows no title on a message box, so windowTitle() is empty there
+            super().__init__(icon, title, *args)
+
+    monkeypatch.setattr(help_actions, "QMessageBox", Box)
+    monkeypatch.setattr(Box, "open", lambda _box: None)
+    helper.open_logs()
+    assert titles == [f"Aviso de {about.APP_NAME}"]
+
+
 def test_about_shows_one_dialog_with_the_versions(helper):
     helper.show_about()
     first = helper.dialog

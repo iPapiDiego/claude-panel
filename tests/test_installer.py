@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from claude_panel import config
+from claude_panel.system import bundle
 from conftest import program
 
 pytestmark = pytest.mark.slow  # every test runs the real scripts: CI, and `pytest -m ""` when scripts/ change
@@ -287,7 +288,17 @@ else:
 """
 
 OTHER_RULE = "[11111111-aaaa]\nDescription=Mi regla\nwmclass=claude-panel-otra\nabove=true\n"
-OUR_RULE = "[22222222-bbbb]\nDescription=Ventanita Claude (chat)\nwmclass=claude-panel\nwmclassmatch=1\nabove=true\n"
+
+
+def our_rule(name: str) -> str:
+    """The rule as the installer leaves it for a window titled `name`: «Claude» up to 1.0, «Estrela» now."""
+    return (
+        f"[22222222-bbbb]\nDescription=Ventanita {name} (chat)\nwmclass=claude-panel\nwmclassmatch=1\n"
+        f"title={name}\ntitlematch=1\nabove=true\naboverule=3\n"
+    )
+
+
+OLD_RULE, OUR_RULE = our_rule("Claude"), our_rule("Estrela")
 
 
 def fake_kde(bin_: Path, log: Path) -> None:
@@ -395,6 +406,67 @@ def test_a_rule_kwin_reads_from_order_is_left_alone(tmp_path):
     assert kwin.rules.read_text() == before and not kwin.reconfigured()
 
 
+def test_a_new_rule_matches_the_window_and_a_second_run_changes_nothing(tmp_path):
+    kwin = KWin(tmp_path, None)
+    kwin.install()
+    rule = kwin.ini()["33333333-cccc"]
+    # the title is what keeps the rule off the dialogs (every window of the app has the same wmclass)
+    assert (rule["title"], rule["titlematch"]) == (bundle.APP_NAME, "1")
+    assert rule["Description"] == f"Ventanita {bundle.APP_NAME} (chat)"
+    before = kwin.rules.read_text()
+    kwin.log.write_text("")
+    assert "ya existía" in kwin.install()
+    assert kwin.rules.read_text() == before and not kwin.reconfigured()
+
+
+def sections(kwin: KWin) -> dict[str, dict[str, str]]:
+    ini = kwin.ini()
+    return {name: dict(ini[name]) for name in ini.sections()}
+
+
+@pytest.mark.parametrize(
+    ("general", "message"),
+    [
+        ("count=2\nrules=11111111-aaaa,22222222-bbbb\n", "actualizada"),
+        ("Order=11111111-aaaa,22222222-bbbb\n", "actualizada"),  # Plasma 6.8
+        ("count=1\nrules=11111111-aaaa\n", "reparada"),  # KWin was not even reading it
+    ],
+)
+def test_updating_moves_the_old_rule_to_the_new_title(tmp_path, general, message):
+    before = f"{OTHER_RULE}\n{OLD_RULE}\n[General]\n{general}"
+    kwin = KWin(tmp_path, before)
+    old = sections(kwin)
+    assert message in kwin.install()
+    new = sections(kwin)
+    renamed = {"Description": "Ventanita Estrela (chat)", "title": "Estrela"}
+    assert new["22222222-bbbb"] == old["22222222-bbbb"] | renamed
+    assert new["11111111-aaaa"] == old["11111111-aaaa"] and set(new) == set(old)  # no second rule
+    assert "22222222-bbbb" in (new["General"].get("rules") or new["General"]["Order"]) and kwin.reconfigured()
+    assert (kwin.rules.parent / "kwinrulesrc.bak-claude").read_text() == before
+    after = kwin.rules.read_text()
+    kwin.log.write_text("")
+    assert "ya existía" in kwin.install()
+    assert kwin.rules.read_text() == after and not kwin.reconfigured()
+
+
+def test_updating_touches_only_our_rule(tmp_path):
+    # same window class but the user's own description; our description but another window
+    theirs = "[44444444-dddd]\nDescription=Mi opacidad\nwmclass=claude-panel\ntitle=Claude\ntitlematch=1\n"
+    another = OLD_RULE.replace("22222222-bbbb", "55555555-eeee").replace("claude-panel", "konsole")
+    before = f"{theirs}\n{another}\n{OUR_RULE}\n[General]\ncount=3\nrules=44444444-dddd,55555555-eeee,22222222-bbbb\n"
+    kwin = KWin(tmp_path, before)
+    assert "ya existía" in kwin.install()
+    assert kwin.rules.read_text() == before and not kwin.reconfigured()
+
+
+def test_updating_keeps_a_title_the_user_changed(tmp_path):
+    mine = OLD_RULE.replace("title=Claude\n", "title=Mi ventana\n")
+    kwin = KWin(tmp_path, f"{mine}\n[General]\ncount=1\nrules=22222222-bbbb\n")
+    kwin.install()
+    rule = kwin.ini()["22222222-bbbb"]
+    assert (rule["title"], rule["Description"]) == ("Mi ventana", "Ventanita Estrela (chat)")
+
+
 def test_install_and_uninstall_leave_the_rules_as_they_were(tmp_path):
     before = f"{OTHER_RULE}\n[General]\ncount=1\nrules=11111111-aaaa\n"
     kwin = KWin(tmp_path, before)
@@ -496,7 +568,9 @@ def test_linux_uninstall(desktop):
     assert "icono de la barra" in out.stdout and "--purge-data" in out.stdout
 
 
-def test_linux_uninstall_removes_only_its_window_rule(desktop):
+@pytest.mark.parametrize("rule", [OLD_RULE, OUR_RULE], ids=["regla-vieja", "regla-nueva"])
+def test_linux_uninstall_removes_only_its_window_rule(desktop, rule):
+    desktop.rules.write_text(desktop.rules.read_text().replace(OUR_RULE, rule))
     assert desktop.uninstall().returncode == 0
     rules = desktop.rules.read_text()
     assert "22222222" not in rules and "wmclass=claude-panel\n" not in rules

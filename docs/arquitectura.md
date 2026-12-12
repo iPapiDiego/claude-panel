@@ -682,6 +682,10 @@ scripts/uninstall/{linux,macos}.sh
   `count` (ya no escribe `Order`, que era de KWin 5); si el grupo ya estaba pero no figuraba en `rules` (instalaciones
   anteriores), lo añade (`regla reparada`), con copia en `kwinrulesrc.bak-claude`, y pide `reconfigure` a KWin. Comprobarlo:
   `kreadconfig6 --file kwinrulesrc --group General --key rules` debe listar el id del grupo.
+  La regla busca además el título exacto de la ventana (`bundle.APP_NAME`): todas las ventanas de la app comparten
+  `wmclass` y en Wayland solo el título separa la principal de sus diálogos, así que ningún diálogo puede titularse igual.
+  Las reglas nuestras de la 1.0.0 o anteriores (descripción «Ventanita Claude (chat)», título `Claude`) pasan al nombre
+  nuevo al actualizar (`regla actualizada`); las del usuario y un título que haya cambiado a mano no se tocan.
 - **GPU en Linux:** si `lspci` no encuentra ninguna, el resumen del sistema dice «desconocida» y el instalador sigue.
 - Los dos desinstaladores conservan las notas, preferencias, skills, memoria y caché salvo con `--purge-data`, y nunca tocan
   `~/.claude`. Lo nuevo que instale un sistema hay que quitarlo también en su desinstalador.
@@ -693,15 +697,15 @@ scripts/uninstall/{linux,macos}.sh
 `scripts/install/linux.sh`; en macOS, `scripts/install/mac_setup.py` (que llama `install/macos.sh`). Ninguno pisa una
 nota existente.
 
-## Acceso, skills y conectores
-
-- `add_dirs`: la carpeta personal y las bibliotecas de Steam fuera de ella
-  (`core/workspace.py:extra_dirs`, lee `libraryfolders.vdf`).
 Quién es la asistente va al principio de lo que se añade al prompt de sistema (`core/providers.py:identity_prompt`, lo
 compone `ClaudeBridge._options`): se llama Estrela aunque el prompt de la CLI o una nota de sesión antigua le den otro
 nombre (por eso esas notas no se migran), y si le preguntan qué hay detrás nombra al proveedor activo, sin negarlo y sin
 nombrar el modelo, que puede cambiar a mitad del chat.
 
+## Acceso, skills y conectores
+
+- `add_dirs`: la carpeta personal y las bibliotecas de Steam fuera de ella
+  (`core/workspace.py:extra_dirs`, lee `libraryfolders.vdf`).
 - Montajes de nube o red (Google Drive con rclone, sshfs, NFS, SMB) se detectan con
   `read_remote_mounts` (ver la tabla de arriba). El prompt le dice a Claude que los ignore
   salvo que el usuario los pida: no se bloquean, solo son lentos.

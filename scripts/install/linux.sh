@@ -31,12 +31,12 @@ else
   exit 1
 fi
 
-# Optional: so that Claude types and presses keys in other apps. They do not stop the install.
+# Optional: so that Estrela types and presses keys in other apps. They do not stop the install.
 optional=()
 command -v ydotool >/dev/null && ok "ydotool (escribir en otras apps)" || optional+=(ydotool)
 command -v wl-copy >/dev/null && command -v wl-paste >/dev/null && ok "wl-clipboard" || optional+=(wl-clipboard)
 if [ ${#optional[@]} -gt 0 ]; then
-  warn "Opcional, para que Claude escriba en otras apps: faltan ${optional[*]}."
+  warn "Opcional, para que Estrela escriba en otras apps: faltan ${optional[*]}."
   echo "      sudo dnf install ${optional[*]}   (o Ajustes → Ver y actuar → Activar, que los instala)"
 fi
 
@@ -128,7 +128,7 @@ else ok "$SKILLS skills enlazados"; fi
 if command -v pkexec >/dev/null && pgrep -f polkit-kde-authentication-agent >/dev/null; then
   ok "pkexec + ventana de contraseña de KDE"
 else
-  fail "Sin pkexec o sin el agente de polkit de KDE: Claude no podrá pedir root (sudo dnf install polkit-kde)"
+  fail "Sin pkexec o sin el agente de polkit de KDE: Estrela no podrá pedir root (sudo dnf install polkit-kde)"
 fi
 
 echo "== Icono y lanzador (Meta+C)"
@@ -142,7 +142,7 @@ cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Estrela
-Comment=Estrela: chat con Claude (abrir/ocultar)
+Comment=Estrela, tu asistente de escritorio (abrir/ocultar)
 Exec=$TOGGLE
 Icon=$ICONS_DIR/estrela-icon.svg
 Terminal=false
@@ -179,6 +179,14 @@ echo "== Regla de ventana de KWin (encima, sin barra de tareas)"
 KWINRULES="${XDG_CONFIG_HOME:-$HOME/.config}/kwinrulesrc"
 general() { kreadconfig6 --file kwinrulesrc --group General --key "$1"; }
 set_general() { kwriteconfig6 --file kwinrulesrc --group General --key "$1" "$2"; }
+rule_key() { kreadconfig6 --file kwinrulesrc --group "$1" --key "$2"; }
+set_rule_key() { kwriteconfig6 --file kwinrulesrc --group "$1" --key "$2" "$3"; }
+# Every window of the app has the same class (claude-panel) and on Wayland nothing else tells them apart: the exact
+# title keeps the rule to the main window, off its dialogs. It is the one the app sets (system/bundle.py: APP_NAME).
+TITLE="Estrela"
+DESCRIPTION="Ventanita $TITLE (chat)"
+OLD_TITLE="Claude"  # the title of the window up to 1.0, and the description of the rule written for it
+OLD_DESCRIPTION="Ventanita Claude (chat)"
 IDS=""
 if [ -f "$KWINRULES" ]; then
   IDS=$(awk '/^\[.*\]$/ { group = substr($0, 2, length($0) - 2); next }
@@ -204,30 +212,45 @@ UNLISTED=""  # our rules that KWin is not reading
 for id in $IDS; do
   case ",$READ_LIST," in *",$id,"*) ;; *) UNLISTED="$UNLISTED $id" ;; esac
 done
-if [ -n "$IDS" ] && [ -z "$UNLISTED" ]; then
+# Our rules still written for the old title. Only ours (our description): the user's own rules are left alone.
+STALE=""
+for id in $IDS; do
+  case "$(rule_key "$id" Description)" in
+    "$OLD_DESCRIPTION") STALE="$STALE $id" ;;
+    "$DESCRIPTION") if [ "$(rule_key "$id" title)" = "$OLD_TITLE" ]; then STALE="$STALE $id"; fi ;;
+  esac
+done
+if [ -n "$IDS" ] && [ -z "$UNLISTED$STALE" ]; then
   ok "ya existía"
 else
   [ -f "$KWINRULES" ] && cp "$KWINRULES" "$KWINRULES.bak-claude"
-  if [ -n "$IDS" ]; then
-    DONE="regla reparada: KWin no la estaba leyendo"
-  else
+  if [ -z "$IDS" ]; then
     UNLISTED=$(cat /proc/sys/kernel/random/uuid)
-    rule() { kwriteconfig6 --file kwinrulesrc --group "$UNLISTED" --key "$1" "$2"; }
-    rule Description "Ventanita Claude (chat)"
+    rule() { set_rule_key "$UNLISTED" "$1" "$2"; }
+    rule Description "$DESCRIPTION"
     rule wmclass claude-panel; rule wmclassmatch 1
-    rule title Claude; rule titlematch 1
+    rule title "$TITLE"; rule titlematch 1
     rule above true; rule aboverule 3
     rule skiptaskbar true; rule skiptaskbarrule 2
     rule skippager true; rule skippagerrule 2
     DONE="regla creada"
+  else
+    for id in $STALE; do  # a title the user wrote is kept
+      if [ "$(rule_key "$id" title)" = "$OLD_TITLE" ]; then set_rule_key "$id" title "$TITLE"; fi
+      set_rule_key "$id" Description "$DESCRIPTION"
+    done
+    DONE="regla actualizada al nombre nuevo"
+    if [ -n "$UNLISTED" ]; then DONE="regla reparada: KWin no la estaba leyendo"; fi
   fi
-  for id in $UNLISTED; do
-    case ",$LIST," in *",$id,"*) ;; *) LIST="${LIST:+$LIST,}$id" ;; esac
-  done
-  set_general rules "$LIST"
-  [ -n "$ORDER" ] && set_general Order "$LIST"
-  COMMAS=${LIST//[^,]/}
-  set_general count "$((${#COMMAS} + 1))"
+  if [ -n "$UNLISTED" ]; then  # the lists are only rewritten to add a rule to them
+    for id in $UNLISTED; do
+      case ",$LIST," in *",$id,"*) ;; *) LIST="${LIST:+$LIST,}$id" ;; esac
+    done
+    set_general rules "$LIST"
+    if [ -n "$ORDER" ]; then set_general Order "$LIST"; fi
+    COMMAS=${LIST//[^,]/}
+    set_general count "$((${#COMMAS} + 1))"
+  fi
   qdbus-qt6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
   ok "$DONE"
 fi

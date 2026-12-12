@@ -10,6 +10,9 @@ from claude_panel.core import about
 from claude_panel.system import host
 from claude_panel.ui.components.about_dialog import AboutDialog
 
+# Never the title of the main window: the KWin rule of scripts/install/linux.sh finds that window by its title.
+NOTICE_TITLE = f"Aviso de {about.APP_NAME}"
+
 
 class Help(QObject):
     def __init__(self, parent: QWidget, auth, open_url: Callable[[QUrl], bool], activate: Callable[[], None]):
@@ -51,7 +54,7 @@ class Help(QObject):
         self._auth.version(answered)
 
     def _tell(self, title: str, text: str) -> None:
-        self.notice = QMessageBox(QMessageBox.Information, about.APP_NAME, title, QMessageBox.Ok, self._window)
+        self.notice = QMessageBox(QMessageBox.Information, NOTICE_TITLE, title, QMessageBox.Ok, self._window)
         self.notice.setInformativeText(text)
         self.notice.open()
         self._activate()
