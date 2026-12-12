@@ -66,7 +66,7 @@ Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
    claude    # solo para Claude por suscripción: dentro, /login y luego /exit
    ```
 
-2. Descarga `claude-panel-X.Y.Z-arm64.dmg` de [Releases](https://github.com/iPapiDiego/claude-panel/releases/latest),
+2. Descarga `claude-panel-X.Y.Z-arm64.dmg` de [Releases](https://github.com/iPapiDiego/estrela/releases/latest),
    ábrelo y **arrastra Estrela a Aplicaciones**. Ábrela desde ahí, no desde el `.dmg`.
 3. **El primer arranque:** la app no tiene firma de desarrollador de Apple (ni notarización), así que macOS la
    bloquea la primera vez. Abre *Ajustes del Sistema > Privacidad y seguridad*, baja hasta el aviso de
@@ -129,7 +129,7 @@ uv python install 3.12                             # el Python que usará la app
 Luego, la app (igual en los dos):
 
 ```bash
-gh repo clone iPapiDiego/claude-panel ~/.local/share/claude-panel
+gh repo clone iPapiDiego/estrela ~/.local/share/claude-panel
 cd ~/.local/share/claude-panel
 scripts/install.sh
 ```

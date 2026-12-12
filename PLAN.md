@@ -152,8 +152,8 @@ ver versiones nuevas sin avisar. La 1.5.1 acepta los dos y se publica **antes** 
 ## Estado
 T20 hecha y revisada: ruff limpio, `pytest -m ""` 4396 passed y 4 skipped. Sin commit.
 
-## Después (Diego)
-Publicar la 1.5.1, actualizar la Mac, renombrar el repo y, ya renombrado, cambiar los enlaces (README, `REPOSITORY`, docs) y los remotos.
+## Después
+Hecho el 2026-12-12: 1.5.1 publicada, Mac actualizada, repo renombrado a `iPapiDiego/estrela` y enlaces al día. `REPOSITORY` cambia en la 1.5.2.
 
 # Plan · 1.5.1: cerrar hacia el icono e imagen del enlace (2026-12-12)
 

@@ -371,7 +371,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 
 ## Versión 1.5.1 · el nombre nuevo del repo (2026-12-12)
 
-### [x] Hecho (sin etiqueta ni Release todavía)
+### [x] Hecho (publicada el 2026-12-12)
 - El actualizador acepta los Releases de `iPapiDiego/claude-panel` y de `iPapiDiego/estrela`, de nadie más.
 - `pyproject.toml` en 1.5.1 y `docs/notas-version/1.5.1.md`.
 - Al cerrar, la ventana se va hacia su icono (`ui/components/fly_away.py`): 180 ms, Linux y macOS, sin animación con «Reducir movimiento». Falta probarlo en KDE Plasma real.
@@ -379,10 +379,11 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
   de ~20 ms a ~0,2 ms por tamaño nuevo), en macOS hay como mucho un tamaño por fotograma (`ui/components/edge_stretch.py`) y la app ya no
   cambia el tamaño por su cuenta mientras se estira. Falta probarlo a mano con la app real en macOS y en KDE Plasma.
 
-### [ ] Pendiente, en este orden
-- Publicar la 1.5.1 y actualizar con ella las instalaciones **antes** de renombrar: las anteriores dejarían de ver versiones nuevas.
-- Renombrar el repo de GitHub a `iPapiDiego/estrela`.
-- Ya renombrado, cambiar los enlaces (README, `REPOSITORY`, docs) y los remotos.
+- El repo de GitHub se llama `iPapiDiego/estrela` desde el 2026-12-12, con los enlaces del README y los documentos al día. Las versiones 1.5.0 y
+  anteriores ya no ven las nuevas: se actualizan a mano con el `.dmg`.
+
+### [ ] Pendiente
+- En la 1.5.2, que `REPOSITORY` (`core/updates.py`, también los enlaces de «Acerca de») use `iPapiDiego/estrela` y siga aceptando el viejo.
 
 ### [ ] Para la 1.5.2: comandos `/` y aviso al compactar (lo primero)
 - Aviso «Resumiendo el chat…» y una nota al terminar, con `/compact` y cuando la CLI compacta sola. Hoy ya compacta (con los terceros, en

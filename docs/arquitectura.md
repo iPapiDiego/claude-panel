@@ -635,9 +635,9 @@ macOS; `ui/app_updates.py` (`UpdateFlow`) une al `Updater` con `ui/components/ap
 1. **Buscar:** `GET https://api.github.com/repos/iPapiDiego/claude-panel/releases/latest`, una vez al día (se reintenta cada hora
    mientras no haya respuesta) y con «Buscar actualizaciones». Solo lleva `User-Agent: claude-panel/<versión>`, sin cookies ni datos de la
    persona. `newer_release` ignora borradores, prereleases, versiones iguales o más viejas y Releases sin el `.dmg` y su `.sha256`;
-   un 404 es «no hay Releases». Una búsqueda automática que falla no avisa de nada. El repo va a pasar a llamarse
-   `iPapiDiego/estrela`: se sigue preguntando con el nombre viejo, porque GitHub redirige la API, pero las URLs de dentro
-   del Release llevarán el nuevo. Por eso `core/updates.py` acepta los dos nombres (desde la 1.5.1) y ningún otro.
+   un 404 es «no hay Releases». Una búsqueda automática que falla no avisa de nada. El repo se llama
+   `iPapiDiego/estrela` desde el 2026-12-12: se sigue preguntando con el nombre viejo, porque GitHub redirige la API, pero las URLs de dentro
+   del Release llevan el nuevo. Por eso `core/updates.py` acepta los dos nombres (desde la 1.5.1) y ningún otro.
 2. **Descargar:** solo URLs de `github.com/iPapiDiego/claude-panel/releases/download/` o
    `github.com/iPapiDiego/estrela/releases/download/`, con el `.dmg` y su `.sha256` del mismo repo (nombre exacto
    `claude-panel-X.Y.Z-arm64.dmg`, que no cambia; la página del Release también puede ser de cualquiera de los dos); las
