@@ -198,7 +198,7 @@ class Composer(QWidget):
         col.addWidget(self.attachments)
         self.input = MessageInput()
         self.input.setObjectName("input")
-        self.input.setPlaceholderText("Escribe a Claude…")
+        self.input.setPlaceholderText("Pregúntale a Estrela…")
         self.input.setWordWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
         self.input.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.input.submit.connect(self.submit)
@@ -310,9 +310,8 @@ class Composer(QWidget):
         return f"{self.provider.name} · {self.model.currentText()} no ve imágenes."
 
     def _update_placeholder(self) -> None:
-        name = self.provider.name
         self.input.setPlaceholderText(
-            "Escribe otro mensaje (se envía al terminar)…" if self.busy else f"Escribe a {name}…"
+            "Escribe otro mensaje (se envía al terminar)…" if self.busy else "Pregúntale a Estrela…"
         )
 
     def _update_vision(self) -> None:
@@ -324,10 +323,6 @@ class Composer(QWidget):
             action.setToolTip(reason)
             action.setIcon(icon(name, TEXT if sees else DISABLED, 16))  # off: dim icon and dim text (the stylesheet)
         self.vision_changed.emit(sees, reason)
-
-    def refresh_theme(self) -> None:
-        """The accent changed (another provider): the arrow of «enviar» is drawn over it again."""
-        self._update_send()
 
     def set_mode(self, mode: str) -> None:
         """Show a permission mode (does not emit `mode_changed`)."""
@@ -399,7 +394,7 @@ class Composer(QWidget):
         if stop:
             tip = "Detener (Esc)"
         elif self.busy:
-            tip = f"Poner en cola: se envía cuando {self.provider.name} termine (Enter)"
+            tip = "Poner en cola: se envía cuando Estrela termine (Enter)"
         else:
             tip = "Enviar (Enter) · Shift+Enter = salto de línea"
         self.send.setToolTip(tip)

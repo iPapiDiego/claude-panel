@@ -13,7 +13,7 @@ class UsageBar(QWidget):
     def __init__(self, label: str, levels: bool = True):
         super().__init__()
         self.label = label
-        self.levels = levels  # context: green/yellow/red; the plan limits: the provider's accent
+        self.levels = levels  # context: green/yellow/red; the plan limits: the accent
         self.value: float | None = None
         self.setMinimumWidth(90)
         self._text_h = round(12 * fonts.pt(1))  # label row grows with the system font
@@ -29,10 +29,6 @@ class UsageBar(QWidget):
 
     def clear(self) -> None:
         self.value = None
-        self.update()
-
-    def refresh_theme(self) -> None:
-        """The accent may have changed (another provider): the plan bars are painted with it."""
         self.update()
 
     def paintEvent(self, _):
@@ -52,13 +48,13 @@ class UsageBar(QWidget):
         if self.value:
             bar = QPainterPath()
             bar.addRoundedRect(QRectF(0, self._text_h + 5, max(4.0, w * self.value / 100), 4), 2, 2)
-            color = level_color(self.value) if self.levels else palette.accent()
+            color = level_color(self.value) if self.levels else palette.ACCENT
             p.fillPath(bar, QColor(color))
         p.end()
 
 
 class TokensLabel(QLabel):
-    """«Tokens 12,3 k ↑ · 1,4 k ↓»: what the chat has sent and received. The arrows take the accent of the provider."""
+    """«Tokens 12,3 k ↑ · 1,4 k ↓»: what the chat has sent and received. The arrows take the accent."""
 
     def __init__(self):
         super().__init__()
@@ -68,15 +64,14 @@ class TokensLabel(QLabel):
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.setFixedHeight(round(12 * fonts.pt(1)) + 14)
         self.setAlignment(Qt.AlignRight | Qt.AlignTop)
-        self.refresh_theme()
+        self._render()
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.tokens = tokens
-        self.refresh_theme()
+        self._render()
 
-    def refresh_theme(self) -> None:
-        """The text is drawn again: the arrows have the accent of the provider that is active now."""
-        accent = palette.accent()
+    def _render(self) -> None:
+        accent = palette.ACCENT
         sent, received = short_count(self.tokens.sent), short_count(self.tokens.output)
         self.setText(
             f"<span style='color:{MUTED}'>Tokens</span> <span style='color:{TEXT}'><b>{sent}</b></span>"
@@ -126,8 +121,3 @@ class UsageStrip(QWidget):
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.tokens.set_tokens(tokens)
-
-    def refresh_theme(self) -> None:
-        for bar in (self.context, *self.bars.values()):
-            bar.refresh_theme()
-        self.tokens.refresh_theme()

@@ -1,19 +1,35 @@
 """Scrollable conversation: welcome screen, messages, notes and permission cards."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
-from claude_panel.core import providers
 from claude_panel.core.history import TranscriptItem
 from claude_panel.core.scrolling import at_bottom
-from claude_panel.core.tools import is_internal, summarize_tool
 from claude_panel.theme.palette import MUTED
-from claude_panel.ui.components.animations import fade_in
-from claude_panel.ui.components.messages import ClaudeReply, Note, UserMessage
+from claude_panel.ui.components.animations import SLIDE_PX, fade_in
+from claude_panel.ui.components.messages import ClaudeReply, Note, ReplyTools, UserMessage
+from claude_panel.ui.components.orb import Orb
 from claude_panel.ui.components.smooth_scroll import SmoothScroll
 from claude_panel.ui.helpers import no_window_drag
 from claude_panel.ui.views.welcome import Welcome, hint_text
+
+SPACING = 12  # between every two things of the list: the same whatever the size of the window
+SIGNATURE_SIZE = 20
+SIGNATURE_PERIOD_S = 48.0  # a calm loop: much slower than the orbs of «trabajando» (12 s)
+
+
+class ChatContent(QWidget):
+    """The widget inside the scroll area: its height is the one the list has for the width it has.
+
+    The layout of the list keeps a minimum height (`minimumSizeHint`) from the last width it was computed for. The
+    answers wrap their text, so that height is the one of the *narrow* window: made wider, the answers are shorter but
+    the scroll area still gave the content the old height, and the difference stayed as an empty space under the
+    last thing that grew with the window. Without a minimum height the scroll area asks the layout for its
+    `heightForWidth` of the current width, which is always right."""
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(super().minimumSizeHint().width(), 0)
 
 
 class ChatView(QScrollArea):
@@ -21,12 +37,13 @@ class ChatView(QScrollArea):
         super().__init__()
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        content = QWidget()
+        content = ChatContent()
         self._list = QVBoxLayout(content)
         self._list.setContentsMargins(16, 8, 16, 12)
-        self._list.setSpacing(14)
+        self._list.setSpacing(SPACING)
         self._list.addStretch()
         self.setWidget(content)
+        self._tools = ReplyTools(content)  # the copy buttons: they float under the answer the mouse is on
         # Follow new text only while the user is at the bottom: scrolling up to read stays put.
         self._stick = True
         bar = self.verticalScrollBar()
@@ -36,15 +53,48 @@ class ChatView(QScrollArea):
         self._reply: ClaudeReply | None = None  # answer being streamed
         self._welcome: Welcome | None = None
         self._user_messages: list[UserMessage] = []
+        self._idle_motion = True  # the calm motion of the orbs at rest (the setting and «Reducir movimiento»)
+        self._signature: Orb | None = None  # the small orb under the last answer (at most one)
 
     # ------------------------------------------------------------ building blocks
     def add(self, widget: QWidget, animate: bool = True) -> None:
-        self._list.insertWidget(self._list.count() - 1, widget)
+        self._list.insertWidget(self._insert_index(), widget)
         no_window_drag(widget)  # new messages too: dragging them must not move the window
+        if isinstance(widget, ClaudeReply):
+            widget.hovered.connect(self._tools.show_for)
+            widget.left.connect(self._tools.release)
         if animate:
-            fade_in(widget)
+            # an answer only fades in: a slide would change its height while the text of the answer is typed
+            fade_in(widget, slide=0 if isinstance(widget, ClaudeReply) else SLIDE_PX)
+
+    def _insert_index(self) -> int:
+        """Before the stretch and, if there is one, before the signature: it always stays the last thing."""
+        return self._list.count() - (2 if self._signature is not None else 1)
+
+    # ------------------------------------------------------------ the signature of Estrela
+    def show_signature(self) -> None:
+        """The small, calm orb under the last answer. There is only one: it moves to the end if it was somewhere."""
+        self.hide_signature()
+        # its timer runs only while it is visible (the window shown) and the calm motion is allowed
+        self._signature = Orb(SIGNATURE_SIZE, rest_period_s=SIGNATURE_PERIOD_S)
+        self._signature.set_idle_motion(self._idle_motion)
+        self._list.insertWidget(self._list.count() - 1, self._signature, 0, Qt.AlignLeft)
+        no_window_drag(self._signature)
+
+    def hide_signature(self) -> None:
+        if self._signature is not None:
+            self._list.removeWidget(self._signature)
+            self._signature.hide()
+            self._signature.setParent(None)
+            self._signature.deleteLater()
+            self._signature = None
+
+    @property
+    def has_signature(self) -> bool:
+        return self._signature is not None
 
     def clear(self) -> None:
+        self._tools.hide()
         while self._list.count() > 1:
             item = self._list.takeAt(0)
             if item.widget():
@@ -52,13 +102,22 @@ class ChatView(QScrollArea):
         self._reply = None
         self._welcome = None
         self._user_messages = []
+        self._signature = None
 
     @property
     def is_empty(self) -> bool:
         return self._welcome is not None
 
-    def show_welcome(self, provider: providers.Provider = providers.CLAUDE, sees_images: bool = True, reason: str = ""):
-        self._welcome = Welcome(provider, sees_images, reason)
+    def set_idle_motion(self, enabled: bool) -> None:
+        """The orbs of the chat (welcome and signature) turn calmly at rest, or stay still."""
+        self._idle_motion = enabled
+        for widget in (self._signature, self._welcome and self._welcome.orb):
+            if widget is not None:
+                widget.set_idle_motion(enabled)
+
+    def show_welcome(self, sees_images: bool = True, reason: str = ""):
+        self._welcome = Welcome(sees_images, reason)
+        self._welcome.orb.set_idle_motion(self._idle_motion)
         self.add(self._welcome)
 
     def update_welcome(self, sees_images: bool, reason: str = "") -> None:
@@ -73,6 +132,7 @@ class ChatView(QScrollArea):
 
     # ------------------------------------------------------------ messages
     def add_user_message(self, text: str, thumbnails: list[QPixmap] | None = None, animate: bool = True) -> None:
+        self.hide_signature()  # a new message: the signature comes back after the next answer
         self._stick = True  # sending a message always jumps back to the conversation's end
         msg = UserMessage(text, thumbnails or [], self._bubble_width())
         self._user_messages.append(msg)
@@ -111,8 +171,12 @@ class ChatView(QScrollArea):
                 self.add_user_message(item.text, animate=False)
             elif item.kind == "assistant":
                 self.add(ClaudeReply(item.text), animate=False)
-            elif not is_internal(item.tool_name):
-                self.add(Note(summarize_tool(item.tool_name, item.tool_input or {})), animate=False)
+            # tool lines (kind "tool") are not drawn: the only row of tools is the one of the activity indicator
+        if (
+            any(item.kind == "assistant" for item in items)
+            and [i for i in items if i.kind != "tool"][-1].kind == "assistant"
+        ):
+            self.show_signature()  # a chat that ends with an answer ends with the signature
 
     # ------------------------------------------------------------ layout
     def _bubble_width(self) -> int:
@@ -120,6 +184,7 @@ class ChatView(QScrollArea):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self._tools.hide()  # the answers moved: the bar shows again when the mouse is on one
         width = self._bubble_width()
         for msg in self._user_messages:
             msg.set_max_width(width)

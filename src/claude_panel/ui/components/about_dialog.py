@@ -14,7 +14,7 @@ ICON_SIDE = 64
 
 
 def _link(url: str, text: str) -> str:
-    return f'<a href="{url}" style="color:{palette.accent()}">{text}</a>'
+    return f'<a href="{url}" style="color:{palette.ACCENT}">{text}</a>'
 
 
 class AboutDialog(QDialog):

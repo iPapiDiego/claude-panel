@@ -1,10 +1,8 @@
-"""Colors and sizes (dark theme in the style of the Claude app).
+"""Colors and sizes (dark theme, with the palette of Estrela).
 
-The accent is not a constant: each provider has its own (`Provider.accent`, the only place) and the window switches it
-with `set_provider_theme`. Read it with `accent()` WHEN YOU USE IT, never at import time, so a switch reaches it.
+The accent is Estrela's violet, the same with every provider: `ACCENT`. The orb (`theme/orb.py`) adds magenta, cyan and
+blue. Buttons use `accent_fill()` and, over it, `on_accent()` (contrast of at least 4.5).
 """
-
-from claude_panel.core import providers
 
 BG = "#262624"  # window card
 FIELD = "#30302e"  # composer box, menus
@@ -28,20 +26,15 @@ SHADOW = 12  # transparent margin around the card (shadow + resize grip)
 RADIUS = 14
 
 
-_accent = providers.CLAUDE.accent
+ACCENT = "#8b5cf6"  # Estrela's violet: the accent of the whole app, whatever the provider
+ORB_MAGENTA = "#ff2d95"  # the clouds of the orb (theme/orb.py)
+ORB_CYAN = "#22d3ee"
+ORB_BLUE = "#3b82f6"
+ORB_VIOLET = "#a78bfa"  # the edge of the core of the orb
+ORB_ICE = "#e0f7ff"  # the inner ring of the core
 DARK_ON_ACCENT = "#1d0f09"  # text over the accent when white would not read
 LIGHT_ON_ACCENT = "#ffffff"
 DISABLED = "#66655f"  # what is turned off (text, icons): clearly dimmer than MUTED
-
-
-def set_provider_theme(provider_id: str | None) -> None:
-    """Use the accent of this provider (the default provider's if the id is unknown)."""
-    global _accent
-    _accent = providers.get(provider_id).accent
-
-
-def accent() -> str:
-    return _accent
 
 
 def _luminance(color: str) -> float:
@@ -69,8 +62,8 @@ def _best_on(color: str) -> str:
 
 def accent_fill() -> str:
     """The accent as the background of a button: the accent itself, or a touch darker if nothing (dark or white) reads
-    on it at 4.5:1. Icons and marks use `accent()` as it is."""
-    fill = _accent
+    on it at 4.5:1. Icons and marks use `ACCENT` as it is."""
+    fill = ACCENT
     for _ in range(20):
         if contrast(_best_on(fill), fill) >= 4.5:
             break
@@ -91,7 +84,7 @@ def accent_hover() -> str:
 
 def accent_off() -> str:
     """The accent of a button that cannot be pressed: mostly the card's own colour."""
-    return mix(_accent, BG, 0.72)
+    return mix(ACCENT, BG, 0.72)
 
 
 def level_color(percent: float) -> str:

@@ -111,14 +111,14 @@ def test_an_image_attached_before_changing_the_model_is_warned_before_sending(qa
     assert sent == ["mira esto"]
 
 
-def test_the_placeholder_names_the_provider(qapp):
+def test_the_placeholder_names_estrela_with_every_provider(qapp):
     c = composer(providers.DEEPSEEK, "deepseek-flash")
-    assert c.input.placeholderText() == "Escribe a DeepSeek…"
+    assert c.input.placeholderText() == "Pregúntale a Estrela…"
     c.set_busy(True)
     assert c.input.placeholderText().startswith("Escribe otro mensaje")
     c.set_busy(False)
     c.set_provider(providers.CLAUDE, "opus", "medium")
-    assert c.input.placeholderText() == "Escribe a Claude…"
+    assert c.input.placeholderText() == "Pregúntale a Estrela…"
 
 
 # ------------------------------------------------------------ the eye and the header
@@ -130,10 +130,9 @@ def test_the_eye_is_off_with_the_reason_when_the_model_does_not_see(qapp):
     assert h.companion.isEnabled() and h.companion.toolTip() == h._companion_tip()
 
 
-def test_the_header_names_the_provider(qapp):
+def test_the_header_names_estrela(qapp):
     h = Header()
-    h.set_provider_name("Kimi")
-    assert h._title.text() == "Kimi" and "Kimi" in h.companion.toolTip()
+    assert h._title.text() == "Estrela" and "Estrela" in h.companion.toolTip()
     h.set_vision(False, "Kimi no ve imágenes.")
     assert "Kimi no ve imágenes" in h.companion.toolTip()
 
@@ -227,12 +226,13 @@ def test_settings_texts_follow_the_provider(qapp):
     view.set_provider(providers.DEEPSEEK, sees_images=True)
     assert "claude.ai solo existen con Claude por suscripción" in view._mcp_note.text()
     assert "DeepSeek" in view._mcp_note.text()
-    assert "Claude" not in view._screen_note.text() and "DeepSeek" in view._screen_note.text()
+    assert "Claude" not in view._screen_note.text() and "Estrela" in view._screen_note.text()  # who acts: Estrela
     assert view._screen_off.isHidden()
     view.set_provider(providers.GLM, sees_images=False)
     assert not view._screen_off.isHidden() and "no ve imágenes" in view._screen_off.text()
+    assert view._screen_off.text().startswith("Estrela")
     view.set_provider(providers.CLAUDE, sees_images=True)
-    assert view._mcp_note.text() == SettingsView.MCP_NOTE_CLAUDE and "Claude" in view._screen_note.text()
+    assert view._mcp_note.text() == SettingsView.MCP_NOTE_CLAUDE and "Estrela" in view._screen_note.text()
 
 
 def test_the_memory_section_names_who_reads_the_chats(make_window):  # noqa: F811

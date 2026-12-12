@@ -1,13 +1,18 @@
-"""Window header: logo, title, status and buttons. Drag it to move the window."""
+"""Window header: the orb, «Estrela · status» and buttons. Drag it to move the window."""
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel
 
-from claude_panel.core import providers
+from claude_panel.core import about
 from claude_panel.theme import fonts, palette
-from claude_panel.theme.icons import hover_icon, icon, provider_icon
+from claude_panel.theme.icons import hover_icon, icon
 from claude_panel.theme.palette import DISABLED, MUTED, TEXT
+from claude_panel.ui.components.orb import Orb
 from claude_panel.ui.helpers import icon_button
+
+ORB_SIZE = 20
+ORB_PERIOD_S = 12.0  # twice as fast as the big one: at 20 px it has to be noticed
+ORB_REST_PERIOD_S = 24.0  # at rest it turns slowly (the reference loop), at a few fps
 
 
 class Header(QFrame):
@@ -20,14 +25,13 @@ class Header(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("header")
-        self._provider_name = "Claude"
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 10, 6, 6)
         lay.setSpacing(0)  # tight: at the compact width a long status must fit beside five buttons
-        self._provider = providers.CLAUDE
-        self._logo = QLabel()
-        self._logo.setPixmap(provider_icon(self._provider.id, 18).pixmap(18, 18))
-        self._title = QLabel("Claude")
+        self.orb = Orb(
+            ORB_SIZE, period_s=ORB_PERIOD_S, rest_period_s=ORB_REST_PERIOD_S
+        )  # quick while working, calm at rest
+        self._title = QLabel(about.APP_NAME)
         self._title.setObjectName("title")
         self._dot = QLabel("●")
         self._status = QLabel("")
@@ -53,7 +57,7 @@ class Header(QFrame):
             "close", "Cerrar (el chat se termina)", "close", 16, MUTED, palette.LIGHT_ON_ACCENT
         )
         self.close_button.clicked.connect(self.close_requested.emit)
-        lay.addWidget(self._logo)
+        lay.addWidget(self.orb)
         lay.addSpacing(6)
         lay.addWidget(self._title)
         lay.addSpacing(7)
@@ -68,22 +72,14 @@ class Header(QFrame):
         lay.addWidget(self.close_button)
 
     def _companion_tip(self) -> str:
-        return f"Modo acompañar: {self._provider_name} sabe qué app tienes delante y puede mirarla"
+        return f"Modo acompañar: {about.APP_NAME} sabe qué app tienes delante y puede mirarla"
 
-    def set_provider(self, provider: providers.Provider) -> None:
-        """The title and the logo say who is answering."""
-        self._provider, self._provider_name = provider, provider.name
-        self._title.setText(provider.name)
-        self._logo.setPixmap(provider_icon(provider.id, 18).pixmap(18, 18))
-        if self.companion.isEnabled():  # if it is off, the reason (set_vision) is the useful tooltip
-            self.companion.setToolTip(self._companion_tip())
+    def set_working(self, working: bool) -> None:
+        """The orb turns quickly while the AI works and calmly (or still, see `set_idle_motion`) otherwise."""
+        self.orb.set_active(working)
 
-    def set_provider_name(self, name: str) -> None:
-        """Only the title (for a name that is not in the registry)."""
-        self._provider_name = name
-        self._title.setText(name)
-        if self.companion.isEnabled():
-            self.companion.setToolTip(self._companion_tip())
+    def set_idle_motion(self, enabled: bool) -> None:
+        self.orb.set_idle_motion(enabled)
 
     def set_vision(self, sees: bool, reason: str = "") -> None:
         """The eye takes screenshots: off, crossed out and dim, with the reason, when the model does not see images."""
@@ -98,17 +94,12 @@ class Header(QFrame):
             off = icon("eye-off", DISABLED, 18)  # not the eye of a button that works: another shape and a dimmer grey
             self.companion.setIcon(off)
         else:
-            accent = palette.accent()
+            accent = palette.ACCENT
             on = self.companion.isChecked()
             self.companion.setIcon(hover_icon("eye", *((accent, accent) if on else (MUTED, TEXT))))
 
     def _paint_dot(self) -> None:
-        self.update_dot.setStyleSheet(f"color:{palette.accent()}; font-size:{fonts.pt(6)}pt; background:transparent;")
-
-    def refresh_theme(self) -> None:
-        """The accent changed (another provider): what is drawn with it, again."""
-        self._paint_dot()
-        self._paint_eye()
+        self.update_dot.setStyleSheet(f"color:{palette.ACCENT}; font-size:{fonts.pt(6)}pt; background:transparent;")
 
     def _companion_changed(self, on: bool) -> None:
         self._paint_eye()  # it stays in the accent while it is on

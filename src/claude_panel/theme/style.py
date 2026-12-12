@@ -6,8 +6,6 @@ from claude_panel.theme import palette
 from claude_panel.theme.fonts import pt, ui_family
 from claude_panel.theme.palette import BG, BORDER, DISABLED, FIELD, RADIUS, TEXT
 
-_chevron: Path | None = None
-
 
 def stylesheet(chevron: Path) -> str:
     accent, hover, off, on = palette.accent_fill(), palette.accent_hover(), palette.accent_off(), palette.on_accent()
@@ -54,6 +52,8 @@ QToolButton#attach:hover {{ background: #3a3a37; }}
 QToolButton#attach::menu-indicator {{ image: none; width: 0; }}
 QToolButton#mini {{ background: transparent; border: none; border-radius: 6px; padding: 3px; }}
 QToolButton#mini:hover {{ background: #393935; }}
+QToolButton#minitool {{ background: transparent; border: none; border-radius: 5px; padding: 1px; }}
+QToolButton#minitool:hover {{ background: #393935; }}
 QFrame#permission {{ background: #2e2a26; border: 1px solid #5c4436; border-radius: 14px; }}
 QPushButton#allow {{ background: {accent}; color: {on}; border: none; border-radius: 9px;
     padding: 6px 16px; font-weight: 700; }}
@@ -86,13 +86,5 @@ QToolTip {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER}; padd
 
 
 def install(app, chevron: Path) -> None:
-    """Set the stylesheet of the app and keep what `reapply` needs."""
-    global _chevron
-    _chevron = chevron
+    """Set the stylesheet of the app."""
     app.setStyleSheet(stylesheet(chevron))
-
-
-def reapply(app) -> None:
-    """The accent changed (another provider): build the stylesheet again."""
-    if _chevron is not None:
-        app.setStyleSheet(stylesheet(_chevron))

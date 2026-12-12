@@ -39,7 +39,7 @@ def ask(b, answer):
     ctx = NS(tool_use_id="t1", title=None)
     fut = asyncio.run_coroutine_threadsafe(b._ask_permission("Bash", {"command": "rm -rf x"}, ctx), b._loop)
     waits_for_the_user(fut, requests)  # blocked until the user answers
-    assert requests == [("t1", f"{b.provider.name} quiere usar Bash", "rm -rf x")]
+    assert requests == [("t1", "Estrela quiere usar Bash", "rm -rf x")]
     if answer is not None:
         b.answer_permission("t1", answer)
     return fut
@@ -252,7 +252,7 @@ def test_active_context_asks_when_read_only_is_off(bridge):
     bridge.companion = True  # the eye approves captures, not this setting
     fut, requests = start(bridge, CONTEXT)
     waits_for_the_user(fut, requests)
-    assert requests == [("s1", f"{bridge.provider.name} quiere ver tu escritorio", "Ver qué app tienes delante")]
+    assert requests == [("s1", "Estrela quiere ver tu escritorio", "Ver qué app tienes delante")]
     bridge.answer_permission("s1", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
 
@@ -261,9 +261,7 @@ def test_looking_at_the_screen_asks_with_companion_off(bridge):
     assert bridge.companion is False and bridge.auto_read_only is True
     fut, requests = start(bridge, LOOK, {"scope": "window"})
     waits_for_the_user(fut, requests)
-    assert requests == [
-        ("s1", f"{bridge.provider.name} quiere ver tu escritorio", "Mirar tu pantalla (ventana activa)")
-    ]
+    assert requests == [("s1", "Estrela quiere ver tu escritorio", "Mirar tu pantalla (ventana activa)")]
     bridge.answer_permission("s1", False)
     assert isinstance(fut.result(timeout=2), PermissionResultDeny)
 
@@ -488,7 +486,7 @@ ACTIONS = [
 def test_each_action_asks_with_one_clear_card(bridge, tool, tool_input, card):
     fut, requests = start(bridge, tool, tool_input)
     waits_for_the_user(fut, requests)
-    assert requests == [("s1", f"{bridge.provider.name} quiere actuar en tus apps", card)]
+    assert requests == [("s1", "Estrela quiere actuar en tus apps", card)]
     bridge.answer_permission("s1", True)
     assert isinstance(fut.result(timeout=2), PermissionResultAllow)
 
@@ -587,7 +585,7 @@ def test_creating_a_skill_asks_in_every_mode(bridge, user_skills, mode):
     fut, requests = create_skill(bridge)
     waits_for_the_user(fut, requests)
     [(request_id, title, detail)] = requests
-    assert title == f"{bridge.provider.name} quiere crear una skill"
+    assert title == "Estrela quiere crear una skill"
     assert "ordenar-fotos" in detail and "Ordenar las fotos" in detail
     assert not user_skills.exists()  # nothing written while the card is open
     bridge.answer_permission(request_id, True)
@@ -629,7 +627,7 @@ def test_crear_skill_is_not_an_action_and_asks_with_its_own_title(bridge, monkey
     from claude_panel.core.tools import ACTION_TOOLS, SKILL_TOOLS, describe_tool, permission_title
 
     assert SKILL_TOOLS == (CREATE_SKILL,) and CREATE_SKILL not in ACTION_TOOLS
-    assert permission_title(CREATE_SKILL, bridge.provider.name) == f"{bridge.provider.name} quiere crear una skill"
+    assert permission_title(CREATE_SKILL) == "Estrela quiere crear una skill"
     assert describe_tool(CREATE_SKILL, SKILL).splitlines()[0] == "Crear la skill «ordenar-fotos» (linux, macos)"
     monkeypatch.setattr(bridge_mod, "SESSION_DIR", tmp_path / "s")
     assert bridge._options().allowed_tools == []  # not pre-approved

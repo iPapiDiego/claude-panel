@@ -67,6 +67,6 @@ def test_the_card_title_is_ours_not_the_cli_english_one(bridge):
     )
     with pytest.raises(TimeoutError):
         fut.result(timeout=0.05)
-    assert requests == [("Claude quiere leer un archivo", "/a/notes.txt")]
+    assert requests == [("Estrela quiere leer un archivo", "/a/notes.txt")]
     bridge.answer_permission("r1", True)
     fut.result(timeout=2)

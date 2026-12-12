@@ -130,17 +130,17 @@ def test_the_eye_is_off_by_default_and_sits_before_history(make_window):
     main = make_window()
     header = main.header
     assert header.companion.isCheckable() and not header.companion.isChecked()
-    assert header.companion.toolTip() == "Modo acompañar: Claude sabe qué app tienes delante y puede mirarla"
+    assert header.companion.toolTip() == "Modo acompañar: Estrela sabe qué app tienes delante y puede mirarla"
     layout = header.layout()
     assert layout.indexOf(header.companion) == layout.indexOf(header.history) - 1
     assert icon_colors(header.companion) == {MUTED}
     assert main.bridge.companion is False
 
 
-def test_the_eye_is_orange_while_on(make_window):
+def test_the_eye_takes_the_accent_while_on(make_window):
     main = make_window()
     main.header.companion.click()
-    assert icon_colors(main.header.companion) == {palette.accent()}
+    assert icon_colors(main.header.companion) == {palette.ACCENT}
     main.header.companion.click()
     assert icon_colors(main.header.companion) == {MUTED}
 
@@ -156,7 +156,7 @@ def test_the_eye_is_remembered_and_reaches_the_bridge(make_window):
 
 def test_a_remembered_eye_starts_on_and_the_bridge_gets_it_when_created(make_window):
     main = make_window(prefs={"companion": True})
-    assert main.header.companion.isChecked() and icon_colors(main.header.companion) == {palette.accent()}
+    assert main.header.companion.isChecked() and icon_colors(main.header.companion) == {palette.ACCENT}
     assert main._bridge is None  # reading the preference starts no CLI
     assert main.bridge.companion is True
 

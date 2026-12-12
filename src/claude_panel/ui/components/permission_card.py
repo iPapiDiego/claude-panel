@@ -69,7 +69,7 @@ class PermissionCard(QFrame):
         head = QHBoxLayout()
         head.setSpacing(8)
         lock = QLabel()
-        lock.setPixmap(icon("lock", palette.accent(), 16).pixmap(16, 16))
+        lock.setPixmap(icon("lock", palette.ACCENT, 16).pixmap(16, 16))
         heading = QLabel(title)
         heading.setTextFormat(Qt.PlainText)  # text from Claude: never rich text, it could hide part of it
         heading.setWordWrap(True)

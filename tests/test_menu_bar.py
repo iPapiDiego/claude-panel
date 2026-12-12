@@ -64,14 +64,15 @@ def make_tray(secondary=False, packaged=False, pick=None):
     return tray, got, shown
 
 
-def test_the_icon_is_a_black_template(qapp):
+def test_the_icon_is_the_orb_in_colour_not_a_template(qapp):
     tray, _, _ = make_tray()
     icon = tray.icon.icon()
-    assert icon.isMask()  # macOS paints it for a light or a dark menu bar
+    assert not icon.isMask()  # the orb keeps its colours in a light or a dark menu bar
     image = icon.pixmap(36, 36).toImage().convertToFormat(QImage.Format_ARGB32)
     colors = {image.pixelColor(x, y).getRgb() for x in range(image.width()) for y in range(image.height())}
-    assert any(a == 0 for *_, a in colors) and any(a == 255 for *_, a in colors)
-    assert all((r, g, b) == (0, 0, 0) for r, g, b, a in colors if a)
+    assert any(a == 0 for *_, a in colors) and any(a == 255 for *_, a in colors)  # round: a clear corner, a solid core
+    visible = [(r, g, b) for r, g, b, a in colors if a]
+    assert len(set(visible)) > 6 and any(b > r + 30 for r, g, b in visible)  # many tones, bluish ones too
 
 
 def test_without_a_native_popup_qt_shows_the_menu_and_a_click_toggles(qapp):

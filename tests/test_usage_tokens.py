@@ -272,20 +272,14 @@ def test_the_strip_has_the_plan_limits_only_with_the_subscription(qapp):
     assert all(shown(bar, strip) for bar in strip.bars.values()) and not shown(strip.tokens, strip)
 
 
-def test_the_tokens_label_shows_the_text_and_the_accent_follows_the_provider(qapp):
+def test_the_tokens_label_shows_the_text_and_the_arrows_take_the_accent(qapp):
     strip = UsageStrip()
     strip.set_subscription(False)
     strip.set_tokens(Tokens(12_000, 1_400, 300, 0))
     text = strip.tokens.text()
     assert "12,3 k" in text and "1,4 k" in text and "Tokens" in text
     assert "Enviados: 12.300" in strip.tokens.toolTip()
-    before = strip.tokens.text()
-    palette.set_provider_theme("deepseek")
-    try:
-        strip.refresh_theme()
-        assert "#4d6bfe" in strip.tokens.text() and "#4d6bfe" not in before
-    finally:
-        palette.set_provider_theme("claude")
+    assert palette.ACCENT in text
 
 
 @pytest.mark.parametrize("provider", ["claude-api", "deepseek", "kimi", "glm", "minimax"])
@@ -374,19 +368,13 @@ def test_a_gauge_never_says_more_than_100_percent(qapp):
 def test_the_context_bar_keeps_level_colours_and_the_plan_bars_take_the_accent(qapp):
     strip = UsageStrip()
     assert strip.context.levels and not any(bar.levels for bar in strip.bars.values())
-    palette.set_provider_theme("deepseek")
-    try:
-        strip.refresh_theme()
-        limit = strip.bars[FIVE_HOUR]
-        limit.resize(100, limit.height())
-        limit.set_gauge(Gauge(50))
-        assert bar_pixel(limit) == palette.accent()
-        strip.context.resize(100, strip.context.height())
-        strip.context.set_gauge(Gauge(50))
-        assert bar_pixel(strip.context) == palette.level_color(50)
-    finally:
-        palette.set_provider_theme("claude")
-        strip.refresh_theme()
+    limit = strip.bars[FIVE_HOUR]
+    limit.resize(100, limit.height())
+    limit.set_gauge(Gauge(50))
+    assert bar_pixel(limit) == palette.ACCENT
+    strip.context.resize(100, strip.context.height())
+    strip.context.set_gauge(Gauge(50))
+    assert bar_pixel(strip.context) == palette.level_color(50)
 
 
 # ------------------------------------------------------------ with the real CLI (slow)

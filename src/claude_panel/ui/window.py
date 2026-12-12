@@ -11,13 +11,13 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import (
-    QColor,
     QCursor,
     QDesktopServices,
     QGuiApplication,
     QIcon,
     QImage,
     QKeySequence,
+    QPainter,
     QPixmap,
     QShortcut,
 )
@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFrame,
-    QGraphicsDropShadowEffect,
     QMessageBox,
     QStackedWidget,
     QVBoxLayout,
@@ -33,7 +32,17 @@ from PySide6.QtWidgets import (
 )
 
 from claude_panel import config
-from claude_panel.core import chat_providers, history, last_session, prefs, providers, skills, updates, window_size
+from claude_panel.core import (
+    about,
+    chat_providers,
+    history,
+    last_session,
+    prefs,
+    providers,
+    skills,
+    updates,
+    window_size,
+)
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.memory import MemoryStore
 from claude_panel.core.usage import Tokens, read_cache
@@ -42,10 +51,11 @@ from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
 from claude_panel.system.window_dbus import WindowDBus
-from claude_panel.theme import palette, style
+from claude_panel.theme import palette
 from claude_panel.theme.palette import ERROR_TEXT, GREEN, MUTED, RED, SHADOW, YELLOW
 from claude_panel.ui import help_actions
 from claude_panel.ui.capture_cover import CaptureCover
+from claude_panel.ui.components import card_shadow
 from claude_panel.ui.components.about_section import AboutSection
 from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
 from claude_panel.ui.components.app_section import AppSection
@@ -99,7 +109,7 @@ class MainWindow(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Claude")
+        self.setWindowTitle(about.APP_NAME)
         self.setWindowIcon(QIcon(str(config.APP_ICON)))
         self.setWindowFlag(Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -220,26 +230,6 @@ class MainWindow(QWidget):
         self._show_welcome()
         self.composer.focus()
         self._idle.start()
-        self.apply_theme()  # the accent and the icons of the provider this run starts with
-
-    # ------------------------------------------------------------ theme
-    def apply_theme(self) -> None:
-        """Paint the app with the accent of the active provider: the stylesheet, what is drawn with the accent
-        (every widget with a `refresh_theme`) and, on Linux, the tray icon. Runs at start and on every switch."""
-        palette.set_provider_theme(self._provider.id)
-        app = QApplication.instance()
-        self.setUpdatesEnabled(False)  # one repaint at the end: no flicker while the whole sheet is applied again
-        try:
-            if app is not None:
-                style.reapply(app)
-            for widget in self.findChildren(QWidget):
-                refresh = getattr(widget, "refresh_theme", None)
-                if refresh is not None:
-                    refresh()
-        finally:
-            self.setUpdatesEnabled(True)
-        if self.tray is not None:
-            self.tray.set_provider(self._provider)
 
     # ------------------------------------------------------------ layout
     def _build(self, model: str, effort: str) -> None:
@@ -247,12 +237,7 @@ class MainWindow(QWidget):
         outer.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
         card = self._card = QFrame()
         card.setObjectName("card")
-        shadow = QGraphicsDropShadowEffect(card)
-        shadow.setBlurRadius(SHADOW * 2)
-        shadow.setOffset(0, 3)
-        shadow.setColor(QColor(0, 0, 0, 150))
-        card.setGraphicsEffect(shadow)
-        outer.addWidget(card)
+        outer.addWidget(card)  # its shadow is painted by `paintEvent` from a picture made once per size
         card.installEventFilter(self)  # drop the resize cursor when the pointer enters the card
         root = QVBoxLayout(card)
         root.setContentsMargins(1, 1, 1, 1)
@@ -281,6 +266,9 @@ class MainWindow(QWidget):
         self.settings.mcp_refresh_requested.connect(lambda: self.bridge.request_mcp_status())
         self.settings.auto_read_only.setChecked(self.prefs.get("auto_read_only", True))
         self.settings.auto_read_only_changed.connect(self._set_auto_read_only)
+        self.settings.animate_idle.setChecked(self.prefs.get("animate_idle", True) is not False)
+        self.settings.animate_idle_changed.connect(self._set_animate_idle)
+        self._apply_motion()
         self.settings.screen_settings_requested.connect(self._open_screen_settings)
         if config.PLATFORM == "macos":
             self.settings.accessibility_settings_requested.connect(self._open_accessibility_settings)
@@ -301,7 +289,6 @@ class MainWindow(QWidget):
         self.composer.model_changed.connect(self.change_model)
         self.composer.vision_changed.connect(self._on_vision_changed)
         self.composer.image_blocked.connect(self.show_error)
-        self.header.set_provider(self._provider)
         self._on_vision_changed(*self.composer.vision_state())
         self.composer.effort_changed.connect(self.change_effort)
         self.composer.mode_changed.connect(self.change_mode)
@@ -333,6 +320,7 @@ class MainWindow(QWidget):
         )
         self.tray.quit_requested.connect(self.quit_app)
         self.tray.message_clicked.connect(self._notification_clicked)
+        self._apply_motion()
         if not mac:
             self.header.set_close_hint("Ocultar (sigue en la bandeja del sistema)")
             return
@@ -387,9 +375,7 @@ class MainWindow(QWidget):
         choice = providers.choice_from_prefs(provider, self.prefs)
         self._model, self._effort = choice.model, choice.effort
         self.composer.set_provider(provider, choice.model, choice.effort)
-        self.header.set_provider(provider)
         self._provider_texts()
-        self.apply_theme()
         self._show_usage_for_provider()
         if self._mode == "auto" and not provider.auto_mode:
             self._mode = config.DEFAULT_PERMISSION_MODE
@@ -471,9 +457,7 @@ class MainWindow(QWidget):
         except (skills.SkillError, OSError) as error:
             self.skills_section.show_message(f"No pude agregarla: {error}")
             return
-        self.skills_section.show_message(
-            f"«{skill.name}» agregada. La verá {self._provider.name} desde el próximo chat."
-        )
+        self.skills_section.show_message(f"«{skill.name}» agregada. La verá {about.APP_NAME} desde el próximo chat.")
         self._refresh_skills()
         self._apply_skills_to_bridge()
 
@@ -770,14 +754,15 @@ class MainWindow(QWidget):
             self.header.set_status(f"{self._status_text} · {elapsed_text(elapsed)}", self._status_color)
 
     def _on_tool(self, summary: str) -> None:
-        self.chat.add_note(summary)
+        self.chat.finish_reply()  # the text that comes after the tool is another answer
         self._status_text = ""  # restart the clock for each tool
-        self.set_status("trabajando", palette.accent())
+        self.set_status("trabajando", palette.ACCENT)
         if self.composer.busy:
             self.activity.show_activity(summary)
 
     def set_busy(self, busy: bool) -> None:
         self.composer.set_busy(busy)
+        self.header.set_working(busy)  # the orbs of the window turn quickly while the AI works (the tray one is still)
         self.header.history.setEnabled(not busy)
         self.header.settings.setEnabled(not busy or self.header.settings.isChecked())  # never trapped there
         if busy:  # the elapsed time of a long step is only shown while something is being answered
@@ -809,7 +794,7 @@ class MainWindow(QWidget):
         self.set_busy(True)
         self._idle.start()
         self._memory_idle.start()
-        self.set_status("pensando", palette.accent())
+        self.set_status("pensando", palette.ACCENT)
         self.activity.show_activity("Pensando")
         self.chat.finish_reply()
         self.bridge.send(text, payload)
@@ -846,7 +831,7 @@ class MainWindow(QWidget):
     def _on_delta(self, text: str) -> None:
         self.activity.show_activity("Escribiendo")  # stays visible all turn: no layout jumps
         if self.chat.append_delta(text):
-            self.set_status("escribiendo", palette.accent())
+            self.set_status("escribiendo", palette.ACCENT)
 
     def _on_permission(self, request_id: str, title: str, detail: str) -> None:
         self.set_status("esperando tu permiso", YELLOW)
@@ -855,11 +840,11 @@ class MainWindow(QWidget):
 
         def answer(allowed: bool):
             self.bridge.answer_permission(request_id, allowed)
-            self.set_status("trabajando", palette.accent())
+            self.set_status("trabajando", palette.ACCENT)
             self.activity.show_activity("Trabajando")
 
         self.chat.add(PermissionCard(title, detail, answer))
-        self._notify(f"{self._provider.name} necesita tu permiso", title)
+        self._notify(f"{about.APP_NAME} necesita tu permiso", title)
 
     def _on_finished(self, error: str) -> None:
         last = self.chat.finish_reply()
@@ -870,11 +855,13 @@ class MainWindow(QWidget):
         self._flush_learned()  # the notes that waited for the answer to end
         if self._send_queued():
             return
+        if last and not error:
+            self.chat.show_signature()  # Estrela signs the answer; not after an error or without text
         self._idle.start()
         self._memory_idle.start()
         self.set_status("listo", GREEN)
         self.composer.focus()
-        self._notify(f"{self._provider.name} terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
+        self._notify(f"{about.APP_NAME} terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
 
     def _restore_last_chat(self) -> None:
         """Reopen the last chat of this app, if it still exists in its session folder.
@@ -900,8 +887,6 @@ class MainWindow(QWidget):
             self._resume_id = session_id
         elif session_id:
             last_session.save(None)
-        if self._bypass_remembered and self._mode == config.BYPASS_MODE:  # after the chat is in place
-            self.chat.add_note(f"Permisos: Bypass (recordado) — {self._provider.name} actúa sin preguntar", "warning")
         self._ensure_bridge()
 
     def new_chat(self) -> None:
@@ -959,7 +944,7 @@ class MainWindow(QWidget):
     def change_mode(self, mode: str) -> None:
         remember = True
         if mode == config.BYPASS_MODE:
-            dialog = BypassDialog(self, self._provider.name)
+            dialog = BypassDialog(self, about.APP_NAME)
             if dialog.exec() != QDialog.Accepted:
                 return
             remember = dialog.remember.isChecked()
@@ -975,8 +960,6 @@ class MainWindow(QWidget):
         if mode == config.BYPASS_MODE or self.bridge.permission_mode == config.BYPASS_MODE:
             self.set_status("aplicando", YELLOW)
         self.bridge.set_permission_mode(mode)
-        label = next(m[0] for m in config.PERMISSION_MODES if m[1] == mode)
-        self.chat.add_note(f"Permisos: {label}", "warning" if mode == config.BYPASS_MODE else "check")
 
     def _on_mode_changed(self, mode: str) -> None:
         """The CLI changed the mode (a plan was approved)."""
@@ -995,6 +978,18 @@ class MainWindow(QWidget):
         if self._bridge is not None:
             self._bridge.auto_read_only = on
 
+    def _set_animate_idle(self, on: bool) -> None:
+        self._save_pref("animate_idle", on)
+        self._apply_motion()
+
+    def _apply_motion(self) -> None:
+        """The orbs of the window at rest (header, welcome, signature) turn calmly only if the user allows it
+        (Ajustes) and the system does not ask to reduce motion (macOS). While the AI works they move anyway."""
+        mac = config.PLATFORM == "macos"
+        calm = self.prefs.get("animate_idle", True) is not False and not (mac and macos.reduce_motion())
+        self.header.set_idle_motion(calm)
+        self.chat.set_idle_motion(calm)
+
     def _set_companion(self, on: bool) -> None:
         self._save_pref("companion", on)
         if self._bridge is not None:
@@ -1006,7 +1001,7 @@ class MainWindow(QWidget):
         self.memory_section.set_provider_name(self._provider.name)
 
     def _show_welcome(self) -> None:
-        self.chat.show_welcome(self._provider, self.composer.capabilities().images, self.composer.no_images_reason())
+        self.chat.show_welcome(self.composer.capabilities().images, self.composer.no_images_reason())
 
     def _on_vision_changed(self, sees: bool, reason: str) -> None:
         """The model sees images or not: the eye (it takes screenshots) follows; the composer did its own part."""
@@ -1346,10 +1341,18 @@ class MainWindow(QWidget):
         top = screen.availableGeometry().top()
         self.setGeometry(*window_size.drag_resize(start.getRect(), delta, edges, smallest, top))
 
+    def paintEvent(self, e):
+        """The shadow around the card: a picture made once per size (see ui/components/card_shadow.py), so that a
+        repaint of anything inside (an orb) does not blur a shadow again."""
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, card_shadow.shadow(self.size(), self.devicePixelRatioF()))
+        painter.end()
+
     def showEvent(self, e):
         super().showEvent(e)
         if config.PLATFORM == "macos":  # here: Qt may recreate the native window
             macos.own_the_edges(int(self.winId()))
+            self._apply_motion()  # «Reducir movimiento» may have changed since the last time
         if not self._claude_started:  # a hidden start (at login) runs no CLI until here
             self._claude_started = True
             self._check_account()

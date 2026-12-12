@@ -42,6 +42,18 @@ def test_without_auto_update_the_section_says_how_to_update(qapp):
 
 
 # ------------------------------------------------------------ the dialog
+def test_the_dialog_shows_the_icon_of_the_app(qapp):
+    from PySide6.QtGui import QIcon
+
+    assert config.APP_ICON.name == "estrela-icon.svg"  # the same one the window and the notifications use
+    dialog = AboutDialog("0.6.0")
+    logo = next(
+        label for label in dialog.findChildren(QLabel) if label.pixmap() is not None and not label.pixmap().isNull()
+    )
+    expected = QIcon(str(config.APP_ICON)).pixmap(64, 64).toImage()
+    assert logo.pixmap().toImage() == expected
+
+
 def test_the_dialog(qapp):
     dialog = AboutDialog("0.6.0")
     assert not button(dialog, "Copiar información").isEnabled()  # until it knows the versions
@@ -49,6 +61,7 @@ def test_the_dialog(qapp):
     shown = texts(dialog)
     for expected in ("Estrela", "Versión 0.6.0", "Creado por", "Diego AP (iPapiDiego)", "Licencia MIT"):
         assert expected in shown
+    assert about.MEANING in shown
     for url in (about.PROFILE_URL, about.LICENSE_URL, about.REPOSITORY_URL):
         assert f'href="{url}"' in shown
     for expected in ("macOS 27.2", "2.1.339", "0.2.190", "3.12.15", "6.12.1"):

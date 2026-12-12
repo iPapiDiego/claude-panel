@@ -83,6 +83,7 @@ from claude_panel.core.tools import (
 from claude_panel.core.usage import Tokens, calculated_context, context_gauge, rate_limit_gauges
 from claude_panel.core.workspace import extra_dirs, is_protected_session_path, link_skills, read_remote_mounts
 from claude_panel.system import secrets
+from claude_panel.system.bundle import APP_NAME
 
 # One JSON line from the CLI can carry a capture (the SDK's default is 1 MB and ends the session)
 MAX_MESSAGE_BYTES = 32 * 1024 * 1024
@@ -493,8 +494,8 @@ class ClaudeBridge(QObject):
         }
 
     def assistant_name(self) -> str:
-        """Who answers (the active provider): the cards the panel's own tools ask say «<name> quiere…»."""
-        return self.provider.name
+        """Who the user talks to, whatever the provider: the cards the panel's own tools ask say «Estrela quiere…»."""
+        return APP_NAME
 
     async def confirm(self, title: str, detail: str) -> bool:
         """A permission card from inside a tool of the panel (it runs even where the CLI never calls
@@ -523,7 +524,7 @@ class ClaudeBridge(QObject):
         if tool_name in SKILL_TOOLS:
             return PermissionResultAllow()  # its handler asks (confirm), in every mode: no second card here
         request_id = ctx.tool_use_id or str(uuid.uuid4())
-        title = permission_title(tool_name, self.provider.name)  # the CLI's own sentence (ctx.title) is in English
+        title = permission_title(tool_name, APP_NAME)  # the CLI's own sentence (ctx.title) is in English
         allowed = await self._ask_user(request_id, title, describe_tool(tool_name, tool_input))
         if allowed and tool_name == "ExitPlanMode":
             back = self._mode_before_plan  # leave plan mode: back to what the user had

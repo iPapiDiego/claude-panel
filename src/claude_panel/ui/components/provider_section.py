@@ -73,19 +73,21 @@ class ProviderSection(QFrame):
         self.rows = QVBoxLayout()
         self.rows.setSpacing(2)
         for provider in groups():
-            row = QHBoxLayout()
             radio = QRadioButton(provider.name)
             radio.setIcon(provider_icon(provider.id, 16))
             radio.setIconSize(QSize(16, 16))
             radio.setCursor(Qt.PointingHandCursor)
             self._group.addButton(radio)
             self.radios[provider.id] = radio
-            row.addWidget(radio)
-            row.addStretch()
-            self.rows.addLayout(row)
-            if provider.id == providers.CLAUDE.id:
-                # Under the radio, at the level of its text: next to the bold «Claude · activo» it did not fit with a
-                # large system font. It is always there, so nothing moves when another provider is picked.
+            if provider.id != providers.CLAUDE.id:
+                row = QHBoxLayout()
+                row.addWidget(radio)
+                row.addStretch()
+                self.rows.addLayout(row)
+            else:
+                # Next to the radio, whole. With a large system font or a narrow window it does not fit there, and the
+                # flow puts it on the next line, at the level of the text of the radio (never cut). It is always there,
+                # so nothing moves when another provider is picked.
                 self.access = ElidedCombo(fit_items=True)
                 self.access.setObjectName("setting")
                 for label, value in CLAUDE_ACCESS:
@@ -93,11 +95,11 @@ class ProviderSection(QFrame):
                 self.access.setCursor(Qt.PointingHandCursor)
                 self.access.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
                 self.access.currentIndexChanged.connect(self._access_changed)
-                access_row = QHBoxLayout()
-                access_row.setContentsMargins(self._text_indent(radio), 0, 0, 0)
-                access_row.addWidget(self.access)
-                access_row.addStretch()
-                self.rows.addLayout(access_row)
+                self.claude_row = QWidget()
+                flow = FlowLayout(self.claude_row, spacing=6, wrap_indent=self._text_indent(radio), center=True)
+                flow.addWidget(radio)
+                flow.addWidget(self.access)
+                self.rows.addWidget(self.claude_row)
             radio.toggled.connect(lambda on, p=provider: on and self._picked(p.id))
         col.addLayout(self.rows)
 

@@ -1,4 +1,9 @@
-# claude-panel
+# Estrela (claude-panel)
+
+**Estrela** es el nombre visible de la app (Linux y macOS); los identificadores internos siguen siendo `claude-panel` (paquete `claude_panel`, `BUNDLE_ID`
+`io.github.claudepanel`, `EXECUTABLE`, `config.APP_ID`, carpetas de datos, pid, log, llavero, `claude-panel.desktop`, `resourceClass`, el repo de
+GitHub y los assets del `.dmg`). «Claude Panel» solo queda como `LEGACY_APP_NAME` (`system/bundle.py`) para la transición, el nombre del certificado de firma
+y las notas de versiones ya publicadas. Si «Claude» nombra la IA o el proveedor, se queda.
 
 Ventana de chat con Claude para la barra superior de KDE Plasma 6 (Fedora, Wayland) y la barra de
 menús de macOS.
@@ -37,10 +42,10 @@ En macOS:
 ```bash
 scripts/install.sh                     # crea el venv (PySide6 de pip) y el .app; repetirlo actualiza
 uv pip install --python venv/bin/python ruff pytest pytest-timeout
-pkill -f 'Claude Panel.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Claude Panel.app"   # reiniciar
+pkill -f 'Estrela.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Estrela.app"   # reiniciar
 cat ~/Library/Logs/claude-panel.log    # solo si la abrió el arranque automático; si no, ciérrala
 venv/bin/python -m claude_panel        # y lánzala desde la terminal para ver los errores
-"build/dist/Claude Panel.app/Contents/MacOS/claude-panel" --self-test   # probar la app empaquetada (tras build-dmg.sh)
+"build/dist/Estrela.app/Contents/MacOS/claude-panel" --self-test   # probar la app empaquetada (tras build-dmg.sh)
 ```
 
 La app de macOS también se reparte como `.dmg` sin firma de Apple y se actualiza sola: sacar una versión
@@ -99,9 +104,28 @@ grep y leer archivos enteros quedan como respaldo.
 - `src/claude_panel/ui/`: widgets. Habla con Claude solo a través de las señales de `ClaudeBridge`.
   `components/` son piezas reutilizables y `views/` son pantallas. `window.py` solo conecta.
 - `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets. **El acento depende del
-  proveedor** (`Provider.accent`): léelo con `palette.accent()` al usarlo, **nunca** lo importes como constante; si dibujas algo con
-  él (un icono, un color en un `setStyleSheet`), define `refresh_theme()` (`MainWindow.apply_theme` lo llama al cambiar de proveedor)
-  o usa `AccentIcon`. Los rellenos de botón usan `accent_fill()` y el texto encima `on_accent()` (contraste ≥ 4.5).
+  proveedor: es el violeto de Estrela (`palette.ACCENT`, `#8B5CF6`), el mismo con todos; el orbe añade magenta, cian y azul
+  (`palette.ORB_*`). Es una constante: no hay `refresh_theme` ni cambio de tema al cambiar de proveedor. Los rellenos de botón usan
+  `accent_fill()` y el texto encima `on_accent()` (contraste ≥ 4.5). **El orbe** (`theme/orb.py`, solo QtGui: `paint_orb`, `render`,
+  `tray_rest`, `orb_layers`, `paint_layers`; widget `ui/components/orb.py:Orb`) está en la cabecera, la bienvenida, el indicador de actividad y la bandeja (macOS y
+  Linux, a color, nunca plantilla). Los orbes **de la ventana** (cabecera, bienvenida, indicador de actividad y firma) se mueven siempre,
+  despacio en reposo y más rápido mientras la IA trabaja (`MainWindow.set_busy`), salvo que el usuario apague «Animar el icono en
+  reposo» (Ajustes › Ventana, `animate_idle` en `prefs.json`) o macOS tenga «Reducir movimiento» (`macos.reduce_motion`, que se relee
+  al mostrar la ventana): entonces solo se mueven trabajando. **El icono de la barra de menús o de la bandeja es un solo fotograma,
+  siempre quieto** (cada cambio del icono cuesta ~6 ms de CPU a AppKit: medido). **Toda animación de `ui/` va por el reloj común**
+  (`ui/components/animation_clock.py`): un solo `QTimer` preciso a la frecuencia real del monitor donde está la ventana
+  (`QScreen.refreshRate()`, mínimo 30 Hz, sin tope; se reajusta en `screenChanged` y `refreshRateChanged`), que solo corre mientras
+  algo animado es visible (con la ventana oculta, 0 timers). Lo animado toma su estado del **tiempo** del tick (`advance(now)`), nunca
+  del número de ticks; los orbes devuelven cuántos píxeles van atrasados y el reloj los repinta (solo su rectángulo, `update(rect)`)
+  cuando se vería distinto, todos a la vez. Lo demás (escritura de la respuesta, brillo del texto de actividad, entrada de los
+  mensajes con `fade_in`, scroll suave con `SmoothScroll`) usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
+  `QPropertyAnimation` ni `QVariantAnimation` para animar** (`tests/test_animation_clock.py` lo vigila). Los orbes se componen con
+  capas pre-renderizadas una vez por tamaño y ratio (`theme/orb.orb_layers`, `paint_layers`: solo rotaciones, escala y opacidad por
+  fotograma); el orbe grande (`detail` < 1) se compone en un búfer menor y se escala una vez. La variable `CLAUDE_PANEL_FORCE_HZ` solo
+  sirve para medir con una frecuencia que el monitor no tiene. La sombra de la ventana es una imagen hecha una vez por tamaño
+  (`ui/components/card_shadow.py`); **no pongas un `QGraphicsEffect` sobre la tarjeta**: re-renderiza y desenfoca toda la ventana en
+  cada repintado de cualquier hijo. Los logos de
+  los proveedores solo se ven en Ajustes › Proveedor (y el historial); la app no pinta uno en su cabecera ni en su bandeja.
 - `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
   cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
   (Objective-C con `ctypes`) y `single_instance.py`. `desktop_actions.py` es lo que ejecuta las acciones en otras apps

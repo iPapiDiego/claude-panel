@@ -19,7 +19,7 @@ def command(platform: str, title: str, body: str, icon: Path) -> list[str]:
     return [
         "notify-send",
         "-a",
-        "Claude",
+        "Estrela",
         "-i",
         str(icon),
         "--action=open=Abrir",

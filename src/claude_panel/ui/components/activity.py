@@ -1,18 +1,19 @@
-"""Rows above the composer: what Claude is doing, and messages queued while it works."""
+"""Rows above the composer: what Estrela is doing (the small orb moves), and messages queued while it works."""
 
 import html
 import time
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from claude_panel.core import animation
-from claude_panel.theme import fonts, palette
+from claude_panel.theme import fonts
 from claude_panel.theme.palette import MUTED, TEXT
+from claude_panel.ui.components.animation_clock import animation_clock
+from claude_panel.ui.components.orb import Orb
 from claude_panel.ui.helpers import icon_button
 
-_FRAMES = ["✻", "✼", "✽", "✾", "✽", "✼"]  # pulsing star, like Claude's logo
-_STAR_EVERY = 4  # star frame every 4 shimmer ticks (~240 ms)
+ORB_SIZE = 20
 
 
 def elapsed_text(seconds: float) -> str:
@@ -28,27 +29,20 @@ class ActivityIndicator(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(22, 4, 22, 0)
         lay.setSpacing(8)
-        self._star = QLabel(_FRAMES[0])
-        self.refresh_theme()
-        self._star.setAlignment(Qt.AlignCenter)
-        side = round(20 * fonts.pt(1))
-        self._star.setFixedSize(side, side)  # glyphs differ in size: a fixed box avoids jitter
+        side = round(ORB_SIZE * fonts.pt(1))
+        self.orb = Orb(side, period_s=12.0)  # the small orb of Estrela, moving while this row is shown
         self._text = QLabel()
         self._text.setStyleSheet(f"color:{MUTED}; font-size:{fonts.pt(9)}pt;")
         self._text.setTextFormat(Qt.RichText)  # per-letter colors for the shimmer
-        lay.addWidget(self._star)
+        lay.addWidget(self.orb)
         lay.addWidget(self._text, 1)
         self.setFixedHeight(side + 6)
         self.activity = ""
         self._since = time.monotonic()
-        self._frame = 0
-        self._timer = QTimer(self)
-        self._timer.setInterval(animation.SHIMMER_TICK_MS)
-        self._timer.timeout.connect(self._tick)
+        self._glow_since = self._since  # the shimmer starts from here
+        self._frame = 0.0  # where the glow is, in characters (it moves with the time, not with the ticks)
+        self._step = -1  # the last position that was drawn, in halves of a character
         self.hide()
-
-    def refresh_theme(self) -> None:
-        self._star.setStyleSheet(f"color:{palette.accent()}; font-size:{fonts.pt(12)}pt;")
 
     def show_activity(self, text: str) -> None:
         if text != self.activity:
@@ -56,18 +50,41 @@ class ActivityIndicator(QWidget):
         self.activity = text
         self._render()
         self.show()
-        self._timer.start()
+        self.orb.set_active(True)
+        self._follow_clock()
 
     def stop(self) -> None:
         self.activity = ""
-        self._timer.stop()
+        animation_clock().remove(self)
+        self.orb.set_active(False)
         self.hide()
 
-    def _tick(self) -> None:
-        self._frame += 1
-        if self._frame % _STAR_EVERY == 0:
-            self._star.setText(_FRAMES[(self._frame // _STAR_EVERY) % len(_FRAMES)])
-        self._render()
+    @property
+    def shimmering(self) -> bool:
+        return animation_clock().has(self)
+
+    def _follow_clock(self) -> None:
+        """The shimmer runs on the common clock while the row is on screen, and not at all with the window hidden."""
+        if self.activity and self.isVisible():
+            self._glow_since = self._glow_since if animation_clock().has(self) else time.monotonic()
+            animation_clock().add(self, self)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._follow_clock()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        animation_clock().remove(self)
+
+    def advance(self, now: float) -> None:
+        """A tick of the clock: the glow is where the time puts it; the text is drawn again only when it moved half a
+        character (what a tick of a 240 Hz screen adds is not visible, and each drawing is a flush of the window)."""
+        self._frame = (now - self._glow_since) / animation.SHIMMER_TICK_S
+        step = int(self._frame * 2)
+        if step != self._step:
+            self._step = step
+            self._render()
 
     def _render(self) -> None:
         # A soft glow sweeps over the text (like Claude Code), then the elapsed time in gray.

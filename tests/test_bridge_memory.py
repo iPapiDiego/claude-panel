@@ -94,7 +94,7 @@ def test_consultar_memoria_asks_when_read_only_is_off(bridge):
     fut, requests = start(bridge, CONSULT, {"tema": "Ana"})
     with pytest.raises(TimeoutError):
         fut.result(timeout=0.05)
-    assert requests == [("m1", "Claude quiere leer lo que recuerda de ti", "Leer lo que recuerda de ti sobre «Ana»")]
+    assert requests == [("m1", "Estrela quiere leer lo que recuerda de ti", "Leer lo que recuerda de ti sobre «Ana»")]
     bridge.answer_permission("m1", True)
     assert isinstance(fut.result(timeout=2), PermissionResultAllow)
 

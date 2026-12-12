@@ -1,22 +1,28 @@
 """Chat items: Claude's answer, the user's message and gray notes."""
 
-from PySide6.QtCore import Qt, QTimer
+import time
+
+import shiboken6
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
-from claude_panel.core import animation
+from claude_panel.core import animation, streaming
 from claude_panel.core.markdown import code_blocks
 from claude_panel.core.text import soft_breaks
 from claude_panel.theme import fonts, palette
 from claude_panel.theme.icons import hover_icon, icon
 from claude_panel.theme.palette import BG, GREEN, MUTED, TEXT, USER_BUBBLE
+from claude_panel.ui.components.animation_clock import animation_clock
 from claude_panel.ui.helpers import (
     copy_text,
     icon_button,
+    markdown_body,
     markdown_to_html,
     no_window_drag,
     rounded,
     with_caret,
+    wrap_html,
 )
 
 
@@ -37,16 +43,47 @@ class ClaudeText(QLabel):
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
+        self._settled = ""  # the units of the text typed that nothing will change anymore (core/streaming.py)...
+        self._settled_html = ""  # ...rendered once
+        self._open = ("", "")  # the open unit (as it was held back) and its HTML
+        self._shown_html = None
         self.set_markdown(text)
 
     def set_markdown(self, text: str, caret: bool | None = None) -> None:
         """caret: None = no cursor; True / False = typing cursor visible / hidden (blink)."""
         self.raw = text
         if caret is None:
-            self.setText(markdown_to_html(text) if text else f'<span style="color:{MUTED}">…</span>')
+            self._set_html(markdown_to_html(text) if text else f'<span style="color:{MUTED}">…</span>')
             return
-        mark = f'<span style="color:{palette.accent() if caret else BG};">▍</span>'  # hidden = same as the background
-        self.setText(with_caret(markdown_to_html(text), mark) if text else mark)
+        mark = f'<span style="color:{palette.ACCENT if caret else BG};">▍</span>'  # hidden = same as the background
+        html = self._typing_html(text)
+        self._set_html(with_caret(html, mark) if html else mark)
+
+    def _typing_html(self, text: str) -> str:
+        """The HTML of a text that is being typed: the settled units are rendered once and the open one at each step,
+        so what is already written does not move (see core/streaming.py)."""
+        settled, open_unit = streaming.split(text)
+        if settled != self._settled:
+            if self._settled and settled.startswith(self._settled):
+                self._settled_html += self._render(settled[len(self._settled) :])  # only the new units
+            else:
+                self._settled_html = self._render(settled)
+            self._settled = settled
+        held = streaming.hold_back(open_unit)
+        if held != self._open[0]:
+            self._open = (held, self._render(held))
+        return wrap_html(self._settled_html + self._open[1])
+
+    @staticmethod
+    def _render(text: str) -> str:
+        return markdown_body(text) if text.strip() else ""
+
+    def _set_html(self, html: str) -> None:
+        if (
+            html != self._shown_html
+        ):  # the same picture again (a held-back mark, a blink of the same state) costs nothing
+            self._shown_html = html
+            self.setText(html)
 
     def _menu(self, pos):
         menu = QMenu(self)
@@ -60,46 +97,33 @@ class ClaudeText(QLabel):
 
 
 class ClaudeReply(QWidget):
-    """ClaudeText plus copy buttons that show on hover once the answer is complete."""
+    """ClaudeText with the typing effect. It keeps no row for its copy buttons: they float under it while the mouse
+    is on it (`ReplyTools`, `hovered`/`left`), so what comes under the answer (the signature) goes right under it."""
+
+    hovered = Signal(object)  # the mouse came in, with the answer complete
+    left = Signal()
 
     def __init__(self, text: str = ""):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 0, 4, 0)
-        lay.setSpacing(2)
+        lay.setSpacing(0)
         self.text = ClaudeText(text)
-        lay.addWidget(self.text)
-
-        self.actions = QWidget()
-        row = QHBoxLayout(self.actions)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(2)
-        self.copy_all = icon_button("copy", "Copiar respuesta", "mini", 15)
-        self.copy_code = icon_button("code", "Copiar solo el código", "mini", 15)
-        self.copy_all.clicked.connect(lambda: self._copy(self.raw, self.copy_all, "copy"))
-        self.copy_code.clicked.connect(lambda: self._copy(code_blocks(self.raw), self.copy_code, "code"))
-        row.addWidget(self.copy_all)
-        row.addWidget(self.copy_code)
-        row.addStretch()
-        policy = self.actions.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)  # no layout jump on hover
-        self.actions.setSizePolicy(policy)
-        lay.addWidget(self.actions)
-        self.actions.hide()
-        self.copy_code.hide()
+        lay.addWidget(self.text, 0, Qt.AlignTop)
+        # Its height is the one of its text, whatever the room there is: free space goes under the list, not in it.
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.complete = False
         # Typing effect: text arrives in chunks and is revealed a few characters per frame.
         self._target = text
         self._shown = len(text)
         self._ticks = 0
-        self._typing = QTimer(self)
-        self._typing.setInterval(animation.TYPE_TICK_MS)
-        self._typing.timeout.connect(self._type)
+        self._owed = 0.0  # seconds of typing the clock has not paid yet
+        self._last = 0.0
         if text:  # from history: show at once
             self.finish()
         else:
             self.text.set_markdown("", caret=True)
-            self._typing.start()
+            self._start_typing()
 
     @property
     def raw(self) -> str:
@@ -107,12 +131,47 @@ class ClaudeReply(QWidget):
 
     @property
     def typing(self) -> bool:
-        return self._typing.isActive()
+        return animation_clock().has(self)
+
+    def _start_typing(self) -> None:
+        if self.isVisible() or not self.complete:
+            self._last = time.monotonic()
+            self._owed = 0.0
+            animation_clock().add(self, self)
 
     def append(self, delta: str) -> None:
         self._target += delta
-        if not self._typing.isActive():
-            self._typing.start()
+        if not self.isVisible() and self.parent() is not None and self.window().isHidden():
+            self._reveal_now()  # nobody sees it typing: no clock for that
+        elif not self.typing:
+            self._start_typing()
+
+    def advance(self, now: float) -> None:
+        """A tick of the common clock: the typing owes one step per `TYPE_TICK_MS` that went by, however fast the
+        ticks come (60 or 240 Hz): the speed of the text is the same."""
+        self._owed += now - self._last
+        self._last = now
+        step = animation.TYPE_TICK_MS / 1000
+        done = 0
+        while self._owed >= step and self.typing and done < 8:
+            self._owed -= step
+            self._type()
+            done += 1
+        if self._owed > 8 * step:
+            self._owed = 0.0  # a long stall: do not run to catch up
+
+    def _reveal_now(self) -> None:
+        animation_clock().remove(self)
+        self._shown = len(self._target)
+        if self.complete:
+            self._done()
+        else:
+            self.text.set_markdown(self._target, caret=True)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        if self.typing:
+            self._reveal_now()  # the window was hidden: what is left is shown at once and the clock is free
 
     def finish(self) -> None:
         self.complete = True
@@ -132,25 +191,87 @@ class ClaudeReply(QWidget):
             self.text.set_markdown(self._target, caret=blink_on)
 
     def _done(self) -> None:
-        self._typing.stop()
+        animation_clock().remove(self)
         self._shown = len(self._target)
         self.text.set_markdown(self._target)
-        self.copy_code.setVisible(bool(code_blocks(self._target)))
+
+    @property
+    def has_code(self) -> bool:
+        return bool(code_blocks(self._target))
 
     def enterEvent(self, e):
         if self.complete:
-            self.actions.show()
+            self.hovered.emit(self)
         super().enterEvent(e)
 
     def leaveEvent(self, e):
-        self.actions.hide()
+        self.left.emit()
         super().leaveEvent(e)
 
     @staticmethod
-    def _copy(text: str, button, icon_name: str) -> None:
+    def _copy(text: str, button, icon_name: str, size: int = 15) -> None:
         copy_text(text)
-        button.setIcon(hover_icon("check", GREEN, GREEN, 15))
-        QTimer.singleShot(1500, lambda: button.setIcon(hover_icon(icon_name, MUTED, TEXT, 15)))
+        button.setIcon(hover_icon("check", GREEN, GREEN, size))
+        QTimer.singleShot(
+            1500,
+            lambda: button.setIcon(hover_icon(icon_name, MUTED, TEXT, size)) if shiboken6.isValid(button) else None,
+        )
+
+
+class ReplyTools(QWidget):
+    """The copy buttons of an answer: one bar for the whole chat, over the strip under the answer the mouse is on.
+    It is a child of the list (not in its layout): it does not take room, so nothing moves when it shows."""
+
+    HIDE_MS = 160  # the mouse goes from the answer to the bar through a gap: a moment before it hides
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self.copy_all = icon_button("copy", "Copiar respuesta", "minitool", 14)
+        self.copy_code = icon_button("code", "Copiar solo el código", "minitool", 14)
+        self.copy_all.clicked.connect(lambda: self._copy(lambda r: r.raw, self.copy_all, "copy"))
+        self.copy_code.clicked.connect(lambda: self._copy(lambda r: code_blocks(r.raw), self.copy_code, "code"))
+        lay.addWidget(self.copy_all)
+        lay.addWidget(self.copy_code)
+        self._reply: ClaudeReply | None = None
+        self._timer = QTimer(self)  # not an animation: a short grace before it hides
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(self.HIDE_MS)
+        self._timer.timeout.connect(self.hide)
+        self.adjustSize()
+        self.hide()
+
+    @property
+    def reply(self) -> "ClaudeReply | None":
+        return self._reply if self._reply is not None and shiboken6.isValid(self._reply) else None
+
+    def show_for(self, reply: "ClaudeReply") -> None:
+        """Under `reply`, at its left, over the strip between it and what follows."""
+        self._timer.stop()
+        self._reply = reply
+        self.copy_code.setVisible(reply.has_code)
+        self.adjustSize()
+        self.move(reply.mapTo(self.parentWidget(), QPoint(4, reply.height() - 2)))
+        self.show()
+        self.raise_()
+
+    def release(self) -> None:
+        self._timer.start()
+
+    def enterEvent(self, e):
+        self._timer.stop()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._timer.start()
+        super().leaveEvent(e)
+
+    def _copy(self, what, button, icon_name: str) -> None:
+        reply = self.reply
+        if reply is not None:
+            ClaudeReply._copy(what(reply), button, icon_name, 14)
 
 
 class UserMessage(QWidget):

@@ -1,35 +1,42 @@
 """Animated mouse-wheel scrolling for any scroll area (touchpads keep their native scrolling)."""
 
-from PySide6.QtCore import QEasingCurve, QEvent, QObject, QVariantAnimation
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from claude_panel.core import scrolling
+from claude_panel.ui.components.animation_clock import Tween
 
 
 class SmoothScroll(QObject):
     def __init__(self, area: QAbstractScrollArea):
         super().__init__(area)
+        self._area = area
         self._bar = area.verticalScrollBar()
         self._target: int | None = None
-        self._anim = QVariantAnimation(self)
-        self._anim.setDuration(scrolling.DURATION_MS)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._anim.valueChanged.connect(lambda v: self._bar.setValue(round(v)))
-        self._anim.finished.connect(self._done)
+        self._tween: Tween | None = None  # on the common clock of the interface, not on a timer of its own
         area.viewport().installEventFilter(self)
+
+    @property
+    def running(self) -> bool:
+        return self._tween is not None and self._tween.running
 
     def eventFilter(self, obj, e):
         if e.type() != QEvent.Wheel:
             return False
         if not e.pixelDelta().isNull() or e.angleDelta().y() == 0:
             return False  # touchpad (already smooth) or horizontal: default handling
-        running = self._anim.state() == QVariantAnimation.Running and self._target is not None
-        base = self._target if running else self._bar.value()
+        base = self._target if self.running and self._target is not None else self._bar.value()
         self._target = scrolling.wheel_target(base, e.angleDelta().y(), self._bar.minimum(), self._bar.maximum())
-        self._anim.stop()
-        self._anim.setStartValue(self._bar.value())
-        self._anim.setEndValue(self._target)
-        self._anim.start()
+        if self._tween is not None:
+            self._tween.stop()
+        start, target = self._bar.value(), self._target
+        self._tween = Tween(
+            self._area,
+            scrolling.DURATION_MS / 1000,
+            lambda progress: self._bar.setValue(round(start + (target - start) * progress)),
+            self._done,
+        )
+        self._tween.start()
         return True
 
     def _done(self) -> None:

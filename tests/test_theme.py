@@ -1,10 +1,10 @@
-"""Tema por proveedor (F3): acento, estilos, iconos, el ojo apagado y los textos que nombran a quien responde."""
+"""Tema de Estrela: acento fijo, estilos, logos de los proveedores, el ojo apagado y los textos de quien responde."""
 
 import threading
 from datetime import datetime
 
 import pytest
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from claude_panel import config
@@ -22,15 +22,12 @@ KEY = "sk-test-0123456789"
 
 
 @pytest.fixture(autouse=True)
-def back_to_claude(qapp, tmp_path):
-    """The application has the stylesheet of the app (as app.py leaves it); every test ends back on Claude's accent."""
+def app_style(qapp, tmp_path):
+    """The application has the stylesheet of the app (as app.py leaves it)."""
     chevron = tmp_path / "chevron.svg"
     chevron.write_text("<svg/>")
-    palette.set_provider_theme("claude")
     style.install(qapp, chevron)
     yield
-    palette.set_provider_theme("claude")
-    style.install(qapp, chevron)
     qapp.setStyleSheet("")
 
 
@@ -42,38 +39,26 @@ def colors(icon, size=18):
 
 
 # ------------------------------------------------------------ the accent
-def test_each_provider_has_its_own_accent_in_one_place():
-    accents = {provider.id: provider.accent for provider in providers.PROVIDERS}
-    assert accents == {
-        "claude": "#d97757",
-        "claude-api": "#d97757",
-        "deepseek": "#4d6bfe",
-        "kimi": "#1783ff",
-        "glm": "#2dd4bf",
-        "minimax": "#e82571",
-    }
-    assert not hasattr(palette, "ACCENT")  # nothing reads it at import time any more
+def test_the_accent_is_estrelas_violet_and_no_provider_has_its_own():
+    assert palette.ACCENT == "#8b5cf6"
+    assert (palette.ORB_MAGENTA, palette.ORB_CYAN, palette.ORB_BLUE) == ("#ff2d95", "#22d3ee", "#3b82f6")
+    assert not any(hasattr(provider, "accent") for provider in providers.PROVIDERS)
+    assert not hasattr(palette, "accent") and not hasattr(palette, "set_provider_theme")
 
 
-def test_the_accent_follows_the_provider():
-    assert palette.accent() == providers.CLAUDE.accent
-    palette.set_provider_theme("deepseek")
-    assert palette.accent() == "#4d6bfe"
-    palette.set_provider_theme("claude-api")
-    assert palette.accent() == "#d97757"
-    palette.set_provider_theme("nope")  # unknown: the default provider's
-    assert palette.accent() == providers.CLAUDE.accent
+def test_the_orb_colours_are_the_ones_of_the_icon_of_the_app():
+    svg = config.APP_ICON.read_text(encoding="utf-8").lower()
+    for color in (palette.ACCENT, palette.ORB_MAGENTA, palette.ORB_CYAN, palette.ORB_BLUE, palette.ORB_VIOLET):
+        assert color in svg, color
 
 
-@pytest.mark.parametrize("provider", providers.PROVIDERS, ids=lambda p: p.id)
-def test_the_accent_reads_on_the_card_and_what_goes_over_it_reads_on_the_accent(provider):
-    palette.set_provider_theme(provider.id)
-    assert palette.contrast(provider.accent, palette.BG) >= 3  # icons and marks over the card
-    assert palette.contrast(provider.accent, palette.FIELD) >= 3
+def test_the_accent_reads_on_the_card_and_what_goes_over_it_reads_on_the_accent():
+    assert palette.contrast(palette.ACCENT, palette.BG) >= 3  # icons and marks over the card
+    assert palette.contrast(palette.ACCENT, palette.FIELD) >= 3
     fill = palette.accent_fill()  # the background of buttons: the accent, a touch darker only where it must be
     assert palette.contrast(palette.on_accent(), fill) >= 4.5  # button text and the arrow of «enviar»
     assert palette.contrast(palette.on_accent(), palette.accent_hover()) >= 4.5  # and on hover
-    assert palette.contrast(provider.accent, fill) < 1.4  # and still the same colour, to the eye
+    assert palette.contrast(palette.ACCENT, fill) < 1.4  # and still the same colour, to the eye
 
 
 def test_the_helpers_of_the_palette():
@@ -83,59 +68,46 @@ def test_the_helpers_of_the_palette():
     assert palette.mix("#102030", "#102030", 0.7) == "#102030"
 
 
-def test_the_stylesheet_takes_the_accent_of_the_provider(tmp_path):
+def test_the_stylesheet_takes_the_accent_of_estrela(tmp_path):
     chevron = tmp_path / "c.svg"
     chevron.write_text("<svg/>")
-    orange = style.stylesheet(chevron)
-    palette.set_provider_theme("deepseek")
-    blue = style.stylesheet(chevron)
-    assert providers.CLAUDE.accent in orange and "#4d6bfe" not in orange
-    fill = palette.accent_fill()  # DeepSeek's blue as a button background is a touch darker so text reads on it
-    assert fill in blue and providers.CLAUDE.accent not in blue and palette.contrast("#4d6bfe", fill) < 1.4
-    assert f"QToolButton#send {{ background: {fill};" in blue
-    assert f"color: {palette.on_accent()}" in blue  # the text of «Permitir» over the accent
-    assert "#e08a6c" not in blue and "#4a3a33" not in blue  # no leftover of the orange: hover and off are derived
+    sheet = style.stylesheet(chevron)
+    fill = palette.accent_fill()
+    assert f"QToolButton#send {{ background: {fill};" in sheet
+    assert f"color: {palette.on_accent()}" in sheet  # the text of «Permitir» over the accent
+    for old in ("#d97757", "#4d6bfe", "#1783ff", "#2dd4bf", "#e82571"):  # the accents each provider used to have
+        assert old not in sheet, old
 
 
-def test_the_window_changes_the_accent_the_stylesheet_and_the_icons_on_a_switch(make_window, keychain):  # noqa: F811
-    keychain.put("deepseek", KEY)
-    win = make_window()
+@pytest.mark.parametrize("provider", ["claude", "deepseek", "kimi", "glm", "minimax"])
+def test_the_window_has_the_same_accent_with_every_provider(make_window, keychain, provider):  # noqa: F811
+    keychain.put(provider, KEY)
+    win = make_window({"provider": provider})
     app = QApplication.instance()
-    assert palette.accent() == "#d97757" and "#d97757" in app.styleSheet()
-    before = colors(win.header._logo.pixmap())
-    win._ensure_bridge()
-    win._switch_provider("deepseek")
-    assert palette.accent() == "#4d6bfe"
     assert palette.accent_fill() in app.styleSheet() and "#d97757" not in app.styleSheet()
-    assert colors(win.header._logo.pixmap()) != before  # the header shows the icon of the provider
-    assert "#4d6bfe" in colors(win.header._logo.pixmap())
-    win._switch_provider("claude")
-    assert palette.accent() == "#d97757" and "#d97757" in app.styleSheet()
-
-
-def test_the_window_starts_with_the_accent_of_the_saved_provider(make_window, keychain):  # noqa: F811
-    keychain.put("kimi", KEY)
-    win = make_window({"provider": "kimi"})
-    assert palette.accent() == "#1783ff" and "#1783ff" in QApplication.instance().styleSheet()
-    assert "#1783ff" in colors(win.header._logo.pixmap())
-
-
-def test_what_is_drawn_with_the_accent_is_drawn_again(make_window, keychain):  # noqa: F811
-    keychain.put("deepseek", KEY)
-    win = make_window()
-    win._ensure_bridge()
-    win.header.companion.setChecked(True)
-    assert palette.accent() in colors(win.header.companion.icon())  # Claude sees images: the eye works
-    section_icons = [w for w in win.findChildren(QLabel) if hasattr(w, "refresh_theme") and w.pixmap() is not None]
-    assert section_icons
-    win._switch_provider("deepseek")  # its default model (Flash) sees images: the eye stays on, in the new accent
-    assert "#4d6bfe" in colors(win.header.companion.icon())  # the eye, on, in the new accent
-    assert all("#d97757" not in colors(w.pixmap(), 16) for w in section_icons if w.pixmap())
-    assert win.composer.send.icon().pixmap(17, 17).toImage().pixelColor(8, 8).isValid()
+    if win.header.companion.isEnabled():  # a model that cannot see images has the eye off (and dim)
+        win.header.companion.setChecked(True)
+        assert palette.ACCENT in colors(win.header.companion.icon())  # the eye, on, in the violet of Estrela
+    assert win.header._title.text() == "Estrela"
     assert colors(win.composer.send.icon(), 17) <= {palette.on_accent(), "#ffffff"}  # the arrow over the accent
 
 
-def test_many_switches_do_not_pile_widgets_or_keep_the_old_accent(make_window, keychain):  # noqa: F811
+def test_a_switch_of_provider_changes_no_colour(make_window, keychain):  # noqa: F811
+    keychain.put("deepseek", KEY)
+    win = make_window()
+    win._ensure_bridge()
+    app = QApplication.instance()
+    sheet = app.styleSheet()
+    orb_before = win.header.orb.grab().toImage()
+    section_icons = [w for w in win.findChildren(QLabel) if w.pixmap() is not None]
+    before = [colors(w.pixmap(), 16) for w in section_icons]
+    win._switch_provider("deepseek")
+    assert app.styleSheet() == sheet
+    assert win.header.orb.grab().toImage() == orb_before
+    assert [colors(w.pixmap(), 16) for w in section_icons] == before
+
+
+def test_many_switches_do_not_pile_widgets(make_window, keychain):  # noqa: F811
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QWidget
 
@@ -157,14 +129,9 @@ def test_many_switches_do_not_pile_widgets_or_keep_the_old_accent(make_window, k
     first = len(win.findChildren(QWidget))
     for _ in range(4):
         cycle()
-    win._switch_provider("deepseek")  # leave the app in a non-Claude accent
+    win._switch_provider("deepseek")
     flush()
     assert len(win.findChildren(QWidget)) == first  # old welcomes, notes and messages are gone, not piled up
-    icons = [w for w in win.findChildren(QLabel) if hasattr(w, "refresh_theme") and w.pixmap() is not None]
-    assert icons
-    old_accents = {p.accent for p in providers.PROVIDERS} - {providers.DEEPSEEK.accent}
-    assert all(not (colors(w.pixmap(), 16) & old_accents) for w in icons)  # no icon keeps an old provider accent
-    assert any("#4d6bfe" in colors(w.pixmap(), 16) for w in icons)  # and they are drawn with DeepSeek's
 
 
 # ------------------------------------------------------------ the icons of the providers
@@ -189,12 +156,8 @@ def test_the_logos_keep_their_own_colours_and_the_text_ones_take_the_text_colour
     assert "#1783ff" in colors(icons.provider_icon("kimi", 24))  # the blue dot of Kimi, not the accent of the app
     assert len(colors(icons.provider_icon("minimax", 24).pixmap(48, 48))) > 3  # its gradient is kept: many tones
     assert palette.TEXT in colors(icons.provider_icon("glm", 24))
-    palette.set_provider_theme("deepseek")
-    try:  # switching the accent never retints a logo
-        assert colors(icons.provider_icon("kimi", 24)) == colors(icons.provider_icon("kimi", 24, palette.TEXT))
-        assert palette.accent() not in colors(icons.provider_icon("kimi", 24))
-    finally:
-        palette.set_provider_theme("claude")
+    assert colors(icons.provider_icon("kimi", 24)) == colors(icons.provider_icon("kimi", 24, palette.TEXT))
+    assert palette.ACCENT not in colors(icons.provider_icon("kimi", 24))  # a logo is never tinted with the accent
 
 
 def test_each_logo_is_a_different_picture(qapp):
@@ -212,23 +175,21 @@ def test_a_logo_is_sharp_at_any_size_and_on_a_hidpi_screen(qapp, monkeypatch):
     assert icons.provider_icon("deepseek", 20).availableSizes()[0].width() == 60  # as many pixels as the screen has
 
 
-def test_a_missing_logo_falls_back_to_the_app_icon(qapp, monkeypatch, tmp_path):
+def test_a_missing_logo_falls_back_to_the_logo_of_claude(qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(icons, "ROOT", tmp_path)  # a packaged app without assets/providers
     assert icons.logo_path("deepseek") is None and not icons.provider_icon("deepseek", 18).isNull()
 
 
-def test_claudes_two_ways_share_the_app_icon_and_have_no_logo_file(qapp):
+def test_claudes_two_ways_share_its_logo_and_have_no_provider_file(qapp):
     assert icons.logo_path("claude") is None and icons.logo_path("claude-api") is None
     claude, api = icons.provider_icon("claude", 18), icons.provider_icon("claude-api", 18)
     assert colors(claude) == colors(api) and colors(claude)
 
 
-def test_the_brand_accents(qapp):
-    accents = {p.id: p.accent.lower() for p in providers.PROVIDERS}
-    assert accents["kimi"] == "#1783ff" and accents["deepseek"] == "#4d6bfe" and accents["glm"] == "#2dd4bf"
-    pink = providers.MINIMAX.accent
-    assert pink.lower() == "#e82571"  # the pink end of the gradient (#E2167E), a touch lighter to read on the card
-    assert palette.contrast(pink, palette.BG) >= 3
+def test_claudes_logo_is_not_the_icon_of_estrela(qapp):
+    assert config.CLAUDE_LOGO.name == "claude-chat.svg" and config.APP_ICON.name == "estrela-icon.svg"
+    claude = icons.provider_icon("claude", 24).pixmap(24, 24).toImage()
+    assert claude != QIcon(str(config.APP_ICON)).pixmap(24, 24).toImage()  # Ajustes shows the logo of Claude
 
 
 def test_an_icon_is_rendered_once_per_shape_colour_and_size(qapp):
@@ -244,13 +205,10 @@ def test_an_icon_is_rendered_once_per_shape_colour_and_size(qapp):
     assert icons.hover_icon.cache_info().hits == 1
 
 
-def test_the_header_icon_changes_with_the_provider(qapp):
+def test_the_header_shows_the_orb_of_estrela_with_every_provider(qapp):
     h = Header()
-    claude = colors(h._logo.pixmap())
-    h.set_provider(providers.DEEPSEEK)
-    assert colors(h._logo.pixmap()) != claude and h._title.text() == "DeepSeek"
-    h.set_provider(providers.CLAUDE)
-    assert colors(h._logo.pixmap()) == claude
+    assert h._title.text() == "Estrela" and h.orb.width() == h.orb.height() and not h.orb.active
+    assert not hasattr(h, "set_provider") and not hasattr(h, "_logo")
 
 
 def test_the_list_of_providers_shows_each_icon(make_window):  # noqa: F811
@@ -286,22 +244,16 @@ def test_the_history_shows_the_icon_of_each_chats_provider(make_window, monkeypa
     assert unknown != deepseek  # a neutral mark for a chat nobody can place
 
 
-def test_the_tray_takes_the_provider_on_linux_and_keeps_the_template_on_macos(qapp, monkeypatch):
+def test_the_tray_is_the_orb_in_colour_on_linux_and_on_macos(qapp, monkeypatch):
     from claude_panel import config
     from claude_panel.ui.components.tray import Tray
 
-    monkeypatch.setattr(config, "PLATFORM", "linux")
-    tray = Tray(config.APP_ICON, lambda: False, None)
-    original = tray.icon.icon().cacheKey()
-    tray.set_provider(providers.DEEPSEEK)
-    assert tray.icon.toolTip() == "DeepSeek" and tray.icon.icon().cacheKey() != original
-    tray.set_provider(providers.CLAUDE)
-    assert tray.icon.toolTip() == "Claude"
-    monkeypatch.setattr(config, "PLATFORM", "macos")
-    mac = Tray(config.APP_ICON, lambda: False, lambda entries: None)
-    template = mac.icon.icon().cacheKey()
-    mac.set_provider(providers.DEEPSEEK)
-    assert mac.icon.icon().cacheKey() == template  # the menu bar tints its own template icon
+    for platform, popup in (("linux", None), ("macos", lambda entries: None)):
+        monkeypatch.setattr(config, "PLATFORM", platform)
+        tray = Tray(config.APP_ICON, lambda: False, popup)
+        assert tray.icon.toolTip() == "Estrela" and not tray.icon.icon().isMask()
+        assert len(colors(tray.icon.icon().pixmap(22, 22), 22)) > 3  # an orb in colour, not a black silhouette
+        assert not hasattr(tray, "set_provider")  # the same with every provider
 
 
 # ------------------------------------------------------------ what is turned off looks turned off
@@ -330,9 +282,9 @@ def test_the_plus_menu_items_without_vision_are_dim(qapp):
 
 # ------------------------------------------------------------ texts that named Claude with another provider
 def test_the_welcome_does_not_offer_screenshots_to_a_model_that_cannot_see(qapp):
-    seeing = Welcome(providers.DEEPSEEK, True)
+    seeing = Welcome(True)
     assert "captura de pantalla" in seeing.hint.text() and "ojo" in seeing.hint.text()
-    blind = Welcome(providers.DEEPSEEK, False, "DeepSeek · DeepSeek V4 Pro no ve imágenes.")
+    blind = Welcome(False, "DeepSeek · DeepSeek V4 Pro no ve imágenes.")
     text = blind.hint.text()
     assert "captura" not in text and "ojo" not in text and "DeepSeek V4 Pro no ve imágenes" in text
     assert hint_text(False).startswith("Pregúntame lo que quieras o pídeme cambios")
@@ -373,7 +325,7 @@ def test_the_permission_cards_name_the_active_provider():
     assert permission_title("mcp__panel__type_text", "Kimi") == "Kimi quiere actuar en tus apps"
     assert permission_title("mcp__panel__look_at_screen", "GLM") == "GLM quiere ver tu escritorio"
     assert permission_title("Bash", "MiniMax") == "MiniMax quiere usar Bash"
-    assert permission_title("Read") == "Claude quiere leer un archivo"  # the default: the subscription
+    assert permission_title("Read") == "Estrela quiere leer un archivo"  # the default: Estrela, with any provider
     assert permission_title("ExitPlanMode", "Kimi") == "Plan listo: ¿lo apruebo y empiezo?"
 
 
@@ -383,6 +335,9 @@ def test_the_bypass_warning_names_the_provider(qapp):
     dialog = BypassDialog(None, "DeepSeek")
     text = " ".join(label.text() for label in dialog.findChildren(QLabel))
     assert "DeepSeek podrá" in text and "Claude podrá" not in text
+    plain = BypassDialog(None)
+    default = " ".join(label.text() for label in plain.findChildren(QLabel))
+    assert "Estrela podrá" in default and "Claude" not in default  # the window always passes Estrela
 
 
 def test_the_skill_card_of_the_panels_own_tool_names_the_provider(monkeypatch):
@@ -520,13 +475,3 @@ def test_switching_provider_from_the_chat_still_shows_the_chat(make_window, keyc
     win._switch_provider("deepseek")
     settle()
     assert win.pages.currentIndex() == window.CHAT_PAGE
-
-
-def test_the_theme_is_applied_in_one_repaint(make_window, keychain):  # noqa: F811
-    keychain.put("deepseek", KEY)
-    win = make_window()
-    seen = []
-    original = win.setUpdatesEnabled
-    win.setUpdatesEnabled = lambda on: (seen.append(on), original(on))[1]
-    win._switch_provider("deepseek")
-    assert seen[:2] == [False, True] and win.updatesEnabled()

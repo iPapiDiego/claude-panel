@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QLayout, QPushButton, QVBoxLayout, QWidget
 
 from claude_panel import config
+from claude_panel.system.bundle import APP_NAME
 from claude_panel.theme.icons import icon
 from claude_panel.theme.palette import RED
 
@@ -18,7 +19,7 @@ ACTIONS = (
 
 
 class BypassDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None, who: str = "Claude"):
+    def __init__(self, parent: QWidget | None = None, who: str = APP_NAME):
         super().__init__(parent)
         self.setObjectName("bypass")
         self.setWindowTitle(TITLE)

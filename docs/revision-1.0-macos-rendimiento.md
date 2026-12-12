@@ -124,15 +124,15 @@ siguen lanzando su propio hilo por acción del usuario: son acciones puntuales, 
 ## Por probar en Mac (pasos concretos)
 
 1. **Build y self-test del `.app`**: `scripts/build-dmg.sh`; luego
-   `"build/dist/Claude Panel.app/Contents/MacOS/claude-panel" --self-test` (el build ya lo hace). Debe decir
+   `"build/dist/Estrela.app/Contents/MacOS/claude-panel" --self-test` (el build ya lo hace). Debe decir
    `self-test OK 1.0.0`; ahora también falla si el backend Keychain no está.
 2. **Keyring dentro del bundle**: abrir el `.app`, guardar una key de DeepSeek en Ajustes › Proveedor y cerrar;
    reabrir y enviar un mensaje. Comprobar que el Llavero tiene la entrada `claude-panel`/`deepseek` y que el
    helper la lee (puede pedir permiso una vez; «Permitir siempre»). Repetir con el `.app` del instalador
-   (`~/Applications/Claude Panel.app`) y con el repo: el helper del repo es `venv/bin/python`, el del bundle es
+   (`~/Applications/Estrela.app`) y con el repo: el helper del repo es `venv/bin/python`, el del bundle es
    el propio `.app`; si macOS pregunta por binarios distintos, es lo esperado en el primer acceso.
 3. **`--key-helper` del bundle**: con una key guardada, cerrar la app y ejecutar
-   `"build/dist/Claude Panel.app/Contents/MacOS/claude-panel" --key-helper deepseek > /tmp/k`; debe escribir solo
+   `"build/dist/Estrela.app/Contents/MacOS/claude-panel" --key-helper deepseek > /tmp/k`; debe escribir solo
    la key y no abrir ventana ni Dock. `wc -c < /tmp/k` igual a la longitud de la key (no pegar el contenido).
 4. **TLS de la prueba de key**: con una key real, pulsar «Guardar y probar» en el `.app`; debe responder
    «La key funciona» y no «Sin conexión». Si fallara, comprobar que `certifi` está dentro del bundle

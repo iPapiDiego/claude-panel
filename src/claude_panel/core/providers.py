@@ -100,7 +100,6 @@ class Provider:
     key_var: str = AUTH_TOKEN  # which variable carries the key (API_KEY providers)
     check_model: str = ""  # the id the API itself knows for `small_model` (key_check); "" = small_model
     native_models: bool = False  # the models are Claude Code's own aliases (opus, sonnet…): the CLI resolves them
-    accent: str = "#d97757"  # the colour of the app while this provider is active (theme/palette.py reads it)
     effort_note: str = ""  # what the tooltip of the effort says apart from the general text (GLM: it never turns off)
     key_note: str = ""  # a warning next to the key field (what key to paste)
     terms_note: str = ""  # a limit of the plan the key may come from, for the dialog shown before using the provider
@@ -178,7 +177,6 @@ CLAUDE_API = Provider(
 
 DEEPSEEK = _third_party(
     id="deepseek",
-    accent="#4d6bfe",  # the blue of its logo
     name="DeepSeek",
     base_url="https://api.deepseek.com/anthropic",
     models=(("DeepSeek Flash", "deepseek-flash"), ("DeepSeek V4 Pro", "deepseek-v4-pro")),
@@ -192,7 +190,6 @@ DEEPSEEK = _third_party(
 
 KIMI = _third_party(
     id="kimi",
-    accent="#1783ff",  # the blue of its logo
     name="Kimi",
     base_url="https://api.moonshot.ai/anthropic",
     models=(
@@ -209,7 +206,6 @@ KIMI = _third_party(
 
 GLM = _third_party(
     id="glm",
-    accent="#2dd4bf",
     name="GLM",
     base_url="https://api.z.ai/api/anthropic",
     models=(
@@ -232,7 +228,6 @@ GLM = _third_party(
 
 MINIMAX = _third_party(
     id="minimax",
-    accent="#e82571",  # the pink end of the gradient of its logo, a touch lighter (it reads on the card)
     name="MiniMax",
     base_url="https://api.minimax.io/anthropic",
     models=(("MiniMax M4", "MiniMax-M4"), ("MiniMax M3.1 Flash", "MiniMax-M3.1-Flash"), ("MiniMax M3", "MiniMax-M3")),

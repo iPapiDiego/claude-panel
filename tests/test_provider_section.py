@@ -4,16 +4,19 @@ import json
 import os
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from claude_panel import config
 from claude_panel.core import chat_providers, providers
 from claude_panel.core.history import SessionEntry
 from claude_panel.core.key_check import KeyCheck
 from claude_panel.system import secrets
+from claude_panel.theme import fonts, style
 from claude_panel.ui import window
 from claude_panel.ui.components import provider_section
 from claude_panel.ui.components.provider_section import ProviderSection
@@ -53,6 +56,69 @@ def test_claude_is_used_by_subscription_or_by_key(section):
     assert section.selected() == "claude-api" and section.key_field.isVisibleTo(section)
     section.set_active("claude-api")
     assert section.radios["claude"].text().endswith("activo") and section.access.currentData() == "claude-api"
+
+
+@pytest.fixture
+def styled(qapp, dejavu, monkeypatch):
+    """The app font (DejaVu Sans, 10 pt) and the stylesheet, as the app has them: the layout depends on both."""
+    monkeypatch.setattr(fonts, "_ui", dejavu)
+    monkeypatch.setattr(fonts, "_scale", 1.0)
+    font = QFont(dejavu)
+    font.setPointSizeF(fonts.BASE_PT)
+    old_font, old_sheet = qapp.font(), qapp.styleSheet()
+    qapp.setFont(font)
+    qapp.setStyleSheet(style.stylesheet(Path("x.svg")))
+    yield
+    qapp.setFont(old_font)
+    qapp.setStyleSheet(old_sheet)
+
+
+def shown_section(width):
+    section = ProviderSection("claude")
+    section.show()
+    section.resize(width, 10)  # no spare height: the layout would spread it between the rows
+    for _ in range(6):
+        QApplication.processEvents()
+    return section
+
+
+def where(section, widget):
+    return widget.mapTo(section, widget.rect().topLeft()), widget.size()
+
+
+def test_the_claude_selector_is_on_the_row_of_its_radio_and_whole(styled):
+    section = shown_section(380)  # the width of the section in the window (420 px)
+    radio, access = section.radios["claude"], section.access
+    (radio_pos, radio_size), (access_pos, access_size) = where(section, radio), where(section, access)
+    assert access_pos.x() >= radio_pos.x() + radio_size.width()  # to its right...
+    radio_middle, access_middle = radio_pos.y() + radio_size.height() / 2, access_pos.y() + access_size.height() / 2
+    assert abs(radio_middle - access_middle) <= 2  # ...on the same line
+    assert access_pos.x() + access_size.width() <= section.width()  # inside the card
+    for index in range(access.count()):  # «Suscripción» and «API key» without «…»
+        access.setCurrentIndex(index)
+        assert not access.is_elided(), access.currentText()
+    assert access.width() >= access.minimumSizeHint().width()
+    section.close()
+
+
+def test_the_claude_selector_goes_under_the_text_of_its_radio_when_it_does_not_fit(styled):
+    section = shown_section(300)  # too narrow for «Claude · activo» and the selector side by side
+    radio, access = section.radios["claude"], section.access
+    (radio_pos, radio_size), (access_pos, access_size) = where(section, radio), where(section, access)
+    assert access_pos.y() >= radio_pos.y() + radio_size.height()  # the next line
+    assert access_pos.x() == radio_pos.x() + section._text_indent(radio)  # at the level of the text of the radio
+    assert access_pos.x() + access_size.width() <= section.width() and not access.is_elided()
+    section.close()
+
+
+def test_the_claude_selector_stays_in_its_place_when_another_provider_is_picked(styled):
+    section = shown_section(380)
+    before = where(section, section.access)
+    pick(section, "deepseek")
+    for _ in range(6):
+        QApplication.processEvents()
+    assert section.access.isVisibleTo(section) and where(section, section.access) == before
+    section.close()
 
 
 def test_a_third_party_has_a_hidden_key_field(section):
@@ -404,7 +470,7 @@ def test_the_window_starts_with_the_claude_subscription(make_window, keys):  # n
     assert win._provider is providers.CLAUDE and win.settings._account_section.isVisibleTo(win.settings)
     assert shown(win.composer.model) == ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]
     assert win._ensure_bridge().born_with == {"provider": "claude"}  # no key anywhere near the bridge
-    assert win.header._title.text() == "Claude"
+    assert win.header._title.text() == "Estrela"
 
 
 def test_the_window_starts_with_the_provider_of_the_preferences(make_window, keys):  # noqa: F811
@@ -418,8 +484,8 @@ def test_the_window_starts_with_the_provider_of_the_preferences(make_window, key
     assert not win.settings._account_section.isVisibleTo(win.settings)  # the Claude login does not matter here
     assert win.provider_section.active == "deepseek"
     assert win._ensure_bridge().born_with == {"provider": "deepseek"}
-    assert win.header._title.text() == "DeepSeek"
-    assert win.composer.input.placeholderText() == "Escribe a DeepSeek…"
+    assert win.header._title.text() == "Estrela"  # the same with every provider
+    assert win.composer.input.placeholderText() == "Pregúntale a Estrela…"
 
 
 def test_the_provider_section_is_above_the_account(make_window, keys):  # noqa: F811
@@ -494,7 +560,7 @@ def test_switching_starts_a_new_chat_with_the_new_provider(make_window, keys, mo
     assert make_window.disk["provider"] == "deepseek"
     assert win._mode == "default" and win.composer.permission_mode == "default"  # Auto does not work there
     assert not [a for a in win.composer._mode_actions.actions() if a.data() == "auto"][0].isVisible()
-    assert win.header._title.text() == "DeepSeek" and win.composer.input.placeholderText() == "Escribe a DeepSeek…"
+    assert win.header._title.text() == "Estrela" and win.composer.input.placeholderText() == "Pregúntale a Estrela…"
 
 
 def test_switching_back_to_claude_shows_its_models_and_account(make_window, keys):  # noqa: F811
@@ -506,7 +572,7 @@ def test_switching_back_to_claude_shows_its_models_and_account(make_window, keys
     assert win.settings._account_section.isVisibleTo(win.settings)
     assert win.bridge.switches == [("claude", "sonnet", "medium")]
     assert [a for a in win.composer._mode_actions.actions() if a.data() == "auto"][0].isVisible()
-    assert win.header._title.text() == "Claude" and win.composer.input.placeholderText() == "Escribe a Claude…"
+    assert win.header._title.text() == "Estrela" and win.composer.input.placeholderText() == "Pregúntale a Estrela…"
 
 
 def test_the_result_message_is_not_erased_by_the_switch(make_window, keys):  # noqa: F811

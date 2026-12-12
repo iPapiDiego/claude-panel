@@ -1,4 +1,4 @@
-"""Empty-chat screen: logo and a big greeting (in the system font)."""
+"""Empty-chat screen: the big orb of Estrela and a greeting (in the system font)."""
 
 from datetime import datetime
 
@@ -6,10 +6,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from claude_panel.config import USER_NAME
-from claude_panel.core import providers
 from claude_panel.theme.fonts import pt, ui_family
-from claude_panel.theme.icons import provider_icon
 from claude_panel.theme.palette import MUTED, TEXT
+from claude_panel.ui.components.orb import Orb
+
+ORB_SIZE = 170
+ORB_REST_PERIOD_S = 36.0  # the big orb turns calmly: each frame of it is a flush of the window
+ORB_DETAIL = 0.35  # share of the pixels of the screen the layers of the big orb have (see Orb)
 
 
 def greeting(hour: int) -> str:
@@ -30,14 +33,13 @@ def hint_text(sees_images: bool, no_images_reason: str = "") -> str:
 
 
 class Welcome(QWidget):
-    def __init__(self, provider: providers.Provider = providers.CLAUDE, sees_images: bool = True, reason: str = ""):
+    def __init__(self, sees_images: bool = True, reason: str = ""):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 36, 10, 10)
         lay.setSpacing(10)
-        logo = QLabel()
-        logo.setPixmap(provider_icon(provider.id, 34).pixmap(34, 34))
-        logo.setAlignment(Qt.AlignCenter)
+        # alive while the screen is shown (it stops by itself when it is not), calmly
+        self.orb = Orb(ORB_SIZE, rest_period_s=ORB_REST_PERIOD_S, detail=ORB_DETAIL)
         hello = QLabel(f"{greeting(datetime.now().hour)}, {USER_NAME}")
         hello.setAlignment(Qt.AlignCenter)
         hello.setWordWrap(True)
@@ -46,5 +48,6 @@ class Welcome(QWidget):
         hint.setAlignment(Qt.AlignCenter)
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{MUTED}; font-size:{pt(9.5)}pt;")
-        for w in (logo, hello, hint):
+        lay.addWidget(self.orb, 0, Qt.AlignHCenter)
+        for w in (hello, hint):
             lay.addWidget(w)

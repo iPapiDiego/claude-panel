@@ -2,12 +2,12 @@
 
 import math
 
-TYPE_TICK_MS = 30  # typing frame (~33 fps)
+TYPE_TICK_MS = 30  # one typing step: the chars shown are those of the steps the time owes (see ClaudeReply.advance)
 CATCH_UP_TICKS = 6  # reveal what has arrived in ~6 frames (~180 ms): smooth but never far behind
 MIN_CHARS_PER_TICK = 2
 CARET_BLINK_TICKS = 17  # ~500 ms at TYPE_TICK_MS
 
-SHIMMER_TICK_MS = 60
+SHIMMER_TICK_S = 0.06  # seconds the glow takes to move one character
 SHIMMER_WIDTH = 6  # characters lit by the moving glow
 
 

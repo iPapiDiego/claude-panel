@@ -8,7 +8,7 @@ from PySide6.QtCore import QByteArray, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-from claude_panel.config import APP_ICON, ROOT
+from claude_panel.config import CLAUDE_LOGO, ROOT
 from claude_panel.core import providers
 from claude_panel.theme.palette import MUTED, TEXT
 
@@ -89,22 +89,6 @@ def hover_icon(name: str, normal: str = MUTED, hover: str = TEXT, size: int = 18
     return out
 
 
-def template_icon(svg: Path, size: int = 18) -> QIcon:
-    """The shape of an SVG in black, marked as a template: macOS tints it to match the menu bar."""
-    ratio = 2
-    px = QPixmap(size * ratio, size * ratio)
-    px.fill(Qt.transparent)
-    painter = QPainter(px)
-    QSvgRenderer(str(svg)).render(painter)
-    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
-    painter.fillRect(px.rect(), Qt.black)
-    painter.end()
-    px.setDevicePixelRatio(ratio)
-    out = QIcon(px)
-    out.setIsMask(True)
-    return out
-
-
 def write_file_assets(directory: Path) -> dict[str, Path]:
     """Icons the stylesheet needs as files (QSS `image: url(...)`)."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -117,7 +101,7 @@ LOGOS = "providers"  # assets/providers/<id>.svg: the original logos (lobe-icons
 
 
 def logo_path(provider_id: str | None) -> Path | None:
-    """The SVG of this provider's logo, or None for Claude (it keeps the icon of the app) or if the file is missing."""
+    """The SVG of this provider's logo, or None for Claude (its logo is `CLAUDE_LOGO`) or if the file is missing."""
     provider = providers.get(provider_id)
     path = ROOT / "assets" / LOGOS / f"{provider.id}.svg"
     return path if not provider.native_models and path.is_file() else None
@@ -148,11 +132,12 @@ def _logo_icon(path: Path, size: int, ratio: int, text: str) -> QIcon:
 
 
 def provider_icon(provider_id: str | None, size: int = 18, text: str = TEXT) -> QIcon:
-    """The icon of a provider: the app icon for Claude (both ways); for the rest, its original logo.
+    """The icon of a provider (the picker of Ajustes and the history): the logo of Claude for both ways of using it; for
+    the rest, its original logo. The app itself shows the orb of Estrela, never one of these.
 
     `text` is the colour for the parts of the logo that follow the text (the Z of GLM): the one of this app by default;
     the system tray passes the one of the system, which may be a light panel."""
     path = logo_path(provider_id)
     if path is None:
-        return QIcon(str(APP_ICON))
+        return QIcon(str(CLAUDE_LOGO))
     return _logo_icon(path, size, _ratio(), text)

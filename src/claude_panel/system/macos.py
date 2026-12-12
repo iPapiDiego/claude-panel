@@ -77,6 +77,17 @@ def app_is_active() -> bool:
     return _send(_app(), "isActive", ctypes.c_bool)
 
 
+def reduce_motion() -> bool:
+    """«Reducir movimiento» of Accesibilidad > Pantalla (NSWorkspace.accessibilityDisplayShouldReduceMotion).
+
+    A failed read is «no»: the setting of the app still lets the user stop the orbs."""
+    try:
+        workspace = _send("NSWorkspace", "sharedWorkspace")
+        return bool(workspace) and bool(_send(workspace, "accessibilityDisplayShouldReduceMotion", ctypes.c_bool))
+    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
+        return False
+
+
 def can_post_notifications() -> bool:
     """Only a process inside an .app (with a bundle identifier) has a notification center.
 

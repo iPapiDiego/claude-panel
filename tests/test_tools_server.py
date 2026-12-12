@@ -411,7 +411,7 @@ def test_crear_skill_asks_first_and_then_writes_only_a_skill_md(skill_host, tmp_
     result = run(tools_server.crear_skill(SKILL))
     assert not errored(result) and "próximo chat" in text_of(result)
     ((title, detail),) = skill_host.asked
-    assert title == "Claude quiere crear una skill"
+    assert title == "Estrela quiere crear una skill"
     assert "ordenar-fotos" in detail and "linux" in detail and "Ordenar las fotos" in detail
     assert "1. Mirar la carpeta" in detail and "2. Mover cada foto" in detail  # all of it: the user approves it
     assert "todos tus chats futuros" in detail

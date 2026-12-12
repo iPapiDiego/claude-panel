@@ -158,7 +158,7 @@ def test_linux_notification_is_unchanged():
     assert notify.command("linux", "T", "B", Path("/i.svg")) == [
         "notify-send",
         "-a",
-        "Claude",
+        "Estrela",
         "-i",
         "/i.svg",
         "--action=open=Abrir",

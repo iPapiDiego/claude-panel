@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from claude_panel import config
 from claude_panel.core import providers, window_size
 from claude_panel.core.account import AccountStatus
+from claude_panel.system.bundle import APP_NAME
 from claude_panel.theme.fonts import pt, ui_family
 from claude_panel.theme.palette import ERROR_TEXT, GREEN, MUTED, YELLOW
 from claude_panel.ui.components.elided_combo import ElidedCombo
@@ -33,7 +34,7 @@ _MCP_STATES = {
 
 class SettingsView(QWidget):
     MCP_NOTE_CLAUDE = (
-        "Claude usa los conectores de tu cuenta de claude.ai (Ajustes > Conectores en claude.ai) "
+        "Estrela usa los conectores de tu cuenta de claude.ai (Ajustes > Conectores en claude.ai) "
         "y los que agregues en la terminal con «claude mcp add --scope user …». "
         "Los programas de terminal (gh, git, etc.) los usa directamente."
     )
@@ -52,6 +53,7 @@ class SettingsView(QWidget):
     permissions_reset_requested = Signal()  # macOS only
     typing_setup_requested = Signal()  # Linux only
     window_size_changed = Signal(str, str)  # (width key, height mode)
+    animate_idle_changed = Signal(bool)
 
     def __init__(self):
         super().__init__()
@@ -131,16 +133,16 @@ class SettingsView(QWidget):
         self._sections.insertWidget(index, section)
 
     def set_provider(self, provider: providers.Provider, sees_images: bool = True) -> None:
-        """Texts that name who answers: the provider in use, not always Claude.
+        """Texts that name who answers (always Estrela) and the provider whose connectors are used.
 
         The connectors of claude.ai belong to the Claude login, so with a key they are not offered (the user's own
         servers, added in the terminal, still are). A model that does not see images cannot look at the screen.
         """
-        self._typing_note = self._typing_template.format(name=provider.name)
+        self._typing_note = self._typing_template.format(name=APP_NAME)
         self._screen_note.setText(self._typing_note)
         self._screen_off.setVisible(not sees_images)
         self._screen_off.setText(
-            f"{provider.name} con este modelo no ve imágenes: no puede mirar la pantalla (sí puede escribir)."
+            f"{APP_NAME} con este modelo no ve imágenes: no puede mirar la pantalla (sí puede escribir)."
         )
         if provider.auth == providers.SUBSCRIPTION:
             self._mcp_note.setText(self.MCP_NOTE_CLAUDE)
@@ -209,6 +211,18 @@ class SettingsView(QWidget):
         note.setObjectName("muted")
         note.setWordWrap(True)
         col.addWidget(note)
+        self.animate_idle = WrapCheckBox("Animar el icono en reposo")
+        self.animate_idle.setChecked(True)
+        self.animate_idle.toggled.connect(self.animate_idle_changed.emit)
+        col.addWidget(self.animate_idle)
+        motion = QLabel(
+            "Los orbes de la ventana (cabecera, bienvenida y firma de Estrela) giran despacio aunque no pase nada. "
+            "Apagado, o con «Reducir movimiento» del sistema, solo se mueven mientras Estrela trabaja. "
+            "El icono de la barra de menús (o de la bandeja) nunca se mueve."
+        )
+        motion.setObjectName("muted")
+        motion.setWordWrap(True)
+        col.addWidget(motion)
         return section
 
     def set_window_size(self, width: str, height: str) -> None:
@@ -248,7 +262,7 @@ class SettingsView(QWidget):
         return section
 
     def _build_screen(self) -> QFrame:
-        """«Ver y actuar»: what the system must allow so that Claude sees the screen and types in other apps."""
+        """«Ver y actuar»: what the system must allow so that Estrela sees the screen and types in other apps."""
         section = QFrame()
         section.setObjectName("section")
         col = QVBoxLayout(section)
@@ -289,7 +303,7 @@ class SettingsView(QWidget):
                 "instala si faltan y deja listo el servicio ydotoold; pide tu contraseña una sola vez."
             )
         self._typing_template = text
-        self._typing_note = text.format(name="Claude")
+        self._typing_note = text.format(name=APP_NAME)
         self._screen_note = QLabel(self._typing_note)
         self._screen_note.setObjectName("muted")
         self._screen_note.setWordWrap(True)

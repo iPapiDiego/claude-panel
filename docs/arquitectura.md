@@ -7,7 +7,7 @@ flowchart TB
     subgraph scripts["Cómo se abre"]
         toggle["Linux: scripts/toggle.sh"] -->|lanza| app
         toggle -->|coloca / minimiza| kwin[(KWin)]
-        mac["macOS: Claude Panel.app (icono, atajo, LaunchAgent)"] -->|lanza| app
+        mac["macOS: Estrela.app (icono, atajo, LaunchAgent)"] -->|lanza| app
     end
     subgraph pkg["src/claude_panel"]
         app[app.py] --> window[ui/window.py]
@@ -241,32 +241,62 @@ flowchart LR
   proveedor cada vez, así que se calcula con lo que envió la última petición (`message_start` del agente principal) y
   `Provider.compact_window` (`core/usage.calculated_context`), con el 100 % como tope y sin dividir si no hay ventana. La barra de
   contexto conserva los colores de `level_color`; las barras de 5 h/Semana (solo con la suscripción) y las flechas de los tokens
-  llevan el acento del proveedor (`UsageBar(levels=False)` en las de los límites y `TokensLabel.refresh_theme`).
-- **Tema por proveedor** (`theme/palette.py`, `Provider.accent` es la única fuente del color): `claude`/`claude-api` `#d97757`,
-  DeepSeek `#4d6bfe` y Kimi `#1783ff` (el azul de sus logos), MiniMax `#e82571` (el rosa del degradado de su logo, un poco más claro
-  para leerse sobre la tarjeta) y GLM `#2dd4bf` (su marca es blanco y negro: se queda el turquesa). El acento **ya no es una constante**:
-  `palette.accent()` se lee **al usarlo** (nunca al importar) y `palette.set_provider_theme(id)` lo cambia. Los rellenos de botón
-  (`#send`, `#allow`) usan `accent_fill()`: el acento, o algo más oscuro si ni el blanco ni `#1d0f09` llegan a 4.5:1 sobre él (solo
-  pasa con el azul de DeepSeek —blanco da 4.33:1— y el rosa de MiniMax); lo que va encima es `on_accent()`. `accent_hover()` y `accent_off()` se derivan
-  del mismo color. Los iconos y marcas usan `accent()` tal cual (≥ 3:1 sobre `BG` y `FIELD`, lo comprueba `tests/test_theme.py`).
-  `MainWindow.apply_theme()` (al arrancar y en cada cambio de proveedor) fija el acento, vuelve a poner la hoja de estilos
-  (`theme/style.reapply`; `style.install` la puso al arrancar) y llama a `refresh_theme()` de todo widget que lo tenga
-  (`AccentIcon` de `ui/helpers.py` para los iconos de las secciones, cabecera, compositor, indicador de actividad) y al icono de la
-  bandeja. Un widget con algo dibujado con el acento define `refresh_theme()`; no hace falta registrarlo.
+  llevan el acento de Estrela (`UsageBar(levels=False)` en las de los límites y `TokensLabel`).
+- **Tema de Estrela** (`theme/palette.py`): el acento es el violeta de Estrela, `palette.ACCENT` (`#8B5CF6`), **el mismo con todos los
+  proveedores** (Diego lo decidió el 2026-12-11: antes cada `Provider.accent` pintaba la app de su color; ese campo, `set_provider_theme`,
+  `palette.accent()` y los `refresh_theme()` de los widgets ya no existen). Es una constante: se puede importar. Los rellenos de botón
+  (`#send`, `#allow`) usan `accent_fill()`: el acento, o algo más oscuro si ni el blanco ni `#1d0f09` llegan a 4.5:1 sobre él; lo que va
+  encima es `on_accent()`. `accent_hover()` y `accent_off()` se derivan del mismo color. Los iconos y marcas usan `ACCENT` tal cual (≥ 3:1
+  sobre `BG` y `FIELD`, lo comprueba `tests/test_theme.py`). `ORB_MAGENTA`, `ORB_CYAN`, `ORB_BLUE`, `ORB_VIOLET` y `ORB_ICE` son los colores
+  del orbe y los mismos de `assets/estrela-icon.svg`. `style.install` pone la hoja de estilos una vez al arrancar.
+- **El orbe de Estrela** (`theme/orb.py`, QtGui, sin QtWidgets): `paint_orb(painter, rect, phase, simplified=False)` dibuja un fotograma con
+  `QPainter` y gradientes radiales (la referencia animada era CSS, y QtSvg no anima): halo violeta que brilla, tres nubes (magenta, cian,
+  azul) que giran a distintas velocidades y un núcleo blanco y violeta que «respira», **sin la placa oscura**. `phase` va de 0 a 1 (un bucle,
+  `LOOP_S` = 24 s) y `REST_PHASE` (0) es la imagen quieta del icono; el último fotograma enlaza con el primero. `simplified=True` es la
+  versión de 18 a 24 px (un disco de color que llena el 90 % del cuadro, sin halo, con un brillo blanco difuso en el centro): la usa el `Orb` de hasta 32 px y la bandeja. `render(size, phase,
+  simplified)` da un `QPixmap` y `tray_rest(size)` el único fotograma, quieto, de la bandeja. Para moverse, el orbe no dibuja gradientes en
+  cada fotograma: `orb_layers(side, ratio, simplified, detail)` dibuja **una vez** por tamaño y ratio las capas (halo, tres nubes, núcleo) y
+  `paint_layers` solo las compone con rotaciones, una escala y una opacidad. `ui/components/orb.py:Orb(size, animated, period_s,
+  rest_period_s, detail)` es el widget: `set_active(bool)` lo mueve o lo deja quieto y **no tiene timer**: se suscribe al reloj común
+  (abajo) solo si se mueve y es visible (`showEvent`/`hideEvent`): con la ventana oculta, o la página detrás de otra, no hay timers. Está en la cabecera (`Header.set_working`, 20 px: «Estrela · listo»), en la bienvenida (170 px, unos 125 visibles, girando despacio
+  mientras se ve: 36 s por vuelta y capas a `detail` 0,35, ver «Rendimiento»), en el indicador de actividad (reemplaza la estrella de caracteres; `show_activity` lo mueve y `stop` lo para) y en la
+  bandeja. La ventana lo conecta al estado que ya existía: `MainWindow.set_busy(True/False)` acelera o calma el orbe de la cabecera (la
+  bandeja no cambia: es un solo fotograma, siempre quieto), y `MainWindow._apply_motion` reparte «movimiento en reposo sí/no» (ajuste
+  `animate_idle` y `macos.reduce_motion()`) a la cabecera y el chat (bienvenida y firma).
+  **Reloj común** (`ui/components/animation_clock.py`): **toda** animación propia de `ui/` va por un solo `QTimer` preciso a la frecuencia
+  real del monitor de la ventana (`QScreen.refreshRate()`, mínimo 30 Hz y **sin tope**: 60, 120, 144, 240…; se reajusta en `screenChanged` y
+  `refreshRateChanged`), que solo corre mientras algo animado es visible. Lo animado implementa `advance(now)` y toma su estado del
+  **tiempo** (`time.monotonic()`), no del número de ticks: la velocidad es la misma a cualquier frecuencia y no hay deriva. Los orbes
+  devuelven cuántos píxeles van atrasados y el reloj repinta, todos a la vez y solo su rectángulo, cuando se vería distinto; la escritura
+  de la respuesta (`ClaudeReply`, un paso por cada 30 ms que debe el tiempo; el Markdown se parte en unidades con `core/streaming.py`: las ya asentadas se renderizan una vez y solo la abierta en cada paso, sin marcas sueltas, para que lo escrito no se mueva ni la altura baje; las respuestas no se deslizan al entrar, solo aparecen), el brillo del texto de actividad (se redibuja cada medio
+  carácter), la entrada de los mensajes (`animations.fade_in`) y el scroll suave (`SmoothScroll`) usan `Tween` o se suscriben igual. Con
+  la ventana oculta, no hay timers. `CLAUDE_PANEL_FORCE_HZ` solo sirve para medir con una frecuencia que el monitor no tiene.
+  **Rendimiento (medido en macOS con la app real, 120 Hz):** cada cambio del icono de la barra de menús cuesta ~6 ms de CPU de la app, sea
+  cual sea el tamaño de la imagen (AppKit redibuja el elemento), así que es un solo fotograma quieto. En la ventana, lo que cuesta no es
+  dibujar el orbe (0,3 ms con capas pre-renderizadas) sino **cada vaciado (`flush`) de la ventana**, de ~1,5 a 2 ms de CPU sea cual sea el
+  tamaño de lo que cambió, así que lo que se ajusta es cuántas veces se repinta: solo cuando el cambio se vería (`VISIBLE_PX`; un orbe grande
+  se compone en un búfer menor y un movimiento menor que un píxel de ese búfer no se pinta). La sombra del `QGraphicsDropShadowEffect` sobre la
+  tarjeta re-renderizaba y desenfocaba toda la ventana en cada repintado de un orbe: ahora es una imagen hecha una vez por tamaño
+  (`ui/components/card_shadow.py`, pintada en `MainWindow.paintEvent`).
 - **Iconos por proveedor** (`theme/icons.provider_icon`): los **logos originales** de DeepSeek, Kimi, GLM (Z.ai) y MiniMax, SVG de
   `assets/providers/<id>.svg` (de lobe-icons, licencia MIT; son marcas de sus dueños, el panel solo los usa para decir con quién
   hablas; origen en `assets/providers/README.md`). Se cargan desde `config.ROOT`, así que valen en la app empaquetada (el spec ya
-  copia `assets/`). Conservan sus colores: solo lo que sigue el color del texto (`currentColor`, la Z de GLM) toma `palette.TEXT`
-  (en la bandeja, el color de texto del sistema); nunca se tiñen con el acento. Se dibujan con `QSvgRenderer` con tantos píxeles
-  como la pantalla (`devicePixelRatio`, mínimo 2). Sin el archivo se usa el icono de la app. Las dos formas de usar Claude comparten
-  el icono de la app. Se ven en la cabecera, en la pantalla de bienvenida, en la lista de «Proveedor» y en cada chat del historial (un chat
-  de proveedor desconocido lleva una marca neutra). Bandeja: en Linux toma el logo original del proveedor (y su nombre en el tooltip); en
-  macOS se queda la plantilla monocroma, que el sistema tiñe él.
+  copia `assets/`). Conservan sus colores: solo lo que sigue el color del texto (`currentColor`, la Z de GLM) toma `palette.TEXT`;
+  nunca se tiñen con el acento. Se dibujan con `QSvgRenderer` con tantos píxeles como la pantalla (`devicePixelRatio`, mínimo 2). Sin el
+  archivo se usa el logo de Claude (`config.CLAUDE_LOGO`, `assets/claude-chat.svg`). Las dos formas de usar Claude comparten ese logo.
+  **Solo se ven en Ajustes › Proveedor y en cada chat del historial** (un chat de proveedor desconocido lleva una marca neutra): la
+  cabecera, la bienvenida, el indicador de actividad y la bandeja llevan el orbe de Estrela. El icono de la ventana y el de las
+  notificaciones es `config.APP_ICON` (`assets/estrela-icon.svg`).
 - **Lo apagado se ve apagado:** el ojo sin imágenes cambia de forma (`eye-off`, tachado) y de color (`palette.DISABLED`) y lleva el
   cursor normal; «Subir imagen» y «Capturar zona» llevan el icono y el texto en gris `DISABLED` (`QMenu::item:disabled`).
-- **Textos:** la bienvenida (`ui/views/welcome.hint_text`), las tarjetas de permiso (`core/tools.permission_title(name, who)`), el
-  aviso de Bypass y los textos de Ajustes nombran al proveedor activo o son neutros; con un modelo sin imágenes la bienvenida no
-  ofrece capturas ni el ojo. «Cuenta de Claude», la suscripción y los conectores de claude.ai se quedan con su nombre.
+- **Textos:** donde «Claude» era el asistente (quien actúa, mira, responde o pide permiso) la app dice **Estrela**, con cualquier
+  proveedor: las tarjetas de permiso (`core/tools.permission_title(name, who)`, cuyo `who` es `APP_NAME` por defecto y
+  `ClaudeBridge.assistant_name()`), el aviso y la nota de Bypass, las notificaciones («Estrela necesita tu permiso» / «terminó»),
+  los textos de «Ver y actuar» y de los conectores en Ajustes, el placeholder, el tooltip del ojo y la bienvenida (con un modelo
+  sin imágenes no ofrece capturas ni el ojo). Se quedan con su nombre lo que es del **proveedor** o de la cuenta: el radio y el
+  desplegable de Ajustes › Proveedor, «Cuenta de Claude», la suscripción, Claude Code, `claude auth`, los modelos, los límites «5 h» y
+  «Semana», los textos de keys y del aviso de límites de cada proveedor, y el repaso de la memoria («<proveedor> lee solo lo que tú
+  escribiste»: ahí importa a quién van los datos). El prompt de sistema y los identificadores no cambian.
 - **Preferencias:** `provider`, `provider_model:<id>` y `provider_effort:<id>` (Claude también guarda `model`/`effort`, que ya
   existían). **Historial:** `core/chat_providers.py` anota el proveedor de cada chat (`chat_providers.json`), solo la primera vez,
   y la lista lo muestra. Un chat sin anotación es de Claude **solo si se usó antes del día que el archivo anota como `since`**
@@ -438,7 +468,7 @@ La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM
 |---|---|---|
 | Captura de zona | `spectacle -b -n -r` | `screencapture -i -x` (necesita permiso de «Grabación de pantalla») |
 | Ventana activa (`active_window.py`) | Script residente de KWin `claude-panel-watch` (`kwin_watch.py`) que avisa por D-Bus (`SetActiveWindow`) | `CGWindowListCopyWindowInfo` con `ctypes`; carpeta o URL con `osascript` |
-| Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (la ventana de Claude Panel se aparta antes: `ui/capture_cover.py`) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
+| Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (la ventana de Estrela se aparta antes: `ui/capture_cover.py`) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
 | Notificación | `notify-send` con «Abrir» | La del icono de la barra de menús (clic: abre la ventana); si macOS no la presenta o no hay `.app`, `osascript` (los textos van como argumentos, `on run argv`) |
 | Iniciar sesión | Konsole; la app espera a que se cierre | Terminal.app con un `.command` en una carpeta temporal privada; la app consulta `claude auth status` cada 3 s (máximo 5 min) |
 | Abrir / ocultar | Icono de la bandeja del sistema (minimiza; vuelve con un script de KWin, `kwin_watch.show_script`) y `toggle.sh` (Meta+C: pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
@@ -450,7 +480,7 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
 
 ### Barra de menús, instancia única y cierre
 
-- **Icono** (`ui/components/tray.py`): monocromo de plantilla (`theme/icons.template_icon`; en Linux, el icono del proveedor activo). Clic: muestra
+- **Icono** (`ui/components/tray.py`): el orbe de Estrela **a color** (la versión simplificada de 22 px; nunca una plantilla) en macOS y en Linux, y **siempre quieto**: un solo fotograma (`theme/orb.tray_rest`), también mientras la IA trabaja (cada cambio del icono cuesta ~6 ms de CPU a AppKit; sin timer). Clic: muestra
   la ventana, la trae al frente o, si ya está delante, la oculta. Clic derecho o Control + clic: el menú
   (abajo). Qt puede avisar del clic sin decir qué botón fue (macOS 27), así que se le pregunta al sistema
   (`system/macos.secondary_click`). No se usa `setContextMenu`: macOS lo abriría en cada clic. En macOS 27 el
@@ -488,7 +518,7 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
 
 - Crea `venv` con un Python de `uv` (sin paquetes del sistema; PySide6 es dependencia solo en macOS) y
   `scripts/install/mac_setup.py` escribe las notas, los skills, el `.app` y el LaunchAgent.
-- `~/Applications/Claude Panel.app` (`io.github.claudepanel`, `LSUIElement`): `Contents/MacOS/claude-panel`
+- `~/Applications/Estrela.app` (`io.github.claudepanel`, `LSUIElement`): `Contents/MacOS/claude-panel`
   es un guion que ejecuta `Contents/MacOS/python`, una **copia** del Python de `uv` firmada en local, con
   `__PYVENV_LAUNCHER__` para que use el `venv` (Python quita la variable antes de lanzar nada). Con un
   guion que llamase al Python del `venv`, o con un enlace, macOS no lo reconocería como la app: sin
@@ -513,7 +543,10 @@ Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones
   la copia del CLI que trae el SDK (`_bundled`, ~400 MB): el `claude` es el instalado aparte (`config.mac_path`). El
   `Info.plist` y el icono salen de `install/mac_setup.py` (`info_plist`, `make_icns`): mismo identificador
   `io.github.claudepanel` que el instalador. `build-dmg.sh` la firma con la identidad estable (`CLAUDE_PANEL_SIGN_IDENTITY` o «Claude Panel Self-Signed»; la crea `scripts/make-signing-cert.sh`) o, si no existe, ad hoc (`codesign --force --deep -s -`) y avisa; la prueba con `--self-test` y
-  crea el `.dmg` (`hdiutil`, con el enlace a Aplicaciones) y su `.sha256`.
+  crea el `.dmg` (`hdiutil`, con el enlace a Aplicaciones) y su `.sha256`. El nombre visible es **Estrela** (`bundle.APP_NAME`); el `.dmg` lleva
+  `Estrela.app` y, además, un enlace simbólico **oculto** `Claude Panel.app -> Estrela.app` (`make_dmg` de `build-dmg.sh` lo marca con `chflags -h hidden` en un volumen editable y luego convierte la imagen: `hdiutil create -srcfolder` pierde esa marca): las versiones
+  instaladas antes del cambio de nombre buscan `Claude Panel.app` dentro del `.dmg` (`updater.stage`), y `ditto` sigue el enlace de la
+  línea de órdenes. El nombre de los assets (`claude-panel-X.Y.Z-arm64.dmg`) no cambia por lo mismo.
 - **Firma:** macOS recuerda los permisos (Grabación de pantalla, Accesibilidad) por el requisito designado de la firma.
   Con la firma ad hoc es el `cdhash` del build y cambia en cada versión; con el certificado autofirmado de
   `scripts/make-signing-cert.sh` es `identifier "io.github.claudepanel" and certificate leaf = H"…"` y no cambia. El
@@ -541,11 +574,11 @@ Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones
   ruta nueva, sin activarla, y `uninstall/linux.sh` la borra); en la app empaquetada de macOS lo activa `first_run`. Linux:
   `~/.config/autostart/claude-panel.desktop` con `Exec=<repo>/scripts/toggle.sh hidden`, que arranca la app como Meta+C (script de
   KWin y archivo de pid incluidos, para que luego Meta+C la encuentre) con `--hidden` y no hace nada si ya corre. `--hidden` en Linux
-  deja la ventana minimizada. macOS desde el repo: el LaunchAgent abre la `~/Applications/Claude Panel.app` del instalador; sin una
+  deja la ventana minimizada. macOS desde el repo: el LaunchAgent abre la `~/Applications/Estrela.app` del instalador; sin una
   `.app` nuestra la casilla sale apagada y el tooltip dice por qué. **Por probar en un inicio de sesión real** (las pruebas cubren
   el archivo, `toggle.sh hidden` con una app falsa y la ventana, no el arranque de KDE).
 - **Mal colocada** (`system/bundle.py: is_misplaced`): desde un volumen de solo lectura (el `.dmg` montado) o con
-  *App Translocation* (macOS la ejecuta aislada) la ruta no será la misma la próxima vez. La app avisa «Mueve Claude Panel a
+  *App Translocation* (macOS la ejecuta aislada) la ruta no será la misma la próxima vez. La app avisa «Mueve Estrela a
   Aplicaciones», no escribe el LaunchAgent y no ofrece actualizar.
 - **Qt:** PyInstaller apunta Qt a sus plugins con `QT_PLUGIN_PATH` y `QML2_IMPORT_PATH`; `app.py` los quita de su entorno
   una vez que Qt los leyó, para que no los hereden los comandos de Claude.
@@ -563,7 +596,7 @@ macOS; `ui/app_updates.py` (`UpdateFlow`) une al `Updater` con `ui/components/ap
    `claude-panel-X.Y.Z-arm64.dmg`); las redirecciones solo a `github.com`, `api.github.com` y `*.githubusercontent.com` por https.
    Primero el `.sha256`, luego el `.dmg` en `~/.cache/claude-panel/updates`. **Si el SHA-256 no coincide**, se borra
    y se avisa, sin instalar nada.
-3. **Preparar** (en un hilo): `hdiutil attach -nobrowse -readonly`, `ditto` de la app a una carpeta oculta **junto a la app actual**
+3. **Preparar** (en un hilo): `hdiutil attach -nobrowse -readonly`, `ditto` de la app (`Estrela.app` o, en un `.dmg` anterior al cambio de nombre, `Claude Panel.app`: `updater._app_in`) a una carpeta oculta **junto a la app actual**
    (mismo volumen, así cambiarlas es un renombrado), comprobar que su `CFBundleIdentifier` es el nuestro, que la versión es la anunciada
    y que `codesign --verify --deep --strict` pasa, y `hdiutil detach`.
 4. **Cambiar** (`Updater.apply`): si Claude está respondiendo, espera a que termine. Un script `/bin/sh` temporal (0700), lanzado en su propia
@@ -584,7 +617,7 @@ sin avisos, y se reintenta con la búsqueda del día siguiente). Ya preparada:
 - **A la vista:** no interrumpe; «Lista para instalar: versión X» y «Actualizar».
 
 Al aplicar cualquier actualización se guarda `updated_from`; al arrancar, si la versión es mayor que esa, sale la
-notificación «Claude Panel se actualizó a X.Y.Z» (si hubo vuelta atrás, no).
+notificación «Estrela se actualizó a X.Y.Z» (si hubo vuelta atrás, no).
 
 **Gatekeeper:** el `.dmg` que baja la app no lleva el atributo `com.apple.quarantine` (solo lo ponen los programas que lo piden con
 `LSFileQuarantineEnabled`, y el `Info.plist` no lo tiene), así que la app nueva abre sin el aviso de la primera vez. Se comprobó en

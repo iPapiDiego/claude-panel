@@ -267,13 +267,16 @@ def test_a_provider_with_its_key_saved_shows_its_three_buttons_inside_the_card(w
     assert_page_fits(win.settings, "a key typed with another one saved")
 
 
-def test_the_claude_selector_is_under_its_radio_and_does_not_move_when_another_is_picked(win):
+def test_the_claude_selector_is_next_to_its_radio_or_under_its_text_and_does_not_move_when_another_is_picked(win):
     win.header.settings.setChecked(True)
     section = win.provider_section
     settle()
     radio, access = section.radios["claude"], section.access
-    assert access.mapTo(section, access.rect().topLeft()).y() > radio.mapTo(section, radio.rect().bottomLeft()).y() - 2
-    assert access.x() >= radio.x() + 16  # indented to the level of the text of the radio
+    top, bottom = access.mapTo(section, access.rect().topLeft()), radio.mapTo(section, radio.rect().bottomRight())
+    if top.y() > bottom.y() - 2:  # it did not fit on the line: under the radio, at the level of its text
+        assert top.x() >= radio.mapTo(section, radio.rect().topLeft()).x() + 16
+    else:  # on the line of the radio, to its right
+        assert top.x() >= bottom.x()
     before = access.mapTo(section, access.rect().topLeft())
     section.radios["deepseek"].click()
     settle()
@@ -415,7 +418,7 @@ def test_the_header_and_the_usage_strip_do_not_overlap_for_any_provider(win, sca
         switch_to(win, provider.id, None if not provider.uses_key else False)
         header = win.header
         parts = [
-            header._logo,
+            header.orb,
             header._title,
             header._dot,
             header._status,

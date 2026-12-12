@@ -19,6 +19,7 @@ from claude_panel.core.images import prepare_image
 from claude_panel.core.tools import CREATE_SKILL, PANEL_SERVER, describe_tool, permission_title
 from claude_panel.system import active_window, capture, desktop_actions
 from claude_panel.system.active_window import WindowInfo
+from claude_panel.system.bundle import APP_NAME
 
 SCREEN_PERMISSION_HELP = (
     "macOS no deja a Estrela grabar la pantalla. Para concederlo: Ajustes del Sistema > "
@@ -240,7 +241,7 @@ async def crear_skill(args: dict) -> dict:
     shown = {"nombre": name, "descripcion": description, "instrucciones": body, "sistemas": systems}
     if _host is None:
         return _error("La ventana no puede preguntarte ahora: no he creado la skill.")
-    who = getattr(_host, "assistant_name", lambda: "Claude")()
+    who = getattr(_host, "assistant_name", lambda: APP_NAME)()
     if not await _host.confirm(permission_title(CREATE_SKILL, who), describe_tool(CREATE_SKILL, shown)):
         return _error(f"{config.USER_NAME} no quiso crear la skill: no he escrito nada.")
     try:

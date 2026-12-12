@@ -26,15 +26,11 @@ def icon_button(
 
 
 class AccentIcon(QLabel):
-    """A small icon in the accent of the active provider. `MainWindow.apply_theme` calls `refresh_theme` on a switch."""
+    """A small icon of the palette in the accent of Estrela."""
 
     def __init__(self, name: str, size: int = 16):
         super().__init__()
-        self._name, self._size = name, size
-        self.refresh_theme()
-
-    def refresh_theme(self) -> None:
-        self.setPixmap(icon(self._name, palette.accent(), self._size).pixmap(self._size, self._size))
+        self.setPixmap(icon(name, palette.ACCENT, size).pixmap(size, size))
 
 
 def clear_layout(layout) -> None:
@@ -66,9 +62,33 @@ def copy_text(text: str) -> None:
 
 def markdown_to_html(md: str, color: str = TEXT) -> str:
     """Markdown -> Qt rich text, with code on a dark background in a mono font."""
-    doc = QTextDocument()
+    return wrap_html(markdown_body(md), color)
+
+
+def wrap_html(body: str, color: str = TEXT) -> str:
+    return f'<div style="color:{color}; line-height:140%;">{body}</div>'
+
+
+_document: QTextDocument | None = None
+
+
+def _markdown_document() -> QTextDocument:
+    """One `QTextDocument` for every conversion. Making a new one per call (33 times a second while an answer is typed)
+    was what crashed natively (SIGSEGV in PySide's `retrieveMetaObject`, intermittent, Python 3.13 + PySide6 6.12 of
+    PyPI): a Qt object made from Python inside a timer slot. Only the main thread converts, so sharing is safe."""
+    global _document
+    if _document is None:
+        _document = QTextDocument()
+    return _document
+
+
+def markdown_body(md: str) -> str:
+    """The HTML of `markdown_to_html` without its wrapper: pieces of one text are joined and wrapped once, so the
+    margins between them collapse as in a single render (a wrapper per piece would add them)."""
+    doc = _markdown_document()
     doc.setMarkdown(md or "")
     html = doc.toHtml()
+    doc.clear()  # the text of the last call does not stay in memory
     html = html[html.find("<body") :]
     html = re.sub(r"<body[^>]*>", "", html).replace("</body></html>", "")
     # Qt emits one <pre> per code line. QLabel ignores <pre> backgrounds, and a <pre> per line cannot
@@ -78,7 +98,7 @@ def markdown_to_html(md: str, color: str = TEXT) -> str:
     # Qt marks code with the system fixed font; older/other setups use a "*Mono*" family.
     fixed = re.escape(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family())
     html = re.sub(rf"font-family:'(?:{fixed}|[^']*mono[^']*)';", code_style, html, flags=re.I)
-    return f'<div style="color:{color}; line-height:140%;">{html}</div>'
+    return html
 
 
 _CODE_LINE = r"<pre([^>]*)>(.*?)</pre>"

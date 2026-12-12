@@ -9,7 +9,6 @@ from PySide6.QtWidgets import QDialog, QLabel
 
 from claude_panel import config
 from claude_panel.core import bridge as bridge_mod
-from claude_panel.core.history import TranscriptItem
 from claude_panel.core.text import strip_soft_breaks
 from claude_panel.ui import window
 from claude_panel.ui.components.bypass_dialog import BypassDialog
@@ -17,7 +16,7 @@ from conftest import wait_for
 from test_companion import FakeBridge
 
 BYPASS = config.BYPASS_MODE
-NOTE = "Permisos: Bypass (recordado) — Claude actúa sin preguntar"
+NOTE = "Permisos: Bypass (recordado) — Estrela actúa sin preguntar"
 REMEMBERED = {"permission_mode": BYPASS, "bypass_accepted": "2026-12-08"}
 
 
@@ -219,20 +218,20 @@ def test_starts_asking(make_window, saved):
     assert NOTE not in labels(main.chat)
 
 
-def test_a_remembered_bypass_says_so_when_the_chat_first_shows(make_window):
+def test_a_remembered_bypass_is_shown_by_the_lock_and_writes_no_note_in_the_chat(make_window):
     main = make_window(REMEMBERED)
-    assert "Bypass" in main.composer.mode.toolTip()
-    assert NOTE not in labels(main.chat)  # not before the window shows
+    assert "Bypass" in main.composer.mode.toolTip()  # the lock says it
     show(main)
-    assert labels(main.chat).count(NOTE) == 1
+    assert NOTE not in labels(main.chat)
+    assert not [t for t in labels(main.chat) if t.startswith("Permisos:")]
     main.hide()
     main.show()
-    assert labels(main.chat).count(NOTE) == 1
+    assert NOTE not in labels(main.chat)
 
 
-def test_the_note_goes_after_the_reopened_chat(make_window):
-    make_window.chat.update(id="abc", items=[TranscriptItem("user", "hola")])
-    main = make_window(REMEMBERED)
+def test_changing_the_mode_writes_no_note_in_the_chat(make_window):
+    main = make_window()
     show(main)
-    texts = labels(main.chat)
-    assert texts.index("hola") < texts.index(NOTE)
+    next(a for a in main.composer._mode_actions.actions() if a.data() == "acceptEdits").trigger()
+    assert main.composer.permission_mode == "acceptEdits"
+    assert not [t for t in labels(main.chat) if t.startswith("Permisos:")]

@@ -3,6 +3,7 @@
 import json
 import re
 
+from claude_panel.system.bundle import APP_NAME
 from claude_panel.system.desktop_actions import normalize_phone
 
 # The tools the app gives Claude to see the desktop (core/tools_server.py serves them)
@@ -87,8 +88,8 @@ _ASKS = {
 }
 
 
-def permission_title(name: str, who: str = "Claude") -> str:
-    """The heading of the card that asks for this tool: what `who` (the active provider) wants to do, in Spanish."""
+def permission_title(name: str, who: str = APP_NAME) -> str:
+    """The heading of the card: what `who` wants to do, in Spanish. Always Estrela, with any provider."""
     if name == "ExitPlanMode":
         return "Plan listo: ¿lo apruebo y empiezo?"
     if name in ACTION_TOOLS:
