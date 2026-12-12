@@ -19,7 +19,7 @@ from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITra
 
 from claude_panel import config
 from claude_panel.core import bridge
-from claude_panel.system import claude_auth, single_instance
+from claude_panel.system import claude_auth, macos, single_instance
 from conftest import SANDBOX
 
 FAKE_CLI = SANDBOX / "bin" / "claude"
@@ -61,3 +61,9 @@ def test_anthropic_cannot_be_reached(host):
 def test_the_single_instance_socket_is_not_the_one_of_an_open_app():
     # a test that ran app.main() would otherwise hide or show the user's window, or take its socket
     assert f"claude-panel-{os.getuid()}" != single_instance.SERVER_NAME
+
+
+def test_reduce_motion_is_off_in_the_tests_whatever_the_machine_says(monkeypatch):
+    # GitHub's macOS runners have «Reducir movimiento» on: the tests of the orbs passed here and failed there
+    monkeypatch.setattr(macos, "_message", lambda target, selector, restype, args: True)  # the system says yes
+    assert macos.reduce_motion() is False

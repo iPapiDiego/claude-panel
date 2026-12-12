@@ -124,6 +124,25 @@ def login_home(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def motion_not_reduced(monkeypatch):
+    """«Reducir movimiento» is off in every test, whatever the machine says (GitHub's macOS runners have it on).
+
+    Only the read of that flag is answered here: `macos.reduce_motion` stays the real one, and a test that wants the
+    flag on replaces it (or `macos._send`), which wins over this.
+    """
+    from claude_panel.system import macos
+
+    send = macos._send
+
+    def not_reduced(target, selector, *args, **kwargs):
+        if selector == "accessibilityDisplayShouldReduceMotion":
+            return False
+        return send(target, selector, *args, **kwargs)
+
+    monkeypatch.setattr(macos, "_send", not_reduced)
+
+
+@pytest.fixture(autouse=True)
 def keychain():
     """The keychain of every test: an empty one in memory. Tests leave keys with `keychain.put(provider, key)`."""
     import keyring
