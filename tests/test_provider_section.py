@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QLineEdit
 
@@ -98,6 +99,24 @@ def test_the_claude_selector_is_on_the_row_of_its_radio_and_whole(styled):
         access.setCurrentIndex(index)
         assert not access.is_elided(), access.currentText()
     assert access.width() >= access.minimumSizeHint().width()
+    section.close()
+
+
+def test_the_claude_selector_paints_its_text_whole_whatever_the_fraction_of_a_pixel(styled, dejavu):
+    # A text is as wide as its fractions say (66.36 px for «Suscripción» on a Mac), not the whole number
+    # `horizontalAdvance` gives: measured short, the paint cut it with «…» while `is_elided` said it was whole.
+    section = shown_section(380)
+    access = section.access
+    font = QFont(dejavu)
+    font.setHintingPreference(QFont.PreferNoHinting)  # fractional advances, as on a Mac
+    for tenths in range(80, 160):
+        font.setPointSizeF(tenths / 10)
+        access.setStyleSheet(f"font-size: {tenths / 10}pt;")  # over the size of the app's sheet
+        access.setFont(font)
+        access.resize(access.minimumSizeHint())
+        painted = access.fontMetrics().elidedText(access.currentText(), Qt.ElideRight, access._text_room())
+        assert painted == access.currentText(), f"{tenths / 10} pt: {painted}"
+        assert not access.is_elided()
     section.close()
 
 

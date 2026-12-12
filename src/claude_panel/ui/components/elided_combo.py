@@ -1,6 +1,9 @@
 """A combo that never cuts its text: it fills the width it is given, elides with «…» and keeps the full text."""
 
+import math
+
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import QApplication, QComboBox, QSizePolicy, QStyle, QStyleOptionComboBox, QStylePainter
 
 POPUP_MARGIN = 40  # room for the padding of the list and its scroll bar
@@ -33,15 +36,20 @@ class ElidedCombo(QComboBox):
     def minimumSizeHint(self):
         hint = super().minimumSizeHint()
         if self._fit_items and self.count():
-            widest = max(self.fontMetrics().horizontalAdvance(self.itemText(i)) for i in range(self.count()))
+            widest = max(self._width_of(self.itemText(i)) for i in range(self.count()))
             hint.setWidth(max(hint.width(), widest + self.CHROME))
         return hint
 
     def _text_room(self) -> int:
         return max(0, self._field_width() - 2)  # a little air before the arrow
 
+    def _width_of(self, text: str) -> int:
+        """Pixels `text` needs, fractions rounded up: `horizontalAdvance` of the whole-pixel metrics rounds them off,
+        and the paint would cut with «…» a text measured as fitting."""
+        return math.ceil(QFontMetricsF(self.font()).horizontalAdvance(text))
+
     def is_elided(self) -> bool:
-        return self.fontMetrics().horizontalAdvance(self.currentText()) > self._text_room()
+        return self._width_of(self.currentText()) > self._text_room()
 
     def setToolTip(self, tip: str) -> None:
         self._tip = tip
