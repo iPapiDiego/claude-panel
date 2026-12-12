@@ -353,7 +353,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 
 ## Versión 1.5.0 · Estrela (2026-12-12)
 
-### [x] Hecho (sin etiqueta ni Release todavía)
+### [x] Hecho (publicada el 2026-12-12)
 - La app se llama **Estrela** (antes Claude Panel) y tiene icono nuevo; los identificadores internos no cambian.
 - Orbe animado, color violeta fijo y chat más limpio (una sola línea de actividad, sin saltos al escribir ni hueco al
   agrandar). Animaciones con tope de 60 fps y pausa sin uso (*Ajustes › Ventana*). Arreglado un SIGSEGV intermitente.
@@ -362,10 +362,23 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
   en `docs/img/`, fuera del `.dmg`), textos del lanzador de Linux e icono en la entrada de inicio automático.
 - El selector «Suscripción» de *Ajustes › Proveedor* ya no sale cortado en macOS (`ElidedCombo` medía sin decimales).
 
-### [ ] Pendiente antes de la etiqueta `v1.5.0`
+### [ ] Pendiente de probar (la 1.5.0 ya está publicada)
 - Probar en Linux real (Fedora, KDE Plasma 6).
 - Probar las animaciones en monitores de 144 y 240 Hz.
 - Probar el salto de la 1.0.0 a la 1.5.0 con chats, keys y ajustes reales (con una copia de la app, el cambio del `.app` ya está probado).
+
+---
+
+## Versión 1.5.1 · el nombre nuevo del repo (2026-12-12)
+
+### [x] Hecho (sin etiqueta ni Release todavía)
+- El actualizador acepta los Releases de `iPapiDiego/claude-panel` y de `iPapiDiego/estrela`, de nadie más.
+- `pyproject.toml` en 1.5.1 y `docs/notas-version/1.5.1.md`.
+
+### [ ] Pendiente, en este orden
+- Publicar la 1.5.1 y actualizar con ella las instalaciones **antes** de renombrar: las anteriores dejarían de ver versiones nuevas.
+- Renombrar el repo de GitHub a `iPapiDiego/estrela`.
+- Ya renombrado, cambiar los enlaces (README, `REPOSITORY`, docs) y los remotos.
 
 ---
 

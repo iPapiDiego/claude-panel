@@ -27,6 +27,7 @@ OLD_NAME = {
     "docs/componentes.md",
     "docs/notas-version/1.0.0.md",  # already published
     "docs/notas-version/1.5.0.md",  # tells who comes from 1.0.0 that the app was renamed
+    "docs/notas-version/1.5.1.md",  # the same, for who skips the 1.5.0
     "docs/revision-1.0-macos-rendimiento.md",  # its title
 }
 CERTIFICATE = "Claude Panel Self-Signed"

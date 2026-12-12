@@ -16,23 +16,31 @@ def pyproject_version() -> str:
     return tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 
 
-def test_the_version_is_1_5_0_and_has_one_source():
-    assert pyproject_version() == "1.5.0"
-    assert config.VERSION == read_version(ROOT, None) == "1.5.0"
+def test_the_version_has_one_source():
+    version = pyproject_version()
+    assert config.VERSION == read_version(ROOT, None) == version
     spec = (ROOT / "scripts" / "claude-panel.spec").read_text()
     assert 'tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]' in spec  # the .dmg takes it too
+    copy = re.compile(rf"""["']{re.escape(version)}["']""")
     for path in (ROOT / "src").rglob("*.py"):
-        assert not re.search(r'["\']1\.5\.0["\']', path.read_text()), path  # no other copy of the number
+        assert not copy.search(path.read_text()), path  # no other copy of the number
+
+
+def notes_of(version: str) -> str:
+    return (ROOT / "docs" / "notas-version" / f"{version}.md").read_text(encoding="utf-8")
 
 
 def test_the_release_has_its_notes_in_spanish_and_short():
-    notes = ROOT / "docs" / "notas-version" / f"{config.VERSION}.md"
-    text = notes.read_text(encoding="utf-8")
+    text = notes_of(config.VERSION)
     assert text.startswith(f"## Estrela {config.VERSION}: ")
     assert len(text.splitlines()) <= 20 and len(text) <= 1800  # short: it is what shows next to «Versión X disponible»
+    assert "$" not in text  # no money: the app shows tokens, not prices
+
+
+def test_the_notes_of_1_5_0_tell_what_it_brought():
+    text = notes_of("1.5.0")
     for word in ("Claude Panel", "orbe", "Ajustes › Ventana", "1.0.0"):
         assert word in text
-    assert "$" not in text  # no money: the app shows tokens, not prices
 
 
 def test_the_release_workflow_puts_those_notes_first_and_keeps_the_generated_ones():
@@ -42,7 +50,7 @@ def test_the_release_workflow_puts_those_notes_first_and_keeps_the_generated_one
 
 
 def test_the_release_notes_button_opens_the_release_page_of_the_version():
-    assert about.release_notes_url(config.VERSION, True).endswith("/releases/tag/v1.5.0")
+    assert about.release_notes_url(config.VERSION, True).endswith(f"/releases/tag/v{config.VERSION}")
 
 
 def test_every_launcher_and_the_mac_icon_come_from_the_same_svg():

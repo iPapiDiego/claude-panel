@@ -135,3 +135,22 @@ Sonnet codifica cada paso. DeepSeek corre `ruff check`, `ruff format --check` y 
 - [x] Paso 1: prototipo con Qt Quick medido (T14; Diego canceló la tanda antes de acabar). No cumple el criterio: con los mismos ~18 fps gasta menos CPU (2,8 % frente a 6,5 %), pero pasa del 1,5 % y suma 58 MB, y el coste de WindowServer es casi igual. No se integra.
 - [x] Paso 2: descartado con el paso 1.
 - [x] Paso 3 (T15; ci-local.sh dos veces: 4313 passed, 1 skipped; falta la revisión de Diego, y medir en Linux y en monitores de 144/240 Hz reales): pausa por inactividad y, por decisión de Diego (2026-12-11), tope de 60 fps en lugar de los Hz del monitor: 60 trabajando, 30 en reposo, hasta 120 el scroll y la entrada de mensajes, 0 en pausa u oculta.
+
+# Plan · Versión 1.5.1: la app acepta el nombre nuevo del repo (2026-12-12)
+
+## Contexto
+Diego quiere renombrar el repo de GitHub de `iPapiDiego/claude-panel` a `iPapiDiego/estrela`. GitHub redirige la API y la web, pero las
+`browser_download_url` del Release llevan el nombre nuevo y `core/updates.py:newer_release` solo acepta las del viejo: la app dejaría de
+ver versiones nuevas sin avisar. La 1.5.1 acepta los dos y se publica **antes** de renombrar.
+
+## T20 · Código (worker Sonnet)
+- `core/updates.py`: se sigue preguntando a `iPapiDiego/claude-panel` (GitHub redirige tras el cambio) y se aceptan descargas y página del
+  Release de `iPapiDiego/claude-panel` y `iPapiDiego/estrela`, de nadie más. El `.dmg` y su `.sha256` deben venir del mismo repo.
+- El nombre del `.dmg` (`claude-panel-X.Y.Z-arm64.dmg`), `REPOSITORY`, `about.py` y los ids internos no cambian.
+- Pruebas en `tests/test_updates.py`; versión 1.5.1 en `pyproject.toml`; notas `docs/notas-version/1.5.1.md`; `docs/arquitectura.md`.
+
+## Estado
+T20 hecha y revisada: ruff limpio, `pytest -m ""` 4396 passed y 4 skipped. Sin commit.
+
+## Después (Diego)
+Publicar la 1.5.1, actualizar la Mac, renombrar el repo y, ya renombrado, cambiar los enlaces (README, `REPOSITORY`, docs) y los remotos.
