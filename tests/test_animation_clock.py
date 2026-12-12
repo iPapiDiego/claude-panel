@@ -1,9 +1,10 @@
-"""El reloj común de la interfaz: sigue la frecuencia real del monitor (sin tope), un solo timer, fase por tiempo."""
+"""El reloj común: topes por suscriptor (60, 30 en reposo, 120 un instante), un solo timer, fase por tiempo."""
 
 import time
 
 import pytest
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from claude_panel.ui.components import animation_clock as clock_mod
@@ -41,52 +42,273 @@ class FakeScreen:
 
 
 @pytest.mark.parametrize(
-    ("given", "wanted"),
-    [(60, 60), (59.94, 60), (90, 90), (120, 120), (144, 144), (165, 165), (240, 240), (360, 360)]  # no cap
-    + [(30, 30), (24, 30), (0, 30), (-1, 30), (float("nan"), 30), (float("inf"), 30), (None, 30), ("x", 30)],
+    ("monitor", "cap", "wanted"),
+    [  # the default cap (60): the monitor divided by the smallest whole number that does not pass it
+        (60, 60, 60),
+        (59.94, 60, 60),
+        (75, 60, 75),  # up to 75 Hz it goes at its own rate: 75 / 2 = 37.5 would look worse
+        (72, 60, 72),
+        (90, 60, 45),
+        (100, 60, 50),
+        (120, 60, 60),
+        (144, 60, 48),
+        (165, 60, 55),
+        (240, 60, 60),
+        (360, 60, 60),
+        (1000, 60, 1000 / 17),
+        # at rest (30): 60 -> 30, 120 -> 30, and never under the minimum
+        (60, 30, 30),
+        (120, 30, 30),
+        (144, 30, 36),  # 144 / 5 = 28.8 would be under MIN_HZ
+        (165, 30, 33),
+        (240, 30, 30),
+        (75, 30, 37.5),
+        # what lasts an instant (120): up to 150 Hz at its own rate, above it divided
+        (60, 120, 60),
+        (120, 120, 120),
+        (144, 120, 144),
+        (165, 120, 82.5),
+        (240, 120, 120),
+        # odd values: a screen that does not say gets the minimum
+        (30, 60, 30),
+        (24, 60, 30),
+        (0, 60, 30),
+        (-1, 60, 30),
+        (float("nan"), 60, 30),
+        (float("inf"), 60, 30),
+        (None, 60, 30),
+        ("x", 60, 30),
+        (120, None, 60),  # a cap that is not a number is the default one
+        (120, float("nan"), 60),
+    ],
 )
-def test_the_rate_is_the_refresh_rate_of_the_screen_with_a_minimum_of_30(given, wanted):
-    assert animation_hz(given) == wanted
+def test_the_rate_is_the_monitor_divided_by_the_smallest_whole_number_that_passes_the_cap(monitor, cap, wanted):
+    assert animation_hz(monitor, cap) == pytest.approx(wanted)
+
+
+def test_without_a_cap_the_default_one_is_60():
+    assert [animation_hz(hz) for hz in (60, 120, 144, 240)] == [60, 60, 48, 60]
+    assert clock_mod.DEFAULT_HZ == 60 and clock_mod.REST_HZ == 30 and clock_mod.BRIEF_HZ == 120
+
+
+def working(widget=None, size=20):
+    """An orb that works: the cap of 60."""
+    orb_ = Orb(size, period_s=12.0, rest_period_s=24.0)
+    orb_.set_active(True)
+    return orb_
 
 
 def test_the_clock_follows_the_screen_and_the_window_to_another_one(qapp, clock, monkeypatch):
     screen = FakeScreen(144)
     monkeypatch.setattr(Orb, "screen", lambda self: screen)
-    widget = Orb(20, rest_period_s=24.0)
+    widget = working()
     widget.show()
-    assert clock.running and clock.hz == 144 and clock.interval == round(1000 / 144)  # not capped at 120
+    assert clock.running and clock.monitor_hz == 144 and clock.hz == 48  # 144 / 3
     assert clock._timer.timerType() == Qt.PreciseTimer
     screen = FakeScreen(60)  # the window goes to another monitor (screenChanged)
     clock._screen_changed(screen)
-    assert clock.hz == 60 and clock.interval == round(1000 / 60)
-    screen.hz = 240  # the monitor changes its rate (refreshRateChanged)
+    assert clock.hz == 60 and clock.interval == 17
+    screen.hz = 120  # the monitor changes its rate (refreshRateChanged)
     clock._retune()
-    assert clock.hz == 240 and clock.interval == round(1000 / 240)
+    assert clock.hz == 60 and clock.interval == 17  # 120 / 2
     screen.hz = 0  # a screen that does not say
     clock._retune()
-    assert clock.hz == 30 and clock.interval == round(1000 / 30)
+    assert clock.hz == 30 and clock.interval == 33
     widget.close()
 
 
-def test_a_240_hz_screen_gets_a_240_hz_clock(qapp, clock, monkeypatch):
-    monkeypatch.setattr(Orb, "screen", lambda self: FakeScreen(240))
-    widget = Orb(20, rest_period_s=24.0)
+def test_a_240_hz_screen_gets_a_60_hz_clock_and_a_60_hz_one_its_own_rate(qapp, clock, monkeypatch):
+    screen = FakeScreen(240)
+    monkeypatch.setattr(Orb, "screen", lambda self: screen)
+    widget = working()
     widget.show()
-    assert clock.hz == 240 and clock.interval == 4  # 1000 / 240 = 4.17 ms
+    assert clock.hz == 60 and clock.interval == 17  # 240 / 4: not 4 ms
+    screen.hz = 60
+    clock._retune()
+    assert clock.hz == 60 and clock.interval == 17
     widget.close()
 
 
-def test_the_rate_can_be_forced_to_measure_and_a_bad_value_is_ignored(qapp, clock, monkeypatch):
+def test_the_rate_can_be_forced_to_measure_and_the_caps_apply_on_top_of_it(qapp, clock, monkeypatch):
     monkeypatch.setattr(Orb, "screen", lambda self: FakeScreen(60))
-    widget = Orb(20, rest_period_s=24.0)
+    widget = working()
     widget.show()
     monkeypatch.setenv(clock_mod.FORCE_HZ, "240")
-    assert clock.hz == 240
+    assert clock.monitor_hz == 240 and clock.hz == 60 and clock.interval == 17  # still the cap of the orb
     clock._retune()
-    assert clock.interval == 4
-    for bad in ("", "x", "-5", "0"):
+    assert clock.hz == 60 and clock.interval == 17
+    monkeypatch.setenv(clock_mod.FORCE_HZ, "144")
+    clock._retune()
+    assert clock.hz == 48 and clock.interval == 21
+    for bad in ("", "x", "-5", "0"):  # a bad value is ignored: the screen decides
         monkeypatch.setenv(clock_mod.FORCE_HZ, bad)
-        assert clock.hz == 60
+        assert clock.monitor_hz == 60
+    widget.close()
+
+
+class Spy:
+    """A subscriber that only remembers when it was called."""
+
+    def __init__(self, max_hz=None):
+        if max_hz is not None:
+            self.max_hz = max_hz
+        self.times = []
+
+    def advance(self, now):
+        self.times.append(now)
+
+
+class FakeTime:
+    """The monotonic clock of the test: time goes where the test says."""
+
+    def __init__(self, now=1000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def fake_time(monkeypatch):
+    fake = FakeTime()
+    monkeypatch.setattr(time, "monotonic", fake)
+    return fake
+
+
+def test_each_kind_of_subscriber_has_its_own_cap(qapp, clock, monkeypatch):
+    host = QWidget()
+    resting = Orb(20, rest_period_s=24.0, parent=host)  # only the calm motion
+    active = Orb(20, period_s=12.0, rest_period_s=24.0, parent=host)
+    active.set_active(True)
+    row = ActivityIndicator()
+    row.setParent(host)
+    reply = ClaudeReply("")
+    reply.setParent(host)
+    host.show()
+    assert resting.max_hz == clock_mod.REST_HZ == 30
+    assert active.max_hz == clock_mod.DEFAULT_HZ == 60
+    assert getattr(row, "max_hz", clock_mod.DEFAULT_HZ) == 60 and getattr(reply, "max_hz", clock_mod.DEFAULT_HZ) == 60
+    child = QWidget(host)
+    assert fade_in(child, duration=200, slide=0).max_hz == clock_mod.BRIEF_HZ == 120
+    assert Tween(child, 1.0, lambda p: None).max_hz == 60  # a plain tween is a plain animation
+    resting.set_active(True)
+    assert resting.max_hz == 60  # it starts working: the clock is told and goes up
+    resting.set_active(False)
+    assert resting.max_hz == 30
+    host.close()
+
+
+def test_the_clock_runs_at_the_fastest_rate_asked_and_goes_down_when_it_leaves(qapp, clock, monkeypatch, fake_time):
+    monkeypatch.setenv(clock_mod.FORCE_HZ, "120")
+    slow, normal = Spy(30), Spy()
+    clock.add(slow)
+    assert clock.hz == 30 and clock.interval == 33  # only the calm one: 30 Hz, 120 / 4
+    clock.add(normal)
+    assert clock.hz == 60 and clock.interval == 17
+    brief = Spy(120)
+    clock.add(brief)  # a scroll starts
+    assert clock.hz == 120 and clock.interval == 8
+    clock.remove(brief)  # ...and ends
+    assert clock.hz == 60
+    clock.remove(normal)
+    assert clock.hz == 30
+    clock.remove(slow)
+    assert not clock.running  # nobody: no timer
+
+
+def test_a_slower_subscriber_skips_the_ticks_that_are_not_its_own_and_they_all_fall_on_the_same_ones(
+    qapp, clock, monkeypatch, fake_time
+):
+    monkeypatch.setenv(clock_mod.FORCE_HZ, "120")
+    fast, normal, slow = Spy(120), Spy(), Spy(30)
+    for spy in (fast, normal, slow):
+        clock.add(spy)
+    assert clock.hz == 120
+    for _ in range(240):  # two seconds
+        fake_time.now += clock.interval / 1000
+        clock._tick()
+    assert len(fast.times) == pytest.approx(240, abs=2)
+    assert len(normal.times) == pytest.approx(120, abs=2)
+    assert len(slow.times) == pytest.approx(60, abs=2)
+    assert set(slow.times) <= set(normal.times) <= set(fast.times)  # one flush per tick: the same ticks
+
+
+def test_a_scroll_raises_the_clock_to_120_and_it_goes_down_when_it_ends(qapp, clock, monkeypatch):
+    monkeypatch.setenv(clock_mod.FORCE_HZ, "120")
+    area = QScrollArea()
+    inner = QWidget()
+    inner.setFixedSize(100, 5000)
+    area.setWidget(inner)
+    area.resize(200, 300)
+    area.show()
+    orb_ = working()
+    orb_.setParent(area)
+    orb_.show()
+    scroll = SmoothScroll(area)
+    assert clock.hz == 60 and clock.interval == 17
+    wheel = QWheelEvent(
+        QPointF(10, 10),
+        QPointF(10, 10),
+        QPoint(0, 0),
+        QPoint(0, -120),
+        Qt.NoButton,
+        Qt.NoModifier,
+        Qt.NoScrollPhase,
+        False,
+    )
+    scroll.eventFilter(area.viewport(), wheel)
+    assert scroll.running and scroll._tween.max_hz == 120
+    assert clock.hz == 120 and clock.interval == 8  # the scroll lasts a quarter of a second: all the fluidity
+    scroll._tween.advance(scroll._tween._started + 1.0)
+    assert not scroll.running
+    assert clock.hz == 60 and clock.interval == 17  # and the clock goes down
+    area.close()
+
+
+@pytest.mark.parametrize(("monitor", "asked"), [(60, 60), (75, 75), (120, 60), (144, 48), (165, 55), (240, 60)])
+def test_the_mean_cadence_is_the_one_asked_whatever_the_whole_milliseconds(
+    qapp, clock, monkeypatch, fake_time, monitor, asked
+):
+    monkeypatch.setenv(clock_mod.FORCE_HZ, str(monitor))
+    spy = Spy()
+    clock.add(spy)
+    assert clock.hz == asked
+    start = fake_time.now
+    ticks = 3000
+    for n in range(ticks):  # a QTimer is a bit late (up to 0.5 ms) and only knows whole milliseconds
+        fake_time.now += clock.interval / 1000 + (n * 7 % 6) * 0.0001
+        clock._tick()
+    mean = ticks / (fake_time.now - start)
+    assert mean == pytest.approx(asked, rel=0.01)
+    plain = 1000 / round(1000 / asked)  # without the correction, 60 Hz would be 58.8 and 165 Hz 55.5
+    assert abs(plain - asked) / asked > 0.004 or monitor in (120, 240)
+    assert len(spy.times) == ticks
+
+
+def test_a_stall_does_not_make_the_clock_catch_up_in_a_burst(qapp, clock, monkeypatch, fake_time):
+    monkeypatch.setenv(clock_mod.FORCE_HZ, "60")
+    spy = Spy()
+    clock.add(spy)
+    for _ in range(5):
+        fake_time.now += clock.interval / 1000
+        clock._tick()
+    fake_time.now += 2.0  # the machine stopped for two seconds
+    clock._tick()
+    assert clock.interval == 17  # not 1 ms until it has made up: a whole period from now
+    fake_time.now += 0.017
+    clock._tick()
+    assert len(spy.times) == 7
+
+
+def test_the_clock_makes_no_object_per_tick(qapp, clock, monkeypatch, fake_time):
+    monkeypatch.setenv(clock_mod.FORCE_HZ, "120")
+    widget = working()
+    widget.show()
+    timer, count = clock._timer, len(clock.findChildren(QTimer))
+    for _ in range(200):
+        fake_time.now += clock.interval / 1000
+        clock._tick()
+    assert clock._timer is timer and len(clock.findChildren(QTimer)) == count == 1
     widget.close()
 
 

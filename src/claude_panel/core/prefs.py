@@ -43,6 +43,22 @@ def startup_mode(data: dict) -> str:
     return mode
 
 
+PAUSE_CHOICES = (1, 5, 15, 60)  # minutes without use after which the resting orbs stop; 0 = never
+DEFAULT_PAUSE_MIN = 5
+
+
+def animation_pause_min(data: dict) -> int:
+    """Minutes without use after which the orbs at rest stop (`animation_pause_min`): one of `PAUSE_CHOICES`, 0 for
+    never, and `DEFAULT_PAUSE_MIN` for anything else (a missing, wrong or odd value, a bool, a float with decimals)."""
+    value = data.get("animation_pause_min", DEFAULT_PAUSE_MIN)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return DEFAULT_PAUSE_MIN
+    if isinstance(value, float) and not value.is_integer():  # 5.5, nan, inf
+        return DEFAULT_PAUSE_MIN
+    value = int(value)
+    return value if value == 0 or value in PAUSE_CHOICES else DEFAULT_PAUSE_MIN
+
+
 def save(data: dict, path: Path = PREFS_FILE) -> None:
     try:
         write_text_atomic(path, json.dumps(data))  # a crash while saving keeps the old preferences, not half a file

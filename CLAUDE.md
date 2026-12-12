@@ -113,16 +113,33 @@ grep y leer archivos enteros quedan como respaldo.
   reposo» (Ajustes › Ventana, `animate_idle` en `prefs.json`) o macOS tenga «Reducir movimiento» (`macos.reduce_motion`, que se relee
   al mostrar la ventana): entonces solo se mueven trabajando. **El icono de la barra de menús o de la bandeja es un solo fotograma,
   siempre quieto** (cada cambio del icono cuesta ~6 ms de CPU a AppKit: medido). **Toda animación de `ui/` va por el reloj común**
-  (`ui/components/animation_clock.py`): un solo `QTimer` preciso a la frecuencia real del monitor donde está la ventana
-  (`QScreen.refreshRate()`, mínimo 30 Hz, sin tope; se reajusta en `screenChanged` y `refreshRateChanged`), que solo corre mientras
-  algo animado es visible (con la ventana oculta, 0 timers). Lo animado toma su estado del **tiempo** del tick (`advance(now)`), nunca
+  (`ui/components/animation_clock.py`): un solo `QTimer` preciso, **con tope por suscriptor** (`max_hz`; Diego lo aprobó el 2026-12-11 y
+  sustituye a su regla anterior de «los Hz del monitor, sin tope», porque cada fotograma entregado cuesta también en WindowServer):
+  60 por defecto (orbes trabajando, escritura, brillo del texto de actividad), 30 el orbe en reposo y hasta 120 el scroll suave y
+  `fade_in`, que duran un instante. El ritmo real es la frecuencia del monitor donde está la ventana (`QScreen.refreshRate()`; se
+  reajusta en `screenChanged` y `refreshRateChanged`) dividida por el menor entero que no pase del tope (120→60, 144→48, 165→55,
+  240→60; en reposo 120→30), salvo un monitor de hasta 75 Hz, que va a sus Hz; mínimo `MIN_HZ` (`animation_hz`). El reloj corre al
+  ritmo más alto que pida alguien en ese momento y los de ritmo menor se saltan los ticks que no les tocan (un solo flush por tick);
+  al acabar un scroll baja. El `QTimer` solo entiende ms enteros, así que el siguiente tick se calcula desde una hora límite que avanza
+  un periodo exacto (la cadencia media es la pedida, ±1 %) y no se crea ningún objeto por tick. Solo corre mientras algo animado es
+  visible (con la ventana oculta, 0 timers). Lo animado toma su estado del **tiempo** del tick (`advance(now)`), nunca
   del número de ticks; los orbes devuelven cuántos píxeles van atrasados y el reloj los repinta (solo su rectángulo, `update(rect)`)
   cuando se vería distinto, todos a la vez. Lo demás (escritura de la respuesta, brillo del texto de actividad, entrada de los
   mensajes con `fade_in`, scroll suave con `SmoothScroll`) usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
   `QPropertyAnimation` ni `QVariantAnimation` para animar** (`tests/test_animation_clock.py` lo vigila). Los orbes se componen con
   capas pre-renderizadas una vez por tamaño y ratio (`theme/orb.orb_layers`, `paint_layers`: solo rotaciones, escala y opacidad por
-  fotograma); el orbe grande (`detail` < 1) se compone en un búfer menor y se escala una vez. La variable `CLAUDE_PANEL_FORCE_HZ` solo
-  sirve para medir con una frecuencia que el monitor no tiene. La sombra de la ventana es una imagen hecha una vez por tamaño
+  fotograma); el orbe grande (`detail` < 1) se compone en un búfer menor y se escala una vez. La variable `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor
+  (para medir con una frecuencia que no tiene); los topes se aplican encima. **Pausa por inactividad**
+  (`ui/components/idle_pause.py:IdlePause`, la crea la ventana): tras `animation_pause_min` minutos (Ajustes › Ventana › «Pausar
+  animaciones sin uso tras»: 1, 5, 15, 60; 0 = Nunca; 5 por defecto y con cualquier valor guardado que no sea válido) sin interacción
+  con la ventana y sin turno en curso, los orbes en reposo frenan en ~0,6 s y quedan quietos en su fase (`Orb.set_paused`: salen del
+  reloj, que se queda sin timer: 0 fps); reanudan al instante, acelerando desde esa fase, con cualquier interacción, algo del agente,
+  un turno nuevo o al mostrar la ventana. **Con el agente trabajando (`composer.busy`, también esperando un permiso) nunca hay
+  pausa**; la cuenta empieza al terminar el turno. Es **un solo `QTimer` de disparo único**, que el ratón nunca reinicia: la
+  interacción solo guarda la hora (`note()`) y, al vencer, se rearma lo que falte. La detección es un filtro de eventos en Python sobre
+  `QApplication`, puesto solo con la ventana visible (+0,25 µs por evento: medido); un ratón quieto, o los movimientos que Qt se
+  inventa bajo él, no cuentan. Si el reposo ya no se mueve (el ajuste apagado, «Reducir movimiento») no hay timer ni filtro: la pausa no
+  cambia nada (`MainWindow._apply_motion` se lo dice). Si cambias qué cuenta como uso, corre `tests/test_idle_pause.py`. La sombra de la ventana es una imagen hecha una vez por tamaño
   (`ui/components/card_shadow.py`); **no pongas un `QGraphicsEffect` sobre la tarjeta**: re-renderiza y desenfoca toda la ventana en
   cada repintado de cualquier hijo. Los logos de
   los proveedores solo se ven en Ajustes › Proveedor (y el historial); la app no pinta uno en su cabecera ni en su bandeja.

@@ -54,6 +54,7 @@ class ChatView(QScrollArea):
         self._welcome: Welcome | None = None
         self._user_messages: list[UserMessage] = []
         self._idle_motion = True  # the calm motion of the orbs at rest (the setting and «Reducir movimiento»)
+        self._paused = False  # the orbs at rest stopped by a while without use (see ui/components/idle_pause.py)
         self._signature: Orb | None = None  # the small orb under the last answer (at most one)
 
     # ------------------------------------------------------------ building blocks
@@ -78,6 +79,7 @@ class ChatView(QScrollArea):
         # its timer runs only while it is visible (the window shown) and the calm motion is allowed
         self._signature = Orb(SIGNATURE_SIZE, rest_period_s=SIGNATURE_PERIOD_S)
         self._signature.set_idle_motion(self._idle_motion)
+        self._signature.set_paused(self._paused)
         self._list.insertWidget(self._list.count() - 1, self._signature, 0, Qt.AlignLeft)
         no_window_drag(self._signature)
 
@@ -115,9 +117,17 @@ class ChatView(QScrollArea):
             if widget is not None:
                 widget.set_idle_motion(enabled)
 
+    def set_paused(self, paused: bool) -> None:
+        """A while without use: the orbs of the chat (welcome and signature) stop, and start again where they were."""
+        self._paused = paused
+        for widget in (self._signature, self._welcome and self._welcome.orb):
+            if widget is not None:
+                widget.set_paused(paused)
+
     def show_welcome(self, sees_images: bool = True, reason: str = ""):
         self._welcome = Welcome(sees_images, reason)
         self._welcome.orb.set_idle_motion(self._idle_motion)
+        self._welcome.orb.set_paused(self._paused)
         self.add(self._welcome)
 
     def update_welcome(self, sees_images: bool, reason: str = "") -> None:

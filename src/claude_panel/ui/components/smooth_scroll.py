@@ -4,7 +4,7 @@ from PySide6.QtCore import QEvent, QObject
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from claude_panel.core import scrolling
-from claude_panel.ui.components.animation_clock import Tween
+from claude_panel.ui.components.animation_clock import BRIEF_HZ, Tween
 
 
 class SmoothScroll(QObject):
@@ -35,6 +35,7 @@ class SmoothScroll(QObject):
             scrolling.DURATION_MS / 1000,
             lambda progress: self._bar.setValue(round(start + (target - start) * progress)),
             self._done,
+            max_hz=BRIEF_HZ,  # a scroll lasts a quarter of a second: worth the fluidity, and the clock goes down after
         )
         self._tween.start()
         return True

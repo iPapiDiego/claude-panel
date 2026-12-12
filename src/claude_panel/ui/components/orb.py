@@ -4,7 +4,9 @@ An orb moves *working* (`set_active(True)`: the AI works, the pace of `period_s`
 and `set_idle_motion(True)`: a slow, calm turn). Without `rest_period_s` it is still at rest.
 
 It has no timer: while it moves and is visible it is on the common clock of the interface
-(`ui/components/animation_clock.py`, at the refresh rate of the monitor) and takes its phase from the time. A
+(`ui/components/animation_clock.py`, 60 Hz at most working and 30 at rest) and takes its phase from the time. After a
+while without use the window asks the resting orbs to stop (`set_paused`): they slow down in `RAMP_S` and stay still in
+the phase they were in (off the clock), and they start again from that phase, speeding up, when it asks. A
 frame is only composed from the layers drawn once (`theme/orb.paint_layers`) and only the rectangle of the orb is
 repainted. A big orb (`detail` < 1) is composed in a smaller buffer and scaled up once: its clouds are soft, and the
 frame costs a fraction.
@@ -18,8 +20,9 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from claude_panel.theme import orb
-from claude_panel.ui.components.animation_clock import animation_clock
+from claude_panel.ui.components.animation_clock import DEFAULT_HZ, REST_HZ, animation_clock
 
+RAMP_S = 0.6  # what an orb takes to slow down to a stop, and to speed up again
 SMALL = 32  # up to this size the simplified orb is drawn (it reads at 18 px; the full one would blur)
 
 
@@ -49,6 +52,11 @@ class Orb(QWidget):
         self._painted = orb.REST_PHASE  # the phase on screen
         self._started = 0.0
         self._pace = period_s  # the period the phase is computed with now
+        # Pause by inactivity: the speed goes from `_s0` to `_s1` (1 = the pace, 0 = still) in `RAMP_S` from `_t0`;
+        # `_lost` are the seconds of motion it has not made until `_t0`. The phase is where (time - lost) puts it.
+        self._paused = False
+        self._frozen = False  # slowed to a stop and off the clock
+        self._t0, self._s0, self._s1, self._lost = 0.0, 1.0, 1.0, 0.0
         # A big orb is composed in a smaller buffer: a move of less than one pixel of it shows nothing, so it is not
         # painted (a flush of the window costs the same whatever the size of what changed: the count is what matters).
         # The clock compares the pixels behind with one threshold: this weighs them for the orb.
@@ -75,6 +83,20 @@ class Orb(QWidget):
         return self._animated and (self._active or self.idle_motion)
 
     @property
+    def max_hz(self) -> float:
+        """The cap the clock gives it: the calm pace alone (at rest) needs less than the working one."""
+        return DEFAULT_HZ if self._active else REST_HZ
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @property
+    def frozen(self) -> bool:
+        """It has slowed down to a stop and is off the clock (see `set_paused`)."""
+        return self._frozen
+
+    @property
     def running(self) -> bool:
         """It is on the clock: it only is while the orb moves and is visible."""
         return animation_clock().has(self)
@@ -99,19 +121,52 @@ class Orb(QWidget):
         self._idle_motion = enabled
         self._settle()
 
+    def set_paused(self, paused: bool) -> None:
+        """Stop (slowing down) or start again (speeding up) the *resting* orb, from the phase it is in. An orb that
+        works never stops: the pause waits for it."""
+        paused = bool(paused)
+        if paused != self._paused:
+            self._paused = paused
+            self._aim()
+
     def _settle(self) -> None:
         if not self.moving:  # nothing to do any more: back to the still picture
             self._phase = self._painted = orb.REST_PHASE
+            self._frozen = False
+            self._s0 = self._s1 = 1.0
             self.update()
+        self._aim()
+
+    def _aim(self) -> None:
+        """Where the speed is going: still if it is paused and not working, the pace otherwise."""
+        target = 0.0 if self._paused and not self._active else 1.0
+        if target != self._s1:
+            now = time.monotonic()
+            self._lost, self._s0 = self._lost_at(now), self._speed_at(now)
+            self._t0, self._s1 = now, target
+            self._frozen = self._frozen and target == 0.0
         self._sync()
+
+    def _speed_at(self, now: float) -> float:
+        progress = min(1.0, max(0.0, (now - self._t0) / RAMP_S))
+        return self._s0 + (self._s1 - self._s0) * progress
+
+    def _lost_at(self, now: float) -> float:
+        """The seconds of motion the slowing down has taken until `now` (the integral of 1 - speed)."""
+        elapsed = max(0.0, now - self._t0)
+        if elapsed <= RAMP_S:
+            return self._lost + elapsed * (1 - self._s0) - (self._s1 - self._s0) * elapsed * elapsed / (2 * RAMP_S)
+        return self._lost + RAMP_S * (1 - (self._s0 + self._s1) / 2) + (1 - self._s1) * (elapsed - RAMP_S)
 
     def _sync(self) -> None:
         clock = animation_clock()
-        if self.moving and self.isVisible():
+        if self.moving and self.isVisible() and not self._frozen:
             period = self._period if self._active else self._rest_period
             if period != self._pace or not clock.has(self):
+                now = time.monotonic()
+                self._s0, self._t0, self._lost = self._speed_at(now), now, 0.0  # the ramp goes on from here
                 self._pace = period
-                self._started = time.monotonic() - self._phase * period  # continue from where it was
+                self._started = now - self._phase * period  # continue from where it was
             clock.add(self)
         else:
             clock.remove(self)
@@ -121,7 +176,13 @@ class Orb(QWidget):
         device pixels the picture on screen is behind (the clouds turn up to 3 times per loop): the clock repaints the
         orb when that is a visible amount, so an orb of 20 px turning slowly is not painted at every tick of a 240 Hz
         screen."""
-        self._phase = ((now - self._started) / self._pace) % 1.0
+        self._phase = ((now - self._started - self._lost_at(now)) / self._pace) % 1.0
+        if self._s1 == 0.0 and now - self._t0 >= RAMP_S:  # it has stopped: still in this phase, and off the clock
+            self._frozen = True
+            self._painted = self._phase
+            self.update(self.rect())
+            animation_clock().remove(self)
+            return 0.0
         gap = abs(self._phase - self._painted)
         return min(gap, 1.0 - gap) * self._pixels_per_phase() * self._weight
 

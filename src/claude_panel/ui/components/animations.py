@@ -2,7 +2,7 @@
 
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
-from claude_panel.ui.components.animation_clock import Tween
+from claude_panel.ui.components.animation_clock import BRIEF_HZ, Tween
 
 FADE_MS = 260
 SLIDE_PX = 14
@@ -24,6 +24,6 @@ def fade_in(widget: QWidget, duration: int = FADE_MS, slide: int = SLIDE_PX) -> 
                 margins.left(), margins.top() + round(slide * (1 - progress)), margins.right(), margins.bottom()
             )
 
-    tween = Tween(widget, duration / 1000, update, lambda: widget.setGraphicsEffect(None))
+    tween = Tween(widget, duration / 1000, update, lambda: widget.setGraphicsEffect(None), max_hz=BRIEF_HZ)
     tween.start()
     return tween

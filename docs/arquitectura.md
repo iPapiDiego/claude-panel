@@ -263,14 +263,39 @@ flowchart LR
   bandeja. La ventana lo conecta al estado que ya existía: `MainWindow.set_busy(True/False)` acelera o calma el orbe de la cabecera (la
   bandeja no cambia: es un solo fotograma, siempre quieto), y `MainWindow._apply_motion` reparte «movimiento en reposo sí/no» (ajuste
   `animate_idle` y `macos.reduce_motion()`) a la cabecera y el chat (bienvenida y firma).
-  **Reloj común** (`ui/components/animation_clock.py`): **toda** animación propia de `ui/` va por un solo `QTimer` preciso a la frecuencia
-  real del monitor de la ventana (`QScreen.refreshRate()`, mínimo 30 Hz y **sin tope**: 60, 120, 144, 240…; se reajusta en `screenChanged` y
-  `refreshRateChanged`), que solo corre mientras algo animado es visible. Lo animado implementa `advance(now)` y toma su estado del
+  **Reloj común** (`ui/components/animation_clock.py`): **toda** animación propia de `ui/` va por un solo `QTimer` preciso, **con tope por
+  suscriptor** (`max_hz`): 60 por defecto (orbes trabajando, escritura de la respuesta, brillo del texto de actividad), 30 el `Orb` en
+  reposo (`Orb.max_hz`: solo `idle_motion`, sin `set_active`) y hasta 120 el scroll suave y `fade_in` (`Tween(max_hz=BRIEF_HZ)`), que duran
+  un instante. El ritmo de un suscriptor es la frecuencia del monitor de la ventana (`QScreen.refreshRate()`; se reajusta en `screenChanged`
+  y `refreshRateChanged`) dividida por el menor entero que no pase de su tope (`animation_hz`: 120→60, 240→60, 144→48, 165→55; en reposo
+  60→30 y 120→30), con una excepción: un monitor de hasta 75 Hz (1,25 veces el tope) va a sus Hz, porque 75 / 2 = 37,5 se vería peor; nunca
+  menos de `MIN_HZ` (30). El reloj corre al ritmo **más alto que pida alguien en ese momento** y los de ritmo menor se saltan los ticks que
+  no les tocan (cada uno tiene su próxima hora debida; así caen en los mismos ticks y hay un solo flush por tick); al acabar un scroll, el
+  reloj baja solo. Un `QTimer` solo conoce ms enteros (60 Hz serían 17 ms = 58,8 Hz): en cada tick el siguiente se calcula desde una hora
+  límite que avanza un periodo exacto, así que el intervalo alterna (16 y 17 ms) y la cadencia media es la pedida (±1 %, probado con
+  tiempo simulado); si la máquina se queda parada más de un periodo, vuelve a empezar desde ahora en lugar de recuperar los ticks de golpe.
+  No se crea ningún objeto por tick. Solo corre mientras algo animado es visible. Lo animado implementa `advance(now)` y toma su estado del
   **tiempo** (`time.monotonic()`), no del número de ticks: la velocidad es la misma a cualquier frecuencia y no hay deriva. Los orbes
   devuelven cuántos píxeles van atrasados y el reloj repinta, todos a la vez y solo su rectángulo, cuando se vería distinto; la escritura
   de la respuesta (`ClaudeReply`, un paso por cada 30 ms que debe el tiempo; el Markdown se parte en unidades con `core/streaming.py`: las ya asentadas se renderizan una vez y solo la abierta en cada paso, sin marcas sueltas, para que lo escrito no se mueva ni la altura baje; las respuestas no se deslizan al entrar, solo aparecen), el brillo del texto de actividad (se redibuja cada medio
   carácter), la entrada de los mensajes (`animations.fade_in`) y el scroll suave (`SmoothScroll`) usan `Tween` o se suscriben igual. Con
-  la ventana oculta, no hay timers. `CLAUDE_PANEL_FORCE_HZ` solo sirve para medir con una frecuencia que el monitor no tiene.
+  la ventana oculta, no hay timers. `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor para medir (los topes se aplican encima).
+  **Pausa por inactividad** (`ui/components/idle_pause.py:IdlePause`, hija de `MainWindow`; la preferencia es `animation_pause_min`, leída con
+  `core/prefs.animation_pause_min`: 1, 5, 15, 60 o 0 = Nunca, 5 por defecto y con un valor que no sea válido). Tras ese tiempo sin
+  interacción y sin turno en curso, `MainWindow._pause_orbs(True)` pide a los orbes en reposo (cabecera, bienvenida y firma;
+  `Header.set_paused`, `ChatView.set_paused`, `Orb.set_paused`) que frenen: la velocidad baja de 1 a 0 en `RAMP_S` = 0,6 s (la fase es
+  `(tiempo − tiempo perdido) / periodo`, con el tiempo perdido integrado exactamente, así que no hay salto a `REST_PHASE` ni al parar ni al
+  reanudar) y el orbe sale del reloj: con todos quietos el reloj se queda sin timer (0 fps). Reanudan al instante, acelerando desde esa
+  fase, con una interacción, algo del agente (`text_delta`, `activity`, `tool_used`, `permission_requested`, `finished`, `warning`), un turno
+  nuevo (`set_busy(True)`) o al mostrar la ventana. Un orbe que trabaja no se pausa nunca (`set_active(True)` pide velocidad 1) y el
+  `composer.busy` (también esperando un permiso) para el temporizador: la cuenta empieza al terminar el turno. Es **un solo `QTimer` de
+  disparo único** creado con la ventana, que el ratón no reinicia: cada interacción solo guarda la hora (`IdlePause.note`) y, al vencer,
+  el temporizador se rearma por lo que falte. Con la ventana oculta no hay timer ni filtro. Si el reposo no se mueve (`animate_idle`
+  apagado, «Reducir movimiento» o «Nunca») no hay ninguno de los dos y la pausa no cambia nada. **Qué cuenta como uso:** un filtro de
+  eventos en Python sobre `QApplication` (`USE_EVENTS`: clics, rueda, teclas, arrastre, táctil, lápiz, activar ventana o app; el ratón solo si
+  llega a un sitio **nuevo**, así un ratón quieto o los movimientos que Qt inventa bajo él no cuentan; `Enter` solo en la ventana). Coste
+  medido: +0,25 µs por evento (+0,5 µs un movimiento del ratón) y unos 350–700 eventos por segundo mientras algo se anima: menos del
+  0,02 % de un núcleo; sin animación, casi ningún evento.
   **Rendimiento (medido en macOS con la app real, 120 Hz):** cada cambio del icono de la barra de menús cuesta ~6 ms de CPU de la app, sea
   cual sea el tamaño de la imagen (AppKit redibuja el elemento), así que es un solo fotograma quieto. En la ventana, lo que cuesta no es
   dibujar el orbe (0,3 ms con capas pre-renderizadas) sino **cada vaciado (`flush`) de la ventana**, de ~1,5 a 2 ms de CPU sea cual sea el

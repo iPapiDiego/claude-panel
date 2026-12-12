@@ -62,6 +62,7 @@ from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.bypass_dialog import BypassDialog
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.header import Header
+from claude_panel.ui.components.idle_pause import IdlePause
 from claude_panel.ui.components.login_card import LoginCard
 from claude_panel.ui.components.login_section import LoginSection
 from claude_panel.ui.components.memory_section import MemorySection
@@ -118,6 +119,8 @@ class MainWindow(QWidget):
         self.setMouseTracking(True)
         self.setMinimumSize(window_size.MIN_WIDTH + 2 * SHADOW, window_size.SMALLEST_HEIGHT + 2 * SHADOW)
         self.prefs = prefs.load()
+        # After a while without use the orbs at rest stop (ui/components/idle_pause.py); one timer for the whole window
+        self.idle_pause = IdlePause(self, self._pause_orbs, lambda: self.composer.busy)
         # The app picks its size (Ajustes > Ventana). It is docked top-right by scripts/toggle.sh
         # (KWin) on Linux and by `_place` on macOS.
         self._width_key = self.prefs.get("window_width", window_size.DEFAULT_WIDTH)
@@ -268,6 +271,8 @@ class MainWindow(QWidget):
         self.settings.auto_read_only_changed.connect(self._set_auto_read_only)
         self.settings.animate_idle.setChecked(self.prefs.get("animate_idle", True) is not False)
         self.settings.animate_idle_changed.connect(self._set_animate_idle)
+        self.settings.set_animation_pause(prefs.animation_pause_min(self.prefs))
+        self.settings.animation_pause_changed.connect(self._set_animation_pause)
         self._apply_motion()
         self.settings.screen_settings_requested.connect(self._open_screen_settings)
         if config.PLATFORM == "macos":
@@ -721,6 +726,8 @@ class MainWindow(QWidget):
         b = self._bridge
         b.ready.connect(lambda: None if self.composer.busy else self.set_status("listo", GREEN))
         b.turn_started.connect(self.chat.finish_reply)
+        for signal in (b.text_delta, b.activity, b.tool_used, b.permission_requested, b.finished, b.warning):
+            signal.connect(self.idle_pause.note)  # something from the agent is use: the orbs at rest start again
         b.text_delta.connect(self._on_delta)
         b.activity.connect(self._on_activity)
         b.turn_started.connect(lambda: self.activity.show_activity("Pensando") if self.composer.busy else None)
@@ -763,6 +770,7 @@ class MainWindow(QWidget):
     def set_busy(self, busy: bool) -> None:
         self.composer.set_busy(busy)
         self.header.set_working(busy)  # the orbs of the window turn quickly while the AI works (the tray one is still)
+        self.idle_pause.turn(busy)  # working, the orbs do not stop; the count of the rest starts when it ends
         self.header.history.setEnabled(not busy)
         self.header.settings.setEnabled(not busy or self.header.settings.isChecked())  # never trapped there
         if busy:  # the elapsed time of a long step is only shown while something is being answered
@@ -989,6 +997,16 @@ class MainWindow(QWidget):
         calm = self.prefs.get("animate_idle", True) is not False and not (mac and macos.reduce_motion())
         self.header.set_idle_motion(calm)
         self.chat.set_idle_motion(calm)
+        self.idle_pause.configure(prefs.animation_pause_min(self.prefs), calm)  # no motion at rest: nothing to pause
+
+    def _set_animation_pause(self, minutes: int) -> None:
+        self._save_pref("animation_pause_min", minutes)
+        self._apply_motion()
+
+    def _pause_orbs(self, paused: bool) -> None:
+        """A while without use, or the use that ends it: the orbs at rest stop slowly, or start where they were."""
+        self.header.set_paused(paused)
+        self.chat.set_paused(paused)
 
     def _set_companion(self, on: bool) -> None:
         self._save_pref("companion", on)
@@ -1353,12 +1371,17 @@ class MainWindow(QWidget):
         if config.PLATFORM == "macos":  # here: Qt may recreate the native window
             macos.own_the_edges(int(self.winId()))
             self._apply_motion()  # «Reducir movimiento» may have changed since the last time
+        self.idle_pause.shown()
         if not self._claude_started:  # a hidden start (at login) runs no CLI until here
             self._claude_started = True
             self._check_account()
             QTimer.singleShot(FIRST_PAINT_MS, self._restore_last_chat)
 
     # ------------------------------------------------------------ keys / close
+    def hideEvent(self, e):
+        self.idle_pause.hidden()
+        super().hideEvent(e)
+
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape and self.composer.busy:
             self.stop()

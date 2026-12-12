@@ -24,6 +24,8 @@ from claude_panel.ui.components.smooth_scroll import SmoothScroll
 from claude_panel.ui.components.wrap_check import WrapCheckBox
 from claude_panel.ui.helpers import AccentIcon
 
+PAUSE_LABELS = ((1, "1 min"), (5, "5 min"), (15, "15 min"), (60, "1 hora"), (0, "Nunca"))
+
 _MCP_STATES = {
     "connected": ("conectado", GREEN),
     "needs-auth": ("falta autorizar", YELLOW),
@@ -54,6 +56,7 @@ class SettingsView(QWidget):
     typing_setup_requested = Signal()  # Linux only
     window_size_changed = Signal(str, str)  # (width key, height mode)
     animate_idle_changed = Signal(bool)
+    animation_pause_changed = Signal(int)  # minutes without use before the orbs at rest stop; 0 = never
 
     def __init__(self):
         super().__init__()
@@ -223,7 +226,39 @@ class SettingsView(QWidget):
         motion.setObjectName("muted")
         motion.setWordWrap(True)
         col.addWidget(motion)
+        self.pause_label = QLabel("Pausar animaciones sin uso tras")
+        col.addWidget(self.pause_label)
+        self.pause_combo = ElidedCombo()
+        self.pause_combo.setObjectName("setting")
+        self.pause_combo.setCursor(Qt.PointingHandCursor)
+        for minutes, label in PAUSE_LABELS:
+            self.pause_combo.addItem(label, minutes)
+        self.pause_combo.currentIndexChanged.connect(self._pause_changed)
+        col.addWidget(self.pause_combo)
+        self.pause_note = QLabel(
+            "Sin tocar la ventana, los orbes de reposo frenan y se quedan quietos; vuelven al usarla o cuando "
+            "Estrela trabaja. Con un turno en curso nunca se pausan."
+        )
+        self.pause_note.setObjectName("muted")
+        self.pause_note.setWordWrap(True)
+        col.addWidget(self.pause_note)
+        self.animate_idle.toggled.connect(self._update_pause_enabled)
+        self._update_pause_enabled(self.animate_idle.isChecked())
         return section
+
+    def set_animation_pause(self, minutes: int) -> None:
+        """Show the saved value (without announcing it): one of the list, «Nunca» for 0."""
+        self.pause_combo.blockSignals(True)
+        self.pause_combo.setCurrentIndex(max(0, self.pause_combo.findData(minutes)))
+        self.pause_combo.blockSignals(False)
+
+    def _pause_changed(self) -> None:
+        self.animation_pause_changed.emit(self.pause_combo.currentData())
+
+    def _update_pause_enabled(self, animated: bool) -> None:
+        """Without the calm motion of the orbs there is nothing to pause."""
+        for widget in (self.pause_label, self.pause_combo):
+            widget.setEnabled(bool(animated))
 
     def set_window_size(self, width: str, height: str) -> None:
         for combo, value in ((self.width_combo, width), (self.height_combo, height)):

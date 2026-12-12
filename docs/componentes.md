@@ -126,6 +126,7 @@ sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, 
 ## `theme/`
 
 - `palette.py`: colores, `SHADOW`, `RADIUS` y `level_color`. El acento es fijo, el violeta de Estrela: `ACCENT` (y `ORB_MAGENTA`, `ORB_CYAN`, `ORB_BLUE`, `ORB_VIOLET`, `ORB_ICE` para el orbe), `accent_fill()`, `accent_hover()`, `accent_off()`, `on_accent()`, `contrast()`, `mix()` y `DISABLED`.
+- `idle_pause.py`: `IdlePause`, la pausa por inactividad de los orbes en reposo (un solo `QTimer` de disparo único, filtro de eventos sobre `QApplication` solo con la ventana visible; ver `docs/arquitectura.md`). `animation_clock.py` da a cada suscriptor su tope (`max_hz`: 60, 30 el orbe en reposo, 120 un instante).
 - `orb.py`: el orbe de Estrela dibujado con `QPainter` (sin QtWidgets): `paint_orb(painter, rect, phase, simplified)`, `render(size, phase, simplified)`, `orb_layers(side, ratio, simplified, detail)` / `paint_layers(painter, rect, layers, phase)` (capas pre-renderizadas una vez por tamaño y ratio, compuestas con rotaciones y opacidad) y `tray_rest(size)` (el fotograma quieto de la bandeja). El widget es `ui/components/orb.py:Orb(size, animated, period_s, rest_period_s, detail)` con `set_active(bool)`; no tiene timer: va por el reloj común (`ui/components/animation_clock.py`) solo si se mueve y es visible.
 - `fonts.py`: fuentes del sistema. `load()` lee la fuente general y la monoespaciada de Plasma
   (Preferencias del sistema > Fuentes). En macOS Qt da familias privadas (`.AppleSystemUIFont`): `usable_family()` las

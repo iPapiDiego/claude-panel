@@ -81,6 +81,10 @@ class Header(QFrame):
     def set_idle_motion(self, enabled: bool) -> None:
         self.orb.set_idle_motion(enabled)
 
+    def set_paused(self, paused: bool) -> None:
+        """Stop the orb (slowing down) after a while without use, and start it again where it was."""
+        self.orb.set_paused(paused)
+
     def set_vision(self, sees: bool, reason: str = "") -> None:
         """The eye takes screenshots: off, crossed out and dim, with the reason, when the model does not see images."""
         self._eye_available = sees

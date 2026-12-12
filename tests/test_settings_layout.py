@@ -185,6 +185,21 @@ def test_the_size_combos_fill_the_row_and_show_their_text_whole_or_elided_with_t
     assert settings.width_combo.currentText() == "Compacto (420 px)" and not settings.width_combo.is_elided()
 
 
+def test_the_pause_setting_sits_under_the_animation_one_and_fits_the_row_with_its_items_whole(settings):
+    body = settings._scroll.widget()
+    combo, check = settings.pause_combo, settings.animate_idle
+    assert isinstance(combo, ElidedCombo) and combo.isVisibleTo(body)
+    assert combo.mapTo(body, combo.rect().topLeft()).y() > check.mapTo(body, check.rect().topLeft()).y()  # under it
+    row = combo.parentWidget().width()
+    assert combo.width() >= 0.95 * (row - 2 * 14)  # as wide as the card lets it: nothing is cut at 420 px
+    for index in range(combo.count()):
+        combo.setCurrentIndex(index)
+        settle()
+        assert not combo.is_elided(), combo.currentText()
+    assert settings.pause_label.fontMetrics().horizontalAdvance(settings.pause_label.text()) <= row - 2 * 14
+    assert_page_fits(settings, "the pause setting")
+
+
 def test_every_item_of_the_open_list_is_whole(settings):
     combo = settings.height_combo
     combo.showPopup()

@@ -91,3 +91,47 @@ Igual que arriba (T3), con `scripts/ci-local.sh` al final.
 - [x] T8 (una sola fila de herramientas en el indicador; firma animada tras la respuesta) · [x] T9/T10 (bandeja estática; reloj de animación común a la frecuencia del monitor, sin tope; sombra de la ventana cacheada) · [x] pruebas (ci-local.sh: 4192 passed, 1 skipped).
 - Mediciones a 120 Hz, ventana visible: chat en reposo 2,5 % CPU, bienvenida 6,0 %, trabajando 13,9 %, oculta 0 %. Pendiente: Diego decide si se aplica el ahorro (bienvenida respira lento tras unos segundos; texto a 60 Hz mientras trabaja).
 - [x] T6 (textos del asistente → Estrela; centro difuso del orbe de la bandeja) · [x] T7 (líneas de herramientas solo durante el turno) · [x] pruebas (ci-local.sh: 4124 passed, 1 skipped).
+
+---
+
+# Plan · Orbe de Estrela dibujado por la GPU y casi 0 en reposo
+
+## Contexto
+Hoy los orbes animados (cabecera, fila «Ejecutando…», firma y bienvenida) se dibujan con la CPU (Qt Widgets/QPainter) a la frecuencia del monitor. Medido en la Mac de Diego (M5, 120 Hz, ventana visible): chat en reposo ~2,5 % de CPU, bienvenida ~6 %, trabajando ~14 %; oculta 0 %; memoria ~160 MB. Diego quiere que, como las apps nativas, la animación la haga la GPU, que en reposo consuma muy poco y que la GPU se libere cuando no se usa, en macOS y Linux. Lo último que pasó (ci-local.sh): 4223 passed, ruff limpio. Todo está sin commit en `main`; la rama `version-1.0.0` tiene la versión anterior.
+
+## Paso 0 · Punto de guardado (antes de tocar nada)
+Commits en `main` del estado actual, que ya pasa las pruebas (Conventional Commits, uno por tema; antes, `detect_changes()`): 1) nombre Estrela e icono de instalación, 2) orbe y colores de Estrela, 3) chat (fila única, firma, sin notas de permisos, sin hueco, escritura estable), 4) rendimiento (reloj común, sombra sin QObject, arreglo del SIGSEGV), 5) docs/PLAN. Si el prototipo no convence, se vuelve aquí.
+
+## Paso 1 · Prototipo: el orbe grande de la bienvenida con Qt Quick
+- Nuevo `ui/components/gpu_orb.py`: el orbe como escena de Qt Quick (QML en línea, sin archivos sueltos), dentro de la ventana con `QQuickWidget` (o `QWidget.createWindowContainer` de un `QQuickWindow` si mide mejor). Las capas (nubes, halo y núcleo) son las mismas imágenes que ya hace `theme/orb.py:orb_layers`, pasadas una vez como texturas. La animación es de Qt Quick (`RotationAnimator`/`OpacityAnimator`, que corren en el hilo de render, sincronizados con la pantalla), sin QTimer de Python ni repintado de la ventana.
+- Misma API que `ui/components/orb.py:Orb` (`set_active`, `set_idle_motion`, tamaño, periodos), para cambiarlo sin tocar a quien lo usa (`ui/views/welcome.py`).
+- **Fallback:** si Qt Quick no está o no hay aceleración (máquina virtual, `QSGRendererInterface` en software, error al crear la escena), se usa el `Orb` actual. Nunca debe romper el arranque.
+- **Medir en la Mac** (script en el scratchpad, app real, 60 s, `top -stats cpu,power`, `footprint`/`vmmap --summary` y % GPU con `ioreg`/powermetrics si hace falta): bienvenida visible a 120 Hz, en pausa y oculta; comparar con lo actual.
+- **Criterio para seguir:** CPU de la bienvenida visible ≤ 1,5 % y memoria extra ≤ 50 MB. Si no se cumple, se descarta Qt Quick y se pasa al Paso 3 con el orbe actual.
+
+## Paso 2 · Extender a todos los orbes (solo si el Paso 1 cumple)
+Cabecera (`ui/components/header.py`), fila de actividad (`ui/components/activity.py`), firma (`ui/views/chat_view.py`): mismo `GpuOrb`. El brillo del texto y la escritura siguen en el reloj común (`ui/components/animation_clock.py`). La bandeja sigue estática.
+
+## Paso 3 · Reposo casi 0 y GPU liberada
+- **Pausa por inactividad:** si pasan N minutos sin interacción con la ventana (ratón encima, teclado, clic) y sin turno en curso, los orbes se paran suavemente (0 fps). Vuelven al instante al interactuar o al llegar algo del agente. Mientras el agente trabaja, siempre animados.
+- **Ajuste** en Ajustes › Ventana, junto a «Animar el icono en reposo»: «Pausar animaciones sin uso tras: 1 min · 5 min · 15 min · 1 hora · Nunca» (por defecto 5 min, en `prefs.json` como `animation_pause_min`). Se respetan también «Reducir movimiento» (`system/macos.py:reduce_motion`) y `animate_idle`.
+- **Liberar la GPU:** en pausa o con la ventana oculta, `QQuickWindow.setPersistentGraphics(False)` y `setPersistentSceneGraph(False)` más `releaseResources()`. Con más de 1 min oculta o en pausa, se destruye la escena de Qt Quick. Al volver, primero el orbe como imagen fija (`theme/orb.py:render`) y la escena entra con un fundido, sin retrasar el abrir de la ventana.
+- **Empaquetado:** quitar `QtQml` y `QtQuick` de `UNUSED` en `scripts/claude-panel.spec`, y medir cuánto crece el `.dmg`. En Linux, el instalador (`scripts/install/linux.sh`) comprueba `from PySide6 import QtQuick` y, si falta, avisa del paquete de Fedora (`python3-pyside6` / `qt6-qtdeclarative`); la app usa el fallback.
+
+## Archivos principales
+`ui/components/gpu_orb.py` (nuevo), `ui/components/orb.py`, `theme/orb.py` (reutilizar `orb_layers`, `render`), `ui/components/animation_clock.py`, `ui/views/welcome.py`, `ui/components/header.py`, `ui/components/activity.py`, `ui/views/chat_view.py`, `ui/views/settings_view.py`, `ui/window.py` (`_set_animate_idle`, pausa por inactividad), `scripts/claude-panel.spec`, `scripts/install/linux.sh`, `CLAUDE.md`/`docs/arquitectura.md` (regla de animación y GPU), tests nuevos `tests/test_gpu_orb.py` y `tests/test_idle_pause.py`.
+
+## Flujo (pipeline, sin GLM)
+Sonnet codifica cada paso. DeepSeek corre `ruff check`, `ruff format --check` y `scripts/ci-local.sh`. Opus revisa el diff, las capturas y las mediciones, y relanza la app para Diego. Ninguna medición se da por buena sin la app real.
+
+## Verificación
+- Pruebas: fallback sin Qt Quick; misma API que `Orb`; pausa tras N min y reanudación con la interacción o con el agente; animado siempre mientras trabaja; ajuste guardado; liberación de recursos (escena destruida tras 1 min oculta); 0 timers en pausa u oculta; `ci-local.sh` dos veces sin cierres (sigue lo aprendido en T13: no crear QObject dentro de slots o de paintEvent).
+- Mediciones en la Mac de Diego, tabla antes y después (CPU, % GPU, memoria): bienvenida visible, chat en reposo, trabajando, en pausa, oculta y oculta más de 1 min. Objetivos: en reposo visible ≤ 1 %, en pausa u oculta 0 %, memoria de vuelta a ~160 MB tras 1 min en pausa u oculta (± unos MB de caché del driver).
+- `scripts/build-dmg.sh`: el `.dmg` arranca, `--self-test` pasa y se anota el tamaño.
+- Linux: comandos para que Diego mida en Fedora (`nvidia-smi`/`radeontop`, `top`) y comprobación de que el fallback funciona sin Qt Quick.
+
+### Estado (GPU)
+- [x] Paso 0: commits c222597 (nombre e icono) y 2babfa0 (orbe, chat y animación).
+- [x] Paso 1: prototipo con Qt Quick medido (T14; Diego canceló la tanda antes de acabar). No cumple el criterio: con los mismos ~18 fps gasta menos CPU (2,8 % frente a 6,5 %), pero pasa del 1,5 % y suma 58 MB, y el coste de WindowServer es casi igual. No se integra.
+- [x] Paso 2: descartado con el paso 1.
+- [x] Paso 3 (T15; ci-local.sh dos veces: 4313 passed, 1 skipped; falta la revisión de Diego, y medir en Linux y en monitores de 144/240 Hz reales): pausa por inactividad y, por decisión de Diego (2026-12-11), tope de 60 fps en lugar de los Hz del monitor: 60 trabajando, 30 en reposo, hasta 120 el scroll y la entrada de mensajes, 0 en pausa u oculta.
