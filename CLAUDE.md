@@ -125,7 +125,8 @@ grep y leer archivos enteros quedan como respaldo.
   visible (con la ventana oculta, 0 timers). Lo animado toma su estado del **tiempo** del tick (`advance(now)`), nunca
   del número de ticks; los orbes devuelven cuántos píxeles van atrasados y el reloj los repinta (solo su rectángulo, `update(rect)`)
   cuando se vería distinto, todos a la vez. Lo demás (escritura de la respuesta, brillo del texto de actividad, entrada de los
-  mensajes con `fade_in`, scroll suave con `SmoothScroll`) usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
+  mensajes con `fade_in`, scroll suave con `SmoothScroll`, el vuelo de la ventana hacia su icono al cerrar, `ui/components/fly_away.py`,
+  que no se hace al capturar, al salir ni con «Reducir movimiento») usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
   `QPropertyAnimation` ni `QVariantAnimation` para animar** (`tests/test_animation_clock.py` lo vigila). Los orbes se componen con
   capas pre-renderizadas una vez por tamaño y ratio (`theme/orb.orb_layers`, `paint_layers`: solo rotaciones, escala y opacidad por
   fotograma); el orbe grande (`detail` < 1) se compone en un búfer menor y se escala una vez. La variable `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor

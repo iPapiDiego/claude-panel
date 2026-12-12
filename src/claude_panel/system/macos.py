@@ -268,6 +268,14 @@ def on_reopen(callback: Callable[[], None]) -> bool:
     return True
 
 
+def set_window_shadow(view: int, on: bool) -> None:
+    """The shadow macOS draws around the window of `view` (QWidget.winId()). It computes it from what is opaque in the
+    window and keeps it: with the picture of the window shrinking inside, its outline would stay behind."""
+    window = _send(view, "window")
+    if window:
+        _send(window, "setHasShadow:", None, ctypes.c_bool, on)
+
+
 def own_the_edges(view: int) -> None:
     """Give the app every click on its margin, which is where it is stretched by hand.
 

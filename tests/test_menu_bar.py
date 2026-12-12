@@ -8,6 +8,7 @@ import subprocess
 import sys
 import sysconfig
 import uuid
+from types import SimpleNamespace
 
 import pytest
 import shiboken6
@@ -19,6 +20,7 @@ from claude_panel import config
 from claude_panel.system import macos, single_instance
 from claude_panel.theme.palette import SHADOW
 from claude_panel.ui import window
+from claude_panel.ui.components import animation_clock
 from claude_panel.ui.components import tray as tray_mod
 from conftest import settle, wait_for
 
@@ -325,6 +327,8 @@ def make_window(qapp, monkeypatch):
 
     def make(platform="macos", prefs=None, can_post=False, started=None, tray=True, real_can_post=False):
         monkeypatch.setattr(config, "PLATFORM", platform)
+        # A clock of its own: an earlier test that faked the time may have left the shared one set hours ahead.
+        monkeypatch.setattr(animation_clock, "_clock", None)
         monkeypatch.setattr(window, "SAVE_DELAY_MS", 20)
         monkeypatch.setattr(window, "FIRST_PAINT_MS", 0)
         monkeypatch.setattr(window.prefs, "load", lambda: dict(prefs or {}))
@@ -339,6 +343,8 @@ def make_window(qapp, monkeypatch):
         monkeypatch.setattr(window.Tray, "available", staticmethod(lambda: tray))
         monkeypatch.setattr(window.macos, "activate_app", lambda: calls.append("activate"))
         monkeypatch.setattr(window.macos, "own_the_edges", lambda view: calls.append("edges"))
+        shadow = lambda view, on: calls.append(f"shadow {on}")  # noqa: E731 - there is no NSView behind winId() here
+        monkeypatch.setattr(window.macos, "set_window_shadow", shadow, raising=False)
         monkeypatch.setattr(window.macos, "hide_app", lambda: calls.append("hide app"), raising=False)
         monkeypatch.setattr(window.macos, "app_is_active", lambda: True, raising=False)
         monkeypatch.setattr(window.macos, "secondary_click", lambda: False)
@@ -437,6 +443,16 @@ def test_a_new_width_after_reopening_saves_the_new_spot(make_window):
     assert wait_for(lambda: make_window.saved.get("window_pos") == [main.x(), 100], 3)
 
 
+def fake_clock(monkeypatch, now: list) -> None:
+    """The window reads its time from `now`; only the window: the animations go on with the real one."""
+    monkeypatch.setattr(window, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+
+def landed(main) -> bool:
+    """Wait for the window to get to its icon (ui/components/fly_away.py); at once if it did not fly."""
+    return wait_for(lambda: not main.fly_away.running, 3)
+
+
 def test_toggle(make_window, monkeypatch):
     main = make_window()
     main.toggle_window()
@@ -446,7 +462,7 @@ def test_toggle(make_window, monkeypatch):
     assert main.isVisible()
     monkeypatch.setattr(main, "isActiveWindow", lambda: True)
     main.tray.toggle_requested.emit()
-    assert not main.isVisible()
+    assert landed(main) and not main.isVisible()
 
 
 def test_a_window_without_the_keyboard_is_focused_not_hidden(make_window, monkeypatch):
@@ -463,7 +479,7 @@ def test_a_window_without_the_keyboard_is_focused_not_hidden(make_window, monkey
 def test_the_click_that_takes_the_focus_still_hides(make_window, monkeypatch, ago, stays):
     # macOS 27: clicking the menu bar icon takes the keyboard away from the app, and only then tells us.
     clock = [100.0]
-    monkeypatch.setattr(window.time, "monotonic", lambda: clock[0])
+    fake_clock(monkeypatch, clock)
     main = make_window()
     main.show_window()
     monkeypatch.setattr(main, "isActiveWindow", lambda: False)
@@ -471,6 +487,7 @@ def test_the_click_that_takes_the_focus_still_hides(make_window, monkeypatch, ag
     clock[0] += ago  # a while ago: the user went to another app, bring the window back
     make_window.calls.clear()
     main.tray.toggle_requested.emit()
+    assert landed(main)
     assert main.isVisible() is stays and ("hide app" in make_window.calls) is not stays
 
 
@@ -485,7 +502,7 @@ def test_closing_only_hides(make_window, how):
     else:
         close = [s for s in main.findChildren(QShortcut) if s.key() == QKeySequence(QKeySequence.Close)]
         close[0].activated.emit()
-    assert not main.isVisible() and bridge.closed == 0
+    assert landed(main) and not main.isVisible() and bridge.closed == 0
 
 
 def test_quit_frees_the_cli_once(make_window):
@@ -529,7 +546,7 @@ def test_putting_the_window_away_gives_the_focus_back(make_window, monkeypatch, 
         main.header.close_button.click()
     else:
         [s for s in main.findChildren(QShortcut) if s.key() == QKeySequence(QKeySequence.Close)][0].activated.emit()
-    assert not main.isVisible() and make_window.calls.count("hide app") == 1
+    assert landed(main) and not main.isVisible() and make_window.calls.count("hide app") == 1
 
 
 def test_the_capture_does_not_hide_the_app(make_window, monkeypatch):
@@ -546,10 +563,10 @@ def test_linux_never_hides_the_app(make_window, monkeypatch):
     monkeypatch.setattr(main, "isActiveWindow", lambda: True)
     monkeypatch.setattr(window.macos, "app_is_active", lambda: False)  # not asked on Linux
     main.toggle_window()
-    assert main.isMinimized()
+    assert landed(main) and main.isMinimized()
     main.show()
     main.dismiss()
-    assert "hide app" not in make_window.calls
+    assert landed(main) and "hide app" not in make_window.calls
 
 
 def test_tray_menu_opens_and_starts_a_chat(make_window, monkeypatch):
@@ -662,7 +679,7 @@ def test_linux_the_x_puts_the_window_away_and_claude_keeps_running(make_window, 
     main._bridge = bridge = FakeBridge()
     main.show()
     main.header.close_button.click()
-    assert main.isMinimized() and bridge.closed == 0  # minimized: scripts/toggle.sh (Meta+C) finds it
+    assert landed(main) and main.isMinimized() and bridge.closed == 0  # minimized: scripts/toggle.sh (Meta+C) finds it
     assert "hide app" not in make_window.calls
 
 
@@ -670,13 +687,14 @@ def test_linux_the_icon_brings_the_window_back_through_kwin(make_window, kwin, m
     main = make_window("linux")
     main.show()
     main._put_away()
+    assert landed(main) and main.isMinimized()
     main.tray.toggle_requested.emit()
     assert not main.isMinimized()
     assert kwin and "w.minimized = false" in kwin[-1] and "workspace.activeWindow = w" in kwin[-1]
     assert "w.opacity = 1" in kwin[-1]
     monkeypatch.setattr(main, "isActiveWindow", lambda: True)
     main.tray.toggle_requested.emit()  # in front: put away
-    assert main.isMinimized()
+    assert landed(main) and main.isMinimized()
 
 
 def test_linux_menu_quit_quits(make_window, kwin):
@@ -853,7 +871,7 @@ def test_opening_the_app_again_toggles_the_window(run_main):
 
 def test_reopening_focuses_before_it_hides(make_window, monkeypatch):
     now = [100.0]
-    monkeypatch.setattr(window.time, "monotonic", lambda: now[0])
+    fake_clock(monkeypatch, now)
     main = make_window()
     main.reopen()  # hidden: show it
     assert main.isVisible()
@@ -865,7 +883,7 @@ def test_reopening_focuses_before_it_hides(make_window, monkeypatch):
     assert main.isVisible()  # it was behind: only brought to the front
     now[0] += 1
     main.reopen()
-    assert not main.isVisible()  # it was already in front: hide
+    assert landed(main) and not main.isVisible()  # it was already in front: hide
 
 
 cocoa_only = pytest.mark.skipif(sys.platform != "darwin", reason="needs Cocoa")

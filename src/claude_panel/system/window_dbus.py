@@ -19,7 +19,7 @@ INTERFACE = "io.github.claudepanel.Window"
 @ClassInfo({"D-Bus Interface": INTERFACE})
 class WindowDBus(QObject):
     position_changed = Signal(str)  # "x,y" as KWin sent it
-    command_requested = Signal(str)  # "new-chat", "settings" or "quit": the KDE icon menu (scripts/toggle.sh)
+    command_requested = Signal(str)  # "new-chat", "settings", "quit" (the KDE icon menu) or "put-away" (toggle.sh)
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -37,6 +37,12 @@ class WindowDBus(QObject):
     @Slot(str)
     def Command(self, name: str) -> None:  # noqa: N802
         self.command_requested.emit(name)
+
+    @Slot(result=bool)
+    def CanPutAway(self) -> bool:  # noqa: N802
+        """toggle.sh asks before leaving the hiding to the app (Command "put-away"): no answer (an app from before,
+        or one that hangs) and KWin minimizes the window itself."""
+        return True
 
     @Slot(str)
     def SetActiveWindow(self, data: str) -> None:  # noqa: N802

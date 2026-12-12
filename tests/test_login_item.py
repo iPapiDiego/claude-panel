@@ -412,6 +412,48 @@ def test_toggle_sh_hidden_does_nothing_if_the_app_is_running(tmp_path):
         sleeper.wait()
 
 
+def kwin_script_of_a_toggle(tmp_path, app_answers: str, *args: str) -> str:
+    """The KWin script toggle.sh runs with the app open, whose answer to CanPutAway is `app_answers`."""
+    repo, _, env = fake_toggle_repo(tmp_path)
+    bin_, sent = Path(env["PATH"]), tmp_path / "kwin.js"
+    program(
+        bin_ / "qdbus-qt6",
+        f'case "$*" in *CanPutAway*) {app_answers};; *.loadScript*) cp "$4" "{sent}"; echo 1;; esac',
+    )
+    program(bin_ / "timeout", 'shift; exec "$@"')
+    program(bin_ / "mktemp", f'echo "{tmp_path / "made.js"}"')  # `mktemp --suffix` is GNU's: macOS has no such thing
+    (bin_ / "cp").symlink_to(shutil.which("cp"))
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        (Path(env["XDG_RUNTIME_DIR"]) / "claude-panel.pid").write_text(str(sleeper.pid))
+        done = run_toggle(repo, env, *args)
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    assert done.stderr == ""  # its exit code is that of its last test: 1 after a plain toggle, as before
+    return sent.read_text()
+
+
+@pytest.mark.slow
+def test_toggle_sh_asks_the_app_to_put_itself_away(tmp_path):
+    script = kwin_script_of_a_toggle(tmp_path, "echo true")
+    assert "if (true) callDBus(" in script and '"Command", "put-away"' in script
+    assert "w.opacity = 1" in script and "workspace.activeWindow = w" in script  # showing stays with KWin
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("app_answers", ["exit 1", "exit 0"])  # an older app still running, or one that hangs
+def test_toggle_sh_minimizes_by_itself_if_the_app_cannot(tmp_path, app_answers):
+    script = kwin_script_of_a_toggle(tmp_path, app_answers)
+    assert "if (false) callDBus(" in script and "else w.minimized = true;" in script
+
+
+@pytest.mark.slow
+def test_toggle_sh_with_a_menu_option_never_hides(tmp_path):
+    script = kwin_script_of_a_toggle(tmp_path, "echo true", "settings")
+    assert "if (false && workspace.activeWindow === w" in script
+
+
 @pytest.mark.slow
 def test_toggle_sh_rejects_an_unknown_argument(tmp_path):
     repo, _, env = fake_toggle_repo(tmp_path)

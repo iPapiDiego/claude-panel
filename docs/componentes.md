@@ -99,6 +99,14 @@ solapa con la zona (`capture.rects_overlap`; `region` es `None` para la pantalla
 (`kwin_watch.unminimize_script`) que deja el teclado en la app que Claude está mirando. Contesta tras
 `HIDE_SETTLE_MS` (300 ms) para que la ventana ya no esté en pantalla; `restore()` solo devuelve lo que ocultó él.
 
+## `ui/components/fly_away.py` · `FlyAway`
+
+El vuelo de la ventana hacia su icono al cerrarla. `FlyAway(window, below)` es un hijo de la ventana que la cubre con una foto suya;
+`start(anchor, done)` vuela hacia `anchor` (coordenadas de la ventana) y al llegar llama a `done` (ocultar o minimizar); devuelve
+`False` si no hay foto. `cancel()` la deja entera sin llamar a `done`. `running`, `picture` y la señal `flying(bool)` (en macOS apaga la
+sombra nativa mientras dura). La función pura `anchor_point(window, icon, edge)` da el destino: con el rectángulo del icono, el borde de la
+ventana que lo mira; sin él, el borde del panel hacia el lado de la bandeja. Detalle en [arquitectura](arquitectura.md).
+
 ## `ui/help_actions.py` · `Help`
 
 Lo que hacen «Acerca de» y «Ayuda», desde el menú del icono y desde Ajustes: `show_about`, `report`, `release_notes` y `open_logs` (si no hay registro, dice por qué).
@@ -119,7 +127,8 @@ su ancho. La ventana solo se mueve desde el encabezado: `no_window_drag`
 arrastren desde cualquier hueco; los bordes sirven para estirarla.
 En macOS, `MainWindow` crea el `Tray`, se coloca sola (`show_window`, `toggle_window`, `_place`), guarda
 `window_pos` al moverla y, con icono, la ✕ y `Cmd+W` solo ocultan (`dismiss`). Ocultarla devuelve el
-foco a la app anterior (`_put_away`). `shutdown` apaga el CLI una
+foco a la app anterior. En las dos plataformas, `_put_away` hace volar antes la ventana hacia su icono (`FlyAway`) y `_hide_now` es el
+ocultar de siempre. `shutdown` apaga el CLI una
 sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, `mousePressEvent` y
 `mouseMoveEvent` redimensionan a mano.
 
@@ -141,10 +150,11 @@ sola vez al salir. `reopen` atiende volver a abrir el `.app` y, para estirarla, 
 - `claude_auth.py`: `ClaudeAuth` ejecuta `claude auth status` (señal `status_ready`), `version(callback)` (`claude --version`); `login()` abre `konsole --separate -e claude auth login` (en macOS, Terminal.app, y vigila hasta que haya sesión) y `logout()`. La app nunca ve las credenciales.
 - `secrets.py`: las keys de los proveedores en el llavero del sistema (`keyring`, servicio `claude-panel`): `available()`, `get_key`, `set_key`, `delete_key`. Sin llavero lanza `SecretsError` (en español) y no guarda nada; la key nunca va en un mensaje.
 - `single_instance.py` (solo macOS): `send_toggle(name)` avisa a la app abierta; `is_running(name)` solo pregunta (arranque `--hidden`); `InstanceServer` emite `toggle_requested`.
-- `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`, y el menú nativo: `MenuEntry`, `native_menu(entries)`, `popup_menu(entries)`.
+- `macos.py` (solo macOS, `ctypes` sobre Objective-C): `set_dock_icon`, `activate_app`, `hide_app`, `app_is_active`, `can_post_notifications`, `notification_presented`, `secondary_click`, `on_reopen`, `own_the_edges`, `set_window_shadow`, y el menú nativo: `MenuEntry`, `native_menu(entries)`, `popup_menu(entries)`.
 - `host.py`: `system_name()` para «Acerca de».
 - `logs.py`: `redirect_output(log)` y `trim(log)` (app empaquetada).
-- `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`). `SetActiveWindow(json)` guarda en `active_window` la ventana que el usuario tiene delante.
+- `window_dbus.py` (solo Linux): `WindowDBus` publica `io.github.claudepanel` `/Window` con `SavePosition("x,y")`, que llama el script de KWin al soltar la ventana. Emite `position_changed(str)`; la ventana lo guarda en `window_pos` (`window_size.parse_position`). `Command(name)` (opciones del menú y `put-away`, lo que pide `toggle.sh` al ocultar) emite `command_requested`; `CanPutAway()` responde que sí. `SetActiveWindow(json)` guarda en `active_window` la ventana que el usuario tiene delante.
+- `plasma_panel.py` (solo Linux): `PanelEdge` guarda en `edge` el borde (`top`, `bottom`, `left`, `right`) del panel de Plasma que tiene la bandeja; `refresh()` lo pregunta a plasmashell por D-Bus sin bloquear la interfaz. Ante un error o una respuesta rara, `top`.
 - `active_window.py`: la ventana que hay delante, sin contar el panel. `frontmost_window()` devuelve un `WindowInfo` o `None` (macOS: CoreGraphics con `ctypes`; Linux: lo último que dijo KWin, con candado porque se lee desde el hilo de asyncio). `describe(info)` la resume en una línea; `await location(info)` da la carpeta de Finder o la URL del navegador (solo macOS, `osascript`, 1,5 s como máximo). `screen_access()` y `request_screen_access()`: el permiso de «Grabación de pantalla», sin el cual macOS no da los títulos; `open_screen_settings()` abre ese apartado de Ajustes del Sistema.
 - `kwin_watch.py` (solo Linux): `start(app, endpoint)` carga el script residente de KWin `claude-panel-watch`, que avisa de la ventana activa y de sus cambios de título y posición; lo descarga al salir.
 - `desktop_actions.py`: actuar en otras apps, con las dos ramas por plataforma. Funciones puras que arman los comandos (`applescript_quote`, `parse_keys` → `Combo`, `mac_type_script`, `mac_keys_script`, `mac_whatsapp_script`, `ydotool_key_args`, `kwin_front_script`, `whatsapp_url`, `normalize_phone`, `contacts_script` y `parse_contacts`) y corrutinas que las ejecutan con `active_window.run_program`: `type_text`, `press_keys` y `whatsapp_send` devuelven un `Outcome(ok, text)`. macOS: un solo `osascript` por acción, con System Events; la espera es un bucle de 2 s como máximo que comprueba que la app está al frente y falla si no llega; pega con el portapapeles y lo devuelve. Linux: `ydotool` para las teclas (códigos de `input-event-codes`), `wl-copy` y `wl-paste` para el portapapeles (solo se restaura texto) y un script de KWin de un solo uso (`kwin_watch.run_once`) para traer la app al frente. Permisos: `accessibility_access()` y `request_accessibility()` (macOS, `AXIsProcessTrusted`), `reset_permissions()` (`tccutil reset`), `typing_ready()` y `ACTIVATE_SCRIPT` con `start_activation()` (Linux: instala `ydotool` y `wl-clipboard`, deja `ydotoold` como servicio con el socket del usuario, todo con `pkexec`, nunca `sudo`). El servicio `claude-panel-ydotoold` queda instalado como root: `scripts/uninstall/linux.sh` no lo quita (no usa `sudo`) y, si existe, imprime el comando con `pkexec`.

@@ -9,7 +9,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPointF, QRect, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
@@ -46,7 +46,7 @@ from claude_panel.core import (
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.memory import MemoryStore
 from claude_panel.core.usage import Tokens, read_cache
-from claude_panel.system import active_window, bundle, desktop_actions, kwin_watch, login_item, macos
+from claude_panel.system import active_window, bundle, desktop_actions, kwin_watch, login_item, macos, plasma_panel
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
@@ -61,6 +61,7 @@ from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, ela
 from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.bypass_dialog import BypassDialog
 from claude_panel.ui.components.composer import Composer
+from claude_panel.ui.components.fly_away import FlyAway, anchor_point
 from claude_panel.ui.components.header import Header
 from claude_panel.ui.components.idle_pause import IdlePause
 from claude_panel.ui.components.login_card import LoginCard
@@ -176,6 +177,9 @@ class MainWindow(QWidget):
 
         self._build(model, effort)
         no_window_drag(self)  # move only from the header (header.py), resize from the edges
+        self.fly_away = FlyAway(self, self._card)  # closing: the window flies to its icon
+        if config.PLATFORM == "macos":  # AppKit keeps the outline of the whole window in its shadow
+            self.fly_away.flying.connect(lambda flying: macos.set_window_shadow(int(self.winId()), not flying))
         self._fit_timer = QTimer(self)
         self._fit_timer.setSingleShot(True)
         self._fit_timer.setInterval(30)  # many messages at once: resize only once
@@ -203,6 +207,7 @@ class MainWindow(QWidget):
             self.window_dbus = WindowDBus(self)
             self.window_dbus.position_changed.connect(self._save_position)
             self.window_dbus.command_requested.connect(self._run_command)
+            self.panel_edge = plasma_panel.PanelEdge(self)  # where its icon is: asked when the window shows
         self.auth = ClaudeAuth(self)
         self.auth.status_ready.connect(self._on_account)
         self.auth.login_finished.connect(self._after_login)
@@ -595,6 +600,7 @@ class MainWindow(QWidget):
         self.move_notice.open()
 
     def show_window(self) -> None:
+        self.fly_away.cancel()  # it was leaving: it stays
         if not self.isVisible() and config.PLATFORM == "macos":
             self._place()
         away = self.isMinimized() or not self.isVisible()
@@ -612,6 +618,9 @@ class MainWindow(QWidget):
 
     def toggle_window(self) -> None:
         """Like scripts/toggle.sh: hide it if it is in front, else bring it there."""
+        if self.fly_away.running:  # asked again while it was leaving
+            self.show_window()
+            return
         in_front = self.isVisible() and not self.isMinimized()
         if config.PLATFORM == "macos":
             # Shown without the keyboard: focus it, do not hide it. But macOS 27 takes the keyboard
@@ -648,9 +657,28 @@ class MainWindow(QWidget):
     def _put_away(self) -> None:
         """The user hides the window: on macOS the keyboard goes back to the app they came from.
 
-        On Linux it is minimized (the KWin rule keeps it off the taskbar): hidden, scripts/toggle.sh
-        (Meta+C) would not find it.
+        It flies to its icon first (ui/components/fly_away.py), if it is on screen, there is an icon to fly to and
+        macOS does not ask to reduce motion; asked twice, it leaves once.
         """
+        if self.fly_away.running:
+            return
+        if not self._can_fly() or not self.fly_away.start(self._icon_anchor(), self._hide_now):
+            self._hide_now()
+
+    def _can_fly(self) -> bool:
+        if not self.tray or not self.isVisible() or self.isMinimized():
+            return False
+        return not (config.PLATFORM == "macos" and macos.reduce_motion())
+
+    def _icon_anchor(self) -> QPointF:
+        """Toward the icon of the menu bar (macOS says where it is) or the Plasma panel with the tray (Linux)."""
+        mac = config.PLATFORM == "macos"
+        icon = self.tray.icon.geometry() if mac else QRect()
+        return anchor_point(self.frameGeometry(), icon, "top" if mac else self.panel_edge.edge)
+
+    def _hide_now(self) -> None:
+        """On Linux it is minimized (the KWin rule keeps it off the taskbar): hidden, scripts/toggle.sh (Meta+C)
+        would not find it."""
         if config.PLATFORM == "macos":
             self.hide()
             macos.hide_app()
@@ -664,8 +692,13 @@ class MainWindow(QWidget):
         QApplication.quit()
 
     def _run_command(self, name: str) -> None:
-        """Linux: an option of the menu of the icon in the KDE top bar (scripts/toggle.sh)."""
-        if name == "new-chat":
+        """Linux: what scripts/toggle.sh asks: an option of the menu of the icon in the KDE top bar, or Meta+C."""
+        if name == "put-away":  # KWin saw it in front; while it is leaving it still is: a second one keeps it
+            if self.fly_away.running:
+                self.show_window()
+            else:
+                self._put_away()
+        elif name == "new-chat":
             self._new_chat_from_menu()
         elif name == "settings":
             self.show_settings()
@@ -1201,6 +1234,7 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ screen capture
     def start_capture(self) -> None:
+        self.fly_away.cancel()  # a capture does not wait for any animation
         if self.tray and config.PLATFORM == "macos":
             self.hide()  # without a Dock icon there is nowhere to minimize to
         else:
@@ -1215,7 +1249,7 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ notifications
     def _notify(self, title: str, body: str) -> None:
-        if self.isActiveWindow() and not self.isMinimized():
+        if self.isActiveWindow() and not self.isMinimized() and not self.fly_away.running:  # on its way out: unseen
             return
         self._post_notification(title, body)
 
@@ -1372,6 +1406,8 @@ class MainWindow(QWidget):
             macos.own_the_edges(int(self.winId()))
             self._apply_motion()  # «Reducir movimiento» may have changed since the last time
         self.idle_pause.shown()
+        if config.PLATFORM == "linux":
+            self.panel_edge.refresh()
         if not self._claude_started:  # a hidden start (at login) runs no CLI until here
             self._claude_started = True
             self._check_account()
@@ -1379,6 +1415,7 @@ class MainWindow(QWidget):
 
     # ------------------------------------------------------------ keys / close
     def hideEvent(self, e):
+        self.fly_away.cancel()  # something else hid it (a capture): nothing left to fly
         self.idle_pause.hidden()
         super().hideEvent(e)
 
@@ -1459,6 +1496,8 @@ class MainWindow(QWidget):
         # Window shown or focused again: reconnect in the background while the user types.
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self._activated_at = time.monotonic()
+            if config.PLATFORM == "linux":  # restored by toggle.sh: no show event, and the panel may have moved
+                self.panel_edge.refresh()
             self._idle.start()
             self._memory_idle.start()
             if self.pages.currentWidget() is self.settings:  # back from System Settings
@@ -1466,6 +1505,8 @@ class MainWindow(QWidget):
             if self._bridge is not None and self._bridge.suspended:
                 self.set_status("conectando", YELLOW)
                 self._bridge.wake()
+        if e.type() == QEvent.WindowStateChange and self.isMinimized():
+            self.fly_away.cancel()  # minimized from outside meanwhile
         super().changeEvent(e)
 
     def shutdown(self) -> None:

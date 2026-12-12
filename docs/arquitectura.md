@@ -280,6 +280,20 @@ flowchart LR
   de la respuesta (`ClaudeReply`, un paso por cada 30 ms que debe el tiempo; el Markdown se parte en unidades con `core/streaming.py`: las ya asentadas se renderizan una vez y solo la abierta en cada paso, sin marcas sueltas y con el código en línea y los enlaces ya cerrados, y el cursor «▍» no ocupa ancho, para que lo escrito no se mueva ni la altura baje; las respuestas no se deslizan al entrar, solo aparecen), el brillo del texto de actividad (se redibuja cada medio
   carácter), la entrada de los mensajes (`animations.fade_in`) y el scroll suave (`SmoothScroll`) usan `Tween` o se suscriben igual. Con
   la ventana oculta, no hay timers. `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor para medir (los topes se aplican encima).
+  **Vuelo al cerrar** (`ui/components/fly_away.py:FlyAway`): `MainWindow._put_away` (✕, `Cmd+W`, clic en el icono, atajo, Meta+C) no
+  oculta en el acto. Toma **una** foto de la ventana (`grab`) y un hijo que la cubre entera la pinta encogiéndose y desvaneciéndose hacia un
+  punto del borde de la propia ventana (`anchor_point`), en 180 ms con `Tween(max_hz=BRIEF_HZ)` y curva que acelera; al llegar oculta o
+  minimiza y **después** quita la foto. La ventana no se mueve ni cambia de tamaño y no se usa `setWindowOpacity` (no existe en Wayland)
+  ni un `QGraphicsEffect`. La cubierta es `WA_OpaquePaintEvent` y escribe el fondo transparente con `CompositionMode_Source`; además la
+  tarjeta queda con las actualizaciones apagadas, así que los orbes no se repintan debajo. Mientras dura no llegan clics ni teclas a la
+  tarjeta. El destino: en macOS, el centro de `QSystemTrayIcon.geometry()` recortado al borde de la ventana que lo mira; en Linux Qt no
+  sabe dónde está el icono, así que `system/plasma_panel.py` pregunta por D-Bus (`org.kde.PlasmaShell.evaluateScript`, asíncrono, al
+  mostrar o activar la ventana, sin sondeo) el borde del panel que tiene la bandeja (sin Plasma, con los widgets bloqueados o ante una
+  respuesta rara: arriba). En macOS la sombra nativa se apaga mientras dura (`macos.set_window_shadow`): AppKit la calcula con lo opaco de
+  la ventana y la guarda. **Sin animación, al instante:** con «Reducir movimiento», al capturar (`start_capture`, `CaptureCover`), al salir,
+  sin icono en la barra, con la ventana oculta o minimizada y si la foto falla. Pedir la ventana otra vez durante el vuelo lo cancela y la
+  deja entera. Medido en macOS (Retina, ventana de 444×624 a 120 Hz): foto de unos 5 ms y 2 a 3,5 ms por fotograma; en una de 600×900, unos
+  3 ms de mediana con picos de 6.
   **Pausa por inactividad** (`ui/components/idle_pause.py:IdlePause`, hija de `MainWindow`; la preferencia es `animation_pause_min`, leída con
   `core/prefs.animation_pause_min`: 1, 5, 15, 60 o 0 = Nunca, 5 por defecto y con un valor que no sea válido). Tras ese tiempo sin
   interacción y sin turno en curso, `MainWindow._pause_orbs(True)` pide a los orbes en reposo (cabecera, bienvenida y firma;
@@ -496,7 +510,7 @@ La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM
 | Captura sin preguntar (`capture.grab`) | `spectacle -b -n -f` y recorte de la ventana (la ventana de Estrela se aparta antes: `ui/capture_cover.py`) | `screencapture -l` (la ventana) o `-m` (la pantalla principal) |
 | Notificación | `notify-send` con «Abrir» | La del icono de la barra de menús (clic: abre la ventana); si macOS no la presenta o no hay `.app`, `osascript` (los textos van como argumentos, `on run argv`) |
 | Iniciar sesión | Konsole; la app espera a que se cierre | Terminal.app con un `.command` en una carpeta temporal privada; la app consulta `claude auth status` cada 3 s (máximo 5 min) |
-| Abrir / ocultar | Icono de la bandeja del sistema (minimiza; vuelve con un script de KWin, `kwin_watch.show_script`) y `toggle.sh` (Meta+C: pid + KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
+| Abrir / ocultar | Icono de la bandeja del sistema (minimiza; vuelve con un script de KWin, `kwin_watch.show_script`) y `toggle.sh` (Meta+C: pid + KWin; para ocultar pide a la app que se oculte, D-Bus `Command("put-away")`, y si no responde `CanPutAway` en 1 s la minimiza KWin) | Icono de la barra de menús; una segunda ejecución alterna la primera |
 | Posición de la ventana | D-Bus + KWin | La app la coloca y la guarda (`window_size.place`) |
 | Carpetas lentas | `/proc/self/mounts` | `mount`, `~/Library/CloudStorage/*` y `~/Library/Mobile Documents` |
 

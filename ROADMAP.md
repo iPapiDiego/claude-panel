@@ -374,6 +374,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 ### [x] Hecho (sin etiqueta ni Release todavía)
 - El actualizador acepta los Releases de `iPapiDiego/claude-panel` y de `iPapiDiego/estrela`, de nadie más.
 - `pyproject.toml` en 1.5.1 y `docs/notas-version/1.5.1.md`.
+- Al cerrar, la ventana se va hacia su icono (`ui/components/fly_away.py`): 180 ms, Linux y macOS, sin animación con «Reducir movimiento». Falta probarlo en KDE Plasma real.
 
 ### [ ] Pendiente, en este orden
 - Publicar la 1.5.1 y actualizar con ella las instalaciones **antes** de renombrar: las anteriores dejarían de ver versiones nuevas.
