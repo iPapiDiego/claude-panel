@@ -13,10 +13,12 @@ import re
 import tempfile
 from pathlib import Path
 
-from claude_panel.system.bundle import BUNDLE_ID, EXECUTABLE, info
+from claude_panel.system.bundle import APP_NAME as BUNDLE_APP_NAME
+from claude_panel.system.bundle import BUNDLE_ID, EXECUTABLE, LEGACY_APP_NAME, info
 
 DESKTOP_NAME = "claude-panel.desktop"
-APP_NAME = "Claude Panel.app"
+APP_NAME = f"{BUNDLE_APP_NAME}.app"
+LEGACY_APP = f"{LEGACY_APP_NAME}.app"  # where an install of 1.0 or earlier put it
 HIDDEN_ARG = "hidden"  # of scripts/toggle.sh
 
 
@@ -87,8 +89,8 @@ def desktop_entry(root: Path, enabled: bool = True) -> str:
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=Claude Panel\n"
-        "Comment=Abre Claude Panel oculto al iniciar sesión\n"
+        f"Name={BUNDLE_APP_NAME}\n"
+        f"Comment=Abre {BUNDLE_APP_NAME} oculto al iniciar sesión\n"
         f"Exec={exec_line(root)}\n"
         "Terminal=false\n"
         "NoDisplay=true\n"
@@ -134,15 +136,18 @@ def find_app(home: Path | None = None, packaged: Path | None = None) -> Path | N
     """The .app a LaunchAgent can open: the packaged one, or the one the install script made (checked: it is ours)."""
     if packaged:
         return packaged
-    app = (home or Path.home()) / "Applications" / APP_NAME
-    return app if info(app).get("CFBundleIdentifier") == BUNDLE_ID else None
+    for name in (APP_NAME, LEGACY_APP):
+        app = (home or Path.home()) / "Applications" / name
+        if info(app).get("CFBundleIdentifier") == BUNDLE_ID:
+            return app
+    return None
 
 
 def unavailable_reason(app: Path | None = None, platform: str | None = None, root: Path | None = None) -> str:
     """Why the box cannot work here («» if it can). Shown as the tooltip of the disabled box."""
     if (platform or _platform()) == "macos":
         if app is None:
-            return "No encuentro Claude Panel.app: corre scripts/install.sh para crearla."
+            return f"No encuentro {APP_NAME}: corre scripts/install.sh para crearla."
         return ""
     if not ((root or _root()) / "scripts" / "toggle.sh").is_file():
         return "No encuentro scripts/toggle.sh: vuelve a correr scripts/install.sh."

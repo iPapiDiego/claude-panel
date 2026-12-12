@@ -17,7 +17,7 @@ loader.loader.exec_module(mac_setup)
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 ICON = Path(workpath) / "AppIcon.icns"
 ICON.parent.mkdir(parents=True, exist_ok=True)
-if not mac_setup.make_icns(ROOT / "assets" / "claude-panel-icon.svg", ICON):
+if not mac_setup.make_icns(ROOT / "assets" / "estrela-icon.svg", ICON):
     sys.exit("No se pudo crear el icono.")
 
 # Qt parts that no module of the app uses but PySide6's plugins would pull in, its translations,

@@ -41,7 +41,7 @@ def main() -> None:
         for variable in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH"):
             os.environ.pop(variable, None)
     app.setDesktopFileName(config.APP_ID)  # Wayland app_id, matched by the KWin rule
-    app.setApplicationName("Claude")
+    app.setApplicationName("Estrela")
     fonts.load()  # family and size from Plasma settings
     app.setFont(fonts.ui())
     assets = write_file_assets(config.CACHE_DIR)

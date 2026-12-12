@@ -19,10 +19,15 @@ INFO = about.Info("0.6.0", "macOS 27.2", "2.1.339", "0.2.190", "3.12.15", "6.12.
 
 # ------------------------------------------------------------ what it says
 def test_the_author_and_the_links():
-    assert (about.APP_NAME, about.AUTHOR, about.AUTHOR_HANDLE) == ("Claude Panel", "Diego AP", "iPapiDiego")
+    assert (about.APP_NAME, about.AUTHOR, about.AUTHOR_HANDLE) == ("Estrela", "Diego AP", "iPapiDiego")
     assert about.PROFILE_URL == "https://github.com/iPapiDiego"
     assert f"https://github.com/{updates.REPOSITORY}" == about.REPOSITORY_URL
     assert f"{about.REPOSITORY_URL}/blob/main/LICENSE" == about.LICENSE_URL
+
+
+def test_the_meaning_of_the_name():
+    assert "Estrela" in about.MEANING and "estrella" in about.MEANING and "portugués y gallego" in about.MEANING
+    assert len(about.MEANING) < 100  # a short sentence
 
 
 def test_the_information():
@@ -44,7 +49,7 @@ def test_without_a_version_attribute_the_sdk_is_the_pinned_one(monkeypatch):
 
 def test_the_text_to_copy():
     assert about.as_text(INFO).splitlines() == [
-        "Claude Panel 0.6.0",
+        "Estrela 0.6.0",
         "Sistema: macOS 27.2",
         "Claude Code: 2.1.339",
         "Claude Agent SDK: 0.2.190",

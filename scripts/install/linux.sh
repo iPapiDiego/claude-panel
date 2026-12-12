@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the Claude chat window on Fedora + KDE Plasma 6.
+# Install Estrela (the Claude chat window) on Fedora + KDE Plasma 6.
 # Run it through scripts/install.sh, which detects the system (no sudo; it says which packages are missing).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
@@ -133,17 +133,18 @@ fi
 
 echo "== Icono y lanzador (Meta+C)"
 mkdir -p "$APPS_DIR" "$ICONS_DIR"
-cp "$ROOT/assets/claude-chat.svg" "$ROOT/assets/claude-panel-icon.svg" "$ICONS_DIR/"
+cp "$ROOT/assets/claude-chat.svg" "$ROOT/assets/estrela-icon.svg" "$ICONS_DIR/"
+rm -f "$ICONS_DIR/claude-panel-icon.svg"  # the icon before the rename
 chmod +x "$ROOT/scripts/toggle.sh"
 # The Desktop Entry Exec quoting is the same as the login entry's (a repository path may have spaces).
 TOGGLE=$("$ROOT/venv/bin/python" -c 'import sys; from claude_panel.system.login_item import quote_exec; print(quote_exec(sys.argv[1]))' "$ROOT/scripts/toggle.sh")
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Claude
-Comment=Chat con Claude (abrir/ocultar)
+Name=Estrela
+Comment=Estrela: chat con Claude (abrir/ocultar)
 Exec=$TOGGLE
-Icon=$ICONS_DIR/claude-panel-icon.svg
+Icon=$ICONS_DIR/estrela-icon.svg
 Terminal=false
 Categories=Utility;
 StartupNotify=false
@@ -161,7 +162,7 @@ Icon=configure
 Exec=$TOGGLE settings
 
 [Desktop Action quit]
-Name=Cerrar Claude
+Name=Cerrar Estrela
 Icon=application-exit
 Exec=$TOGGLE quit
 EOF
@@ -247,11 +248,11 @@ REMOVED=$(qdbus-qt6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluat
 " 2>/dev/null || true)
 rm -f "$HOME/.local/share/plasma_icons"/claude-panel*.desktop
 if [ -n "$REMOVED" ] && [ "$REMOVED" != 0 ]; then
-  ok "lanzador viejo quitado de la barra de arriba; el icono sale en la bandeja mientras Claude está abierto"
+  ok "lanzador viejo quitado de la barra de arriba; el icono sale en la bandeja mientras Estrela está abierta"
 else
-  ok "el icono sale en la bandeja mientras Claude está abierto"
+  ok "el icono sale en la bandeja mientras Estrela está abierta"
 fi
 
 echo
-echo "Listo. Abre con Meta+C (o «Claude» en el menú de aplicaciones)."
+echo "Listo. Abre con Meta+C (o «Estrela» en el menú de aplicaciones)."
 echo "Si Meta+C no responde, cierra sesión y vuelve a entrar."

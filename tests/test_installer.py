@@ -424,7 +424,10 @@ class Desktop:
         self.desktop = self.write(share / "applications" / "claude-panel.desktop", "[Desktop Entry]\n")
         self.other_desktop = self.write(share / "applications" / "otra.desktop", "x")
         icons = share / "icons" / "custom"
-        self.icons = [self.write(icons / name, "<svg/>") for name in ("claude-chat.svg", "claude-panel-icon.svg")]
+        self.icons = [
+            self.write(icons / name, "<svg/>")
+            for name in ("claude-chat.svg", "estrela-icon.svg", "claude-panel-icon.svg")
+        ]
         self.other_icon = self.write(icons / "mio.svg", "<svg/>")
         conf = self.home / ".config"
         self.autostart = self.write(

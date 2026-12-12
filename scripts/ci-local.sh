@@ -14,7 +14,7 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 if [ ! -x "$PYTHON" ]; then
-  echo "Creando el venv temporal de CI en $VENV…"
+  echo "Creando el venv temporal de CI en ${VENV}…"
   uv venv --python 3.13 --managed-python "$VENV"
 fi
 uv pip install --python "$PYTHON" -e "$ROOT" pytest pytest-timeout pyside6

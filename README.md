@@ -1,9 +1,11 @@
-# claude-panel
+# Estrela
 
-Ventanita de chat con Claude para la barra superior de KDE Plasma 6 (Fedora) y la barra de menús de macOS.
+*Estrela* significa «estrella» en portugués y gallego: una luz que te guía en tu PC.
+
+Ventanita de chat con Estrela, tu asistente, para la barra superior de KDE Plasma 6 (Fedora) y la barra de menús de macOS.
 Burbujas estilo app de Claude, selector de modelo y esfuerzo, medidores de uso
 (contexto y tokens; «5 h» y «Semana» solo con la suscripción), imágenes / captura de zona, historial y modos de permiso
-(Preguntar, Plan, Aceptar ediciones, Auto, Bypass). Además, [Claude ve tu pantalla](#claude-ve-tu-pantalla)
+(Preguntar, Plan, Aceptar ediciones, Auto, Bypass). Además, [Estrela ve tu pantalla](#estrela-ve-tu-pantalla)
 cuando se lo pides o con el modo acompañar, y puede actuar en tus apps: escribir texto, pulsar atajos y mandar
 un mensaje por WhatsApp (en *Preguntar*, cada acción te muestra antes su tarjeta; ver [Permisos](#permisos)).
 
@@ -44,7 +46,7 @@ archivo, en las preferencias, en un registro ni en el entorno de Claude (su `Bas
 pide al llavero cuando la necesita. Sin llavero no se guarda y la app lo dice. En Linux hace falta uno instalado y
 desbloqueado.
 
-**Privacidad:** con un proveedor de terceros, lo que escribes, las imágenes y capturas que mandas, lo que Claude lee con sus
+**Privacidad:** con un proveedor de terceros, lo que escribes, las imágenes y capturas que mandas, lo que Estrela lee con sus
 herramientas y el resumen de tu memoria automática van a **ese proveedor**, no a la suscripción de Claude, y se rigen por sus
 condiciones y su saldo; con Claude por API key van a la API de Anthropic. El repaso de la memoria usa el proveedor del chat. La app no
 muestra dinero: con otro proveedor ves los tokens del chat y el contexto en lugar de «5 h» y «Semana».
@@ -58,14 +60,14 @@ Una casilla en *Ajustes > Inicio* (en la app del `.dmg`, *Ajustes > Aplicación*
 verdad hay en tu equipo y **empieza desactivada** en Linux (la app empaquetada de macOS la activa en el primer arranque). En
 Linux crea `~/.config/autostart/claude-panel.desktop`, que abre la app minimizada (Meta+C o el icono de la bandeja la traen); en
 macOS, el LaunchAgent que la abre oculta. Desmarcarla borra el archivo. Desde el repositorio en macOS hace falta la
-`~/Applications/Claude Panel.app` que crea el instalador: sin ella la casilla sale apagada y dice por qué.
+`~/Applications/Estrela.app` que crea el instalador: sin ella la casilla sale apagada y dice por qué.
 
 ## Permisos
 
-Por defecto Claude **pregunta antes de cada acción**. Con el candado de la caja de escritura eliges otro modo:
+Por defecto Estrela **pregunta antes de cada acción**. Con el candado de la caja de escritura eliges otro modo:
 Preguntar, Plan (solo lee y te propone un plan), Aceptar ediciones, Auto o Bypass. El modo elegido se recuerda.
 
-**Permiso global (Bypass).** Claude actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,
+**Permiso global (Bypass).** Estrela actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,
 controla otras apps (escribir y enviar mensajes, hacer clic) y mira tu pantalla. Si lee una página, un archivo o un
 mensaje con instrucciones maliciosas, podría seguirlas. Antes de activarlo, una advertencia lo explica y hay que
 marcar «Entiendo los riesgos y los acepto».
@@ -74,16 +76,16 @@ marcar «Entiendo los riesgos y los acepto».
   Sin ella, dura hasta que cierres la app.
 - Para dejarlo, elige «Preguntar» en el candado; para volver a Bypass hay que aceptar la advertencia otra vez.
 - Root sigue pidiendo tu contraseña en la ventana del sistema.
-- Bypass solo quita las preguntas de Claude Panel: macOS puede seguir pidiendo sus propios permisos (Automatización,
+- Bypass solo quita las preguntas de Estrela: macOS puede seguir pidiendo sus propios permisos (Automatización,
   Accesibilidad, Grabación de pantalla, acceso a carpetas) la primera vez que haga falta cada uno.
 
-## Claude ve tu pantalla
+## Estrela ve tu pantalla
 
 Para trabajar juntos en un documento, un código o un ajuste sin pegar capturas a mano. Funciona en macOS y en
 Fedora KDE (Wayland). No graba ni captura de forma continua: solo se captura cuando
-Claude lo necesita para responderte.
+Estrela lo necesita para responderte.
 
-- **Qué app tienes delante:** Claude puede preguntar la app y el título de la ventana (en macOS, también la carpeta
+- **Qué app tienes delante:** Estrela puede preguntar la app y el título de la ventana (en macOS, también la carpeta
   de Finder o la dirección de la pestaña en Safari, Chrome, Brave, Edge y Arc). Es solo texto y no pide permiso,
   salvo que desactives en Ajustes > Permisos los comandos de solo lectura.
 - **Mirar la pantalla:** pídele «mira mi pantalla» o «¿qué ves aquí?». Captura la ventana que tienes delante (o la
@@ -91,38 +93,38 @@ Claude lo necesita para responderte.
   sale el propio panel: si va a salir en la imagen (pantalla completa en macOS; en Fedora, siempre, porque la ventana
   se recorta de la pantalla), se oculta unos 300 ms durante la captura y vuelve a su sitio sin quitarte el teclado.
 - **Modo acompañar (el ojo de la cabecera):** encendido, cada mensaje lleva en una línea la app, el título y, en
-  macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Claude puede mirar la
+  macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Estrela puede mirar la
   pantalla **sin preguntar**.
   La app recuerda el ojo al reiniciarse: apágalo si vas a tener delante algo que no quieres que vea.
 
-La imagen y el texto viajan a Claude como parte de la conversación, igual que una captura que adjuntes tú, y quedan
+La imagen y el texto viajan al modelo como parte de la conversación, igual que una captura que adjuntes tú, y quedan
 en su historial. El modo de permisos del candado sigue mandando: en Bypass nada pregunta, tampoco esto.
 
-**El permiso de macOS.** Hace falta «Grabación de pantalla»: sin él, Claude no ve los títulos de las ventanas ni
-puede capturar. En *Ajustes* (de Claude Panel) > *Ver y actuar* está el estado y el botón **Abrir Ajustes**;
-activa Claude Panel en *Privacidad y seguridad > Grabación de pantalla y audio del sistema* y vuelve a abrir la
+**El permiso de macOS.** Hace falta «Grabación de pantalla»: sin él, Estrela no ve los títulos de las ventanas ni
+puede capturar. En *Ajustes* (de Estrela) > *Ver y actuar* está el estado y el botón **Abrir Ajustes**;
+activa Estrela en *Privacidad y seguridad > Grabación de pantalla y audio del sistema* y vuelve a abrir la
 app. Como no tiene firma de Apple, macOS puede volver a pedirlo después de actualizar, salvo que la versión venga
 con la firma estable (ver abajo). La primera vez que consulte
-la carpeta de Finder o la dirección del navegador, macOS pregunta aparte si Claude Panel puede controlar esa app.
+la carpeta de Finder o la dirección del navegador, macOS pregunta aparte si Estrela puede controlar esa app.
 
 ## Qué permisos pide la app y para qué
 
 Ninguno se pide al instalar: cada uno aparece la primera vez que hace falta. Si lo niegas, solo falla esa función.
-En *Ajustes* (de Claude Panel) > *Ver y actuar* está el estado de los que se pueden mirar, con un botón para abrir el
+En *Ajustes* (de Estrela) > *Ver y actuar* está el estado de los que se pueden mirar, con un botón para abrir el
 apartado y **Restablecer permisos** si macOS los dejó mal.
 
 ### macOS
 
 | Permiso (Ajustes del Sistema > Privacidad y seguridad) | Para qué | Si falta |
 |---|---|---|
-| **Grabación de pantalla y audio del sistema** | Capturar la pantalla o una ventana (`look_at_screen`, la captura de `whatsapp_send`) y leer los títulos de las ventanas. | Claude no ve títulos ni puede capturar; la herramienta explica cómo concederlo. |
+| **Grabación de pantalla y audio del sistema** | Capturar la pantalla o una ventana (`look_at_screen`, la captura de `whatsapp_send`) y leer los títulos de las ventanas. | Estrela no ve títulos ni puede capturar; la herramienta explica cómo concederlo. |
 | **Accesibilidad** | Escribir y pulsar teclas en otras apps (`type_text`, `press_keys`, `whatsapp_send`), con System Events. | Esas tres herramientas devuelven un error con las instrucciones. |
-| **Automatización** (una vez por app) | Preguntar a Finder, Safari, Chrome, Brave, Edge o Arc la carpeta o la URL que tienes delante, y a System Events para actuar. | Claude sigue viendo la app y el título, pero no la carpeta ni la URL. |
-| **Contactos** | Buscar el teléfono de un contacto cuando le pides un mensaje de WhatsApp por su nombre. | Hay que dar el teléfono (`phone`) o Claude lo busca dentro de WhatsApp. |
-| **Archivos y carpetas** (Escritorio, Documentos, Descargas, unidades externas) | Leer y editar tus documentos cuando se lo pides. | macOS pregunta al tocar la carpeta; si dices que no, Claude no puede abrirla. |
+| **Automatización** (una vez por app) | Preguntar a Finder, Safari, Chrome, Brave, Edge o Arc la carpeta o la URL que tienes delante, y a System Events para actuar. | Estrela sigue viendo la app y el título, pero no la carpeta ni la URL. |
+| **Contactos** | Buscar el teléfono de un contacto cuando le pides un mensaje de WhatsApp por su nombre. | Hay que dar el teléfono (`phone`) o Estrela lo busca dentro de WhatsApp. |
+| **Archivos y carpetas** (Escritorio, Documentos, Descargas, unidades externas) | Leer y editar tus documentos cuando se lo pides. | macOS pregunta al tocar la carpeta; si dices que no, Estrela no puede abrirla. |
 
 Como la app no tiene firma de Apple, macOS puede volver a pedir Grabación de pantalla y Accesibilidad tras
-actualizar, salvo que la versión venga con la firma estable (`docs/publicar-version.md`). Con el modo Bypass, Claude Panel
+actualizar, salvo que la versión venga con la firma estable (`docs/publicar-version.md`). Con el modo Bypass, Estrela
 deja de preguntar, pero macOS sigue pidiendo estos permisos.
 
 ### Fedora KDE (Wayland)
@@ -135,7 +137,7 @@ No hay ventanas de permisos como en macOS. Lo que sí hace falta:
 | **`wl-clipboard`** (`wl-copy` y `wl-paste`) | Pegar texto sin perder lo que tenías copiado. | Lo instala el mismo botón; `scripts/install.sh` avisa si falta. |
 | **Spectacle** y **KWin** | Capturas y saber qué ventana tienes delante. | Vienen con Plasma; no piden nada. |
 
-Sin `ydotool`, Claude sigue viendo la pantalla y las herramientas de actuar explican qué falta.
+Sin `ydotool`, Estrela sigue viendo la pantalla y las herramientas de actuar explican qué falta.
 
 ## Instalar en macOS
 
@@ -152,11 +154,11 @@ Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
    Con una key de API (Claude u otro proveedor) la CLI también es necesaria, pero no hace falta ese login.
 
 2. Descarga `claude-panel-X.Y.Z-arm64.dmg` de [Releases](https://github.com/iPapiDiego/claude-panel/releases/latest),
-   ábrelo y **arrastra Claude Panel a Aplicaciones**. Ábrela desde ahí, no desde el `.dmg`.
+   ábrelo y **arrastra Estrela a Aplicaciones**. Ábrela desde ahí, no desde el `.dmg`.
 3. **El primer arranque:** la app no tiene firma de desarrollador de Apple (ni notarización), así que macOS la
    bloquea la primera vez. Abre *Ajustes del Sistema > Privacidad y seguridad*, baja hasta el aviso de
-   «Claude Panel» y pulsa **Abrir igualmente**. O, desde la terminal, antes de abrirla:
-   `xattr -dr com.apple.quarantine "/Applications/Claude Panel.app"`.
+   «Estrela» y pulsa **Abrir igualmente**. O, desde la terminal, antes de abrirla:
+   `xattr -dr com.apple.quarantine "/Applications/Estrela.app"`.
    Es solo esa vez: las actualizaciones que ella misma instala no vuelven a pedirlo.
 4. Aparece el icono en la barra de menús. En el primer arranque la app prepara sus notas y skills, y se pone
    para **abrirse al iniciar sesión** (oculta: solo el icono). Se quita en *Ajustes > Aplicación* o en el menú
@@ -170,20 +172,20 @@ En *Ajustes > Aplicación* la app avisa de una versión nueva (un punto en el ic
 disponible» con sus notas) y la instala con **Actualizar**: la descarga, comprueba su SHA-256, reemplaza la app y
 se vuelve a abrir. Busca una vez al día; **Buscar actualizaciones** lo hace al momento. Solo se baja de los
 Releases de este repositorio. Si la app está en una carpeta donde no puede reemplazarse, abre la página del
-Release para que la bajes tú. Si Claude está respondiendo, espera a que termine.
+Release para que la bajes tú. Si Estrela está respondiendo, espera a que termine.
 
 **Instalar actualizaciones automáticamente** (en *Ajustes > Aplicación*, desactivada por defecto): la versión
 nueva se descarga sola y se instala cuando eliges «Salir» (sin volver a abrirse) o cuando la ventana lleva unos
-minutos oculta, Claude no está trabajando y no dejaste nada escrito sin enviar (entonces se reabre oculta). Con
+minutos oculta, Estrela no está trabajando y no dejaste nada escrito sin enviar (entonces se reabre oculta). Con
 la ventana a la vista no interrumpe: dice «Lista para instalar» y espera a **Actualizar**. La primera vez que
 arranca la versión nueva te avisa.
 
-Si la abres desde el `.dmg` montado (o macOS la ejecuta aislada tras descargarla), avisa «Mueve Claude Panel a
+Si la abres desde el `.dmg` montado (o macOS la ejecuta aislada tras descargarla), avisa «Mueve Estrela a
 Aplicaciones» y no se actualiza ni se abre al iniciar sesión hasta entonces.
 
 ### Desinstalar la app del `.dmg`
 
-Desactiva «Abrir al iniciar sesión» en Ajustes, elige «Salir» en su menú y arrastra Claude Panel a la
+Desactiva «Abrir al iniciar sesión» en Ajustes, elige «Salir» en su menú y arrastra Estrela a la
 papelera. Tus notas, preferencias, skills, memoria y caché quedan en `~/.local/state/claude-panel`, `~/.config/claude-panel` (ahí
 están `skills/` y `memory/`) y `~/.cache/claude-panel`; bórralos a mano si no los quieres. El historial lo guarda Claude Code en `~/.claude`.
 Si antes la instalaste con el script, corre primero `scripts/uninstall.sh`: así no quedan dos apps iguales.
@@ -224,26 +226,27 @@ En otro Linux, o sin KDE Plasma, el instalador no toca nada (`--force` lo intent
 
 ### En Fedora
 
-Se abre con **Meta+C** (o «Claude» en el menú de aplicaciones). Mientras está abierta, su icono está en la bandeja
+Se abre con **Meta+C** (o «Estrela» en el menú de aplicaciones). Mientras está abierta, su icono está en la bandeja
 del sistema, como en la barra de menús de macOS: clic para mostrarla u ocultarla, clic derecho para el menú (Nuevo chat,
 Ajustes, Salir). La ✕ solo la oculta; para cerrarla del todo, «Salir» en ese menú.
 
 ### En macOS
 
-El script es para **desarrollar** en el repositorio (la app del `.dmg` ya trae todo). El instalador crea el `venv`, la app `~/Applications/Claude Panel.app` y un arranque al iniciar sesión
+El script es para **desarrollar** en el repositorio (la app del `.dmg` ya trae todo). El instalador crea el `venv`, la app `~/Applications/Estrela.app` y un arranque al iniciar sesión
 (oculta: solo el icono en la barra de menús). Para no arrancarla sola: `scripts/install.sh --no-autostart`
 (`--autostart` la vuelve a activar). Clónalo fuera de Documentos, Escritorio y Descargas; si no, macOS
-pedirá permiso para leer esa carpeta.
+pedirá permiso para leer esa carpeta. Hasta la 1.0 la app se llamaba «Claude Panel»: si existe
+`~/Applications/Claude Panel.app` y es nuestra (mismo identificador), el instalador la quita y deja solo `Estrela.app`.
 
-- **Abrir:** clic en el icono de la barra de menús, o «Claude Panel» en Spotlight. Al ocultarla vuelves a la app
+- **Abrir:** clic en el icono de la barra de menús, o «Estrela» en Spotlight. Al ocultarla vuelves a la app
   en la que estabas.
 - **Menú del icono** (clic derecho o Ctrl+clic): Abrir, Nuevo chat, Ajustes…, Acerca de, Ayuda y Salir. La app del
   `.dmg` añade «Buscar actualizaciones…». Desde el repositorio, «Abrir al iniciar sesión» sale también en el menú y en Ajustes > Inicio.
-- **Atajo de teclado:** en Atajos, un atajo con la acción «Abrir app» → Claude Panel y una tecla; en Raycast,
-  un *Hotkey* para «Claude Panel». Volver a abrirla muestra u oculta la ventana.
+- **Atajo de teclado:** en Atajos, un atajo con la acción «Abrir app» → Estrela y una tecla; en Raycast,
+  un *Hotkey* para «Estrela». Volver a abrirla muestra u oculta la ventana.
 - **Permisos de macOS:** pulsa «Permitir» cuando pregunte por las notificaciones (hasta entonces los avisos
   salen a nombre de «Editor de Scripts»). Las capturas y los títulos de las ventanas necesitan «Grabación de
-  pantalla» (ver [«Claude ve tu pantalla»](#claude-ve-tu-pantalla)).
+  pantalla» (ver [«Estrela ve tu pantalla»](#estrela-ve-tu-pantalla)).
 - **Registros:** *Ayuda > Abrir registros* (ver [«Acerca de y ayuda»](#acerca-de-y-ayuda)).
 
 ## Actualizar

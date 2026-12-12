@@ -3,7 +3,8 @@
 # Your data (notes, preferences, skills, memory, cache) stays unless you ask. Usage: scripts/uninstall.sh [--purge-data]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
-APP="$HOME/Applications/Claude Panel.app"
+APP="$HOME/Applications/Estrela.app"
+LEGACY_APP="$HOME/Applications/Claude Panel.app"  # the name before 1.0
 LABEL="io.github.claudepanel"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/claude-panel.log"
@@ -58,17 +59,19 @@ echo "== Quitando claude-panel"
 launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
 rm -f "$AGENT"
 ok "arranque automático"
-pkill -f "$APP/Contents/MacOS/python" >/dev/null 2>&1 || true  # opened by hand
-if [ -d "$APP" ]; then
-  if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$LABEL" ]; then
-    # forget it in LaunchServices too, or Spotlight and Shortcuts keep offering it
-    "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
-    rm -rf "$APP"
-    ok "$APP"
-  else
-    echo "  ! $APP no es de claude-panel: no se toca."
+for app in "$APP" "$LEGACY_APP"; do
+  pkill -f "$app/Contents/MacOS/python" >/dev/null 2>&1 || true  # opened by hand
+  if [ -d "$app" ]; then
+    if [ "$(defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" = "$LABEL" ]; then
+      # forget it in LaunchServices too, or Spotlight and Shortcuts keep offering it
+      "$LSREGISTER" -u "$app" >/dev/null 2>&1 || true
+      rm -rf "$app"
+      ok "$app"
+    else
+      echo "  ! $app no es de claude-panel: no se toca."
+    fi
   fi
-fi
+done
 if [ "$PURGE" = yes ]; then forget_keys; fi
 rm -rf "$ROOT/venv"
 rm -f "$LOG"

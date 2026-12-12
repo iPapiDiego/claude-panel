@@ -15,11 +15,14 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from claude_panel.system.bundle import APP_NAME, BUNDLE_ID, EXECUTABLE
+from claude_panel.system.bundle import APP_NAME, BUNDLE_ID, EXECUTABLE, LEGACY_APP_NAME
 from claude_panel.system.login_item import launch_agent
 from claude_panel.system.session_notes import system_summary, write_session_notes
 
 ICON_NAME = "AppIcon"
+LSREGISTER = Path(
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+)
 
 
 def ok(text: str) -> None:
@@ -112,6 +115,31 @@ def _is_ours(app: Path) -> bool:
         return False
 
 
+def remove_legacy(app: Path, lsregister: Path = LSREGISTER) -> bool:
+    """Delete the «Claude Panel.app» of an install made before the rename, next to the new `app`; True if it did.
+
+    Only if its CFBundleIdentifier is ours: an app of somebody else with that name is never touched. A link to our
+    app is unlinked, not followed. It never raises: this must not stop the installer, so a failure leaves the old app.
+    LaunchServices is told to forget it, or Spotlight and Shortcuts keep offering «Claude Panel».
+    """
+    legacy = app.parent / f"{LEGACY_APP_NAME}.app"
+    try:
+        if legacy == app or not legacy.is_dir() or not _is_ours(legacy):
+            return False
+        if legacy.is_symlink():
+            legacy.unlink()
+        else:
+            shutil.rmtree(legacy)
+    except OSError:
+        return False
+    if lsregister.is_file():
+        try:
+            subprocess.run([str(lsregister), "-u", str(legacy)], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return True
+
+
 def write_bundle(app: Path, venv_python: Path, version: str, logo: Path) -> bool:
     """(Re)create the .app; returns whether it has an icon. Never replaces somebody else's."""
     if app.exists():
@@ -156,8 +184,10 @@ def main(argv: list[str] | None = None) -> None:
     print(f"== Aplicación ({args.app})")
     version = tomllib.loads((args.root / "pyproject.toml").read_text())["project"]["version"]
     venv_python = args.root / "venv" / "bin" / "python"
-    icon = write_bundle(args.app, venv_python, version, args.root / "assets" / "claude-panel-icon.svg")
+    icon = write_bundle(args.app, venv_python, version, args.root / "assets" / "estrela-icon.svg")
     ok("creada" if icon else "creada (sin icono)")
+    if remove_legacy(args.app):
+        ok(f"quitada la app vieja «{LEGACY_APP_NAME}»")
 
     if args.agent:
         args.agent.parent.mkdir(parents=True, exist_ok=True)

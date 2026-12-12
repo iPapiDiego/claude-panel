@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Estrela: app icon (install, .app, .dmg, .desktop). The tray and panel icons are separate and dynamic. -->
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14122B" stop-opacity="1"/><stop offset="1" stop-color="#06060F" stop-opacity="1"/></linearGradient><radialGradient id="halo"><stop offset="0" stop-color="#8B5CF6" stop-opacity="0.55"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/></radialGradient><radialGradient id="a"><stop offset="0" stop-color="#FF2D95" stop-opacity="0.95"/><stop offset="0.55" stop-color="#FF2D95" stop-opacity="0.55"/><stop offset="1" stop-color="#FF2D95" stop-opacity="0"/></radialGradient><radialGradient id="b"><stop offset="0" stop-color="#22D3EE" stop-opacity="0.95"/><stop offset="0.55" stop-color="#22D3EE" stop-opacity="0.55"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/></radialGradient><radialGradient id="c"><stop offset="0" stop-color="#3B82F6" stop-opacity="0.95"/><stop offset="0.55" stop-color="#3B82F6" stop-opacity="0.55"/><stop offset="1" stop-color="#3B82F6" stop-opacity="0"/></radialGradient><radialGradient id="core"><stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/><stop offset="0.3" stop-color="#E0F7FF" stop-opacity="1"/><stop offset="0.7" stop-color="#A78BFA" stop-opacity="0.7"/><stop offset="1" stop-color="#A78BFA" stop-opacity="0"/></radialGradient></defs>
+  <g transform="translate(512 512) scale(0.9196) translate(-512 -512)">
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+<circle cx="512" cy="512" r="380" fill="url(#halo)"/>
+  <ellipse cx="440" cy="460" rx="250" ry="200" fill="url(#a)" transform="rotate(-25 440 460)"/>
+  <ellipse cx="590" cy="560" rx="250" ry="190" fill="url(#b)" transform="rotate(30 590 560)"/>
+  <ellipse cx="480" cy="610" rx="220" ry="170" fill="url(#c)"/>
+  <circle cx="512" cy="512" r="210" fill="url(#core)"/>
+  </g>
+</svg>

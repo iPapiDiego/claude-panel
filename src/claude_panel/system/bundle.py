@@ -7,7 +7,8 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 BUNDLE_ID = "io.github.claudepanel"
-APP_NAME = "Claude Panel"
+APP_NAME = "Estrela"
+LEGACY_APP_NAME = "Claude Panel"  # what the app was called until 1.0: older installs and .dmg files still use it
 EXECUTABLE = "claude-panel"
 
 

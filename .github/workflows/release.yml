@@ -71,7 +71,7 @@ jobs:
       - name: Arrancar la app empaquetada
         env:
           QT_QPA_PLATFORM: offscreen
-        run: '"build/dist/Claude Panel.app/Contents/MacOS/claude-panel" --self-test'
+        run: '"build/dist/Estrela.app/Contents/MacOS/claude-panel" --self-test'
       - name: Publicar la versión
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,7 +81,7 @@ jobs:
           args=()
           if [ -f "$notes" ]; then args+=(--notes-file "$notes"); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes ${args[@]+"${args[@]}"} \
-            --title "Claude Panel ${GITHUB_REF_NAME#v}" \
+            --title "Estrela ${GITHUB_REF_NAME#v}" \
             dist/claude-panel-*-arm64.dmg dist/claude-panel-*-arm64.dmg.sha256
       - name: Borrar el llavero temporal
         if: always() && steps.cert.outputs.present == 'true'

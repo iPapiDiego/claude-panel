@@ -59,7 +59,8 @@ def log_file(platform: str, home: Path, env) -> Path:
 
 
 LOG_FILE = log_file(PLATFORM, HOME, os.environ)
-APP_ICON = ROOT / "assets" / "claude-chat.svg"
+APP_ICON = ROOT / "assets" / "estrela-icon.svg"  # the icon of Estrela: window, notifications, install, .app, About
+CLAUDE_LOGO = ROOT / "assets" / "claude-chat.svg"  # the logo of Claude, only for Ajustes > Proveedor and the history
 TOGGLE_SCRIPT = ROOT / "scripts" / "toggle.sh"
 CLAUDE_BIN = Path(shutil.which("claude") or HOME / ".local/bin/claude")
 # Written by ~/.claude/statusline-command.sh (optional, see README).

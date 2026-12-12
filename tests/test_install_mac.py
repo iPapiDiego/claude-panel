@@ -69,14 +69,98 @@ def test_info_plist():
 
 
 def test_launch_agent():
-    agent = login_item.launch_agent(Path("/Users/x/Applications/Claude Panel.app"), Path("/Users/x/l.log"))
+    agent = login_item.launch_agent(Path("/Users/x/Applications/Estrela.app"), Path("/Users/x/l.log"))
     assert agent["Label"] == LABEL
     assert agent["ProgramArguments"] == [
-        "/Users/x/Applications/Claude Panel.app/Contents/MacOS/claude-panel",
+        "/Users/x/Applications/Estrela.app/Contents/MacOS/claude-panel",
         "--hidden",
     ]
     assert agent["RunAtLoad"] is True and "KeepAlive" not in agent  # «Salir» means quit
     assert agent["StandardOutPath"] == agent["StandardErrorPath"] == "/Users/x/l.log"
+
+
+def fake_bundle(app: Path, identifier: str) -> Path:
+    (app / "Contents").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
+    return app
+
+
+def test_the_app_is_called_estrela():
+    info = mac_setup.info_plist("1", icon=True)
+    assert info["CFBundleName"] == info["CFBundleDisplayName"] == "Estrela"
+    assert mac_setup.APP_NAME == "Estrela" and mac_setup.LEGACY_APP_NAME == "Claude Panel"
+
+
+def test_the_old_app_of_this_project_is_removed(tmp_path):
+    app = tmp_path / "Estrela.app"
+    legacy = fake_bundle(tmp_path / "Claude Panel.app", LABEL)
+    assert mac_setup.remove_legacy(app) is True and not legacy.exists()
+    assert mac_setup.remove_legacy(app) is False  # nothing left
+
+
+def test_an_old_app_name_of_somebody_else_is_never_removed(tmp_path):
+    legacy = fake_bundle(tmp_path / "Claude Panel.app", "com.other.app")
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app") is False and legacy.is_dir()
+    (tmp_path / "Claude Panel.app" / "Contents" / "Info.plist").unlink()  # not even a readable app
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app") is False and legacy.is_dir()
+
+
+def test_the_old_app_is_forgotten_by_launch_services(tmp_path):
+    calls = tmp_path / "calls.log"
+    lsregister = tmp_path / "lsregister"
+    lsregister.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+    lsregister.chmod(0o755)
+    legacy = fake_bundle(tmp_path / "Claude Panel.app", LABEL)
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app", lsregister) is True
+    assert calls.read_text().strip() == f"-u {legacy}"
+    # not ours: nothing is deleted and nothing is forgotten
+    calls.unlink()
+    fake_bundle(tmp_path / "other" / "Claude Panel.app", "com.other.app")
+    assert mac_setup.remove_legacy(tmp_path / "other" / "Estrela.app", lsregister) is False and not calls.exists()
+
+
+def test_a_missing_or_broken_lsregister_does_not_stop_the_installer(tmp_path):
+    fake_bundle(tmp_path / "Claude Panel.app", LABEL)
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app", tmp_path / "no-such-lsregister") is True
+    broken = tmp_path / "lsregister"
+    broken.write_text("not a program")  # exec fails
+    broken.chmod(0o755)
+    fake_bundle(tmp_path / "Claude Panel.app", LABEL)
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app", broken) is True
+
+
+def test_a_link_to_our_old_app_is_unlinked_not_followed(tmp_path):
+    real = fake_bundle(tmp_path / "elsewhere" / "Mi app.app", LABEL)
+    link = tmp_path / "Claude Panel.app"
+    link.symlink_to(real)
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app", tmp_path / "none") is True
+    assert not link.is_symlink() and not link.exists()
+    assert real.is_dir()  # what the link pointed to stays
+
+
+def test_a_link_to_somebody_elses_app_is_left_alone(tmp_path):
+    real = fake_bundle(tmp_path / "elsewhere" / "Otra.app", "com.other.app")
+    link = tmp_path / "Claude Panel.app"
+    link.symlink_to(real)
+    assert mac_setup.remove_legacy(tmp_path / "Estrela.app", tmp_path / "none") is False
+    assert link.is_symlink() and real.is_dir()
+
+
+def test_an_old_app_that_cannot_be_deleted_does_not_raise(tmp_path):
+    legacy = fake_bundle(tmp_path / "Claude Panel.app", LABEL)
+    tmp_path.chmod(0o555)  # its folder cannot be written: removing it fails
+    try:
+        if os.access(tmp_path, os.W_OK):
+            pytest.skip("running as a user that can write anywhere")
+        assert mac_setup.remove_legacy(tmp_path / "Estrela.app", tmp_path / "none") is False
+    finally:
+        tmp_path.chmod(0o755)
+    assert legacy.is_dir()
+
+
+def test_the_installed_app_is_never_taken_for_the_old_one(tmp_path):
+    app = fake_bundle(tmp_path / "Claude Panel.app", LABEL)  # the app asked for has the old name: it is the one to keep
+    assert mac_setup.remove_legacy(app) is False and app.is_dir()
 
 
 @pytest.mark.slow
@@ -97,7 +181,7 @@ def test_the_launcher_runs_the_venv_python_from_inside_the_bundle(tmp_path):
 
 
 def test_a_bundle_that_is_not_ours_is_never_replaced(tmp_path):
-    app = tmp_path / "Claude Panel.app"
+    app = tmp_path / "Estrela.app"
     (app / "Contents").mkdir(parents=True)
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.other.app"}))
     with pytest.raises(SystemExit):
@@ -108,7 +192,7 @@ def test_a_bundle_that_is_not_ours_is_never_replaced(tmp_path):
 @pytest.mark.skipif(shutil.which("codesign") is None, reason="needs codesign (macOS)")
 @pytest.mark.slow
 def test_the_bundle_is_signed_as_this_app(tmp_path):
-    app = tmp_path / "Claude Panel.app"
+    app = tmp_path / "Estrela.app"
     mac_setup.write_bundle(app, Path(sys.executable), "1", config.APP_ICON)
     subprocess.run(["codesign", "--verify", "--deep", app], check=True)
     program = app / "Contents" / "MacOS" / "python"
@@ -119,7 +203,7 @@ def test_the_bundle_is_signed_as_this_app(tmp_path):
 @pytest.mark.skipif(shutil.which("iconutil") is None, reason="needs iconutil (macOS)")
 @pytest.mark.slow
 def test_the_icon_is_made_from_the_logo(tmp_path):
-    assert mac_setup.make_icns(config.ROOT / "assets" / "claude-panel-icon.svg", tmp_path / "AppIcon.icns")
+    assert mac_setup.make_icns(config.ROOT / "assets" / "estrela-icon.svg", tmp_path / "AppIcon.icns")
     assert (tmp_path / "AppIcon.icns").read_bytes()[:4] == b"icns"
 
 
@@ -162,7 +246,8 @@ esac
         stub(self.bin / "claude", "exit 0\n")
         stub(self.bin / "launchctl", f'echo "launchctl $*" >> "{self.log}"\n')
         stub(self.bin / "system_profiler", "exit 0\n")
-        self.app = self.home / "Applications" / "Claude Panel.app"
+        self.app = self.home / "Applications" / "Estrela.app"
+        self.legacy_app = self.home / "Applications" / "Claude Panel.app"  # the name before 1.0
         self.agent = self.home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
         self.session = self.home / ".local" / "state" / "claude-panel" / "session"
         self.app_log = self.home / "Library" / "Logs" / "claude-panel.log"
@@ -248,6 +333,34 @@ def test_no_autostart_is_remembered(machine):
 
 @mac_only
 @pytest.mark.slow
+def test_install_replaces_the_app_of_the_old_name(machine):
+    fake_bundle(machine.legacy_app, LABEL)
+    machine.agent.parent.mkdir(parents=True)
+    machine.agent.write_bytes(plistlib.dumps({"Label": LABEL}))  # it was installed with the start at login
+    out = machine.run("install.sh")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert machine.app.is_dir() and not machine.legacy_app.exists()
+    assert plistlib.loads(machine.agent.read_bytes())["ProgramArguments"][0].startswith(str(machine.app))
+
+
+@mac_only
+@pytest.mark.slow
+def test_install_leaves_an_old_name_that_is_not_ours(machine):
+    fake_bundle(machine.legacy_app, "com.other.app")
+    assert machine.run("install.sh").returncode == 0
+    assert machine.app.is_dir() and machine.legacy_app.is_dir()
+
+
+@mac_only
+@pytest.mark.slow
+def test_an_install_of_the_old_name_without_autostart_stays_without(machine):
+    fake_bundle(machine.legacy_app, LABEL)  # installed with --no-autostart: no LaunchAgent
+    assert machine.run("install.sh").returncode == 0
+    assert not machine.agent.exists() and "bootstrap" not in machine.calls()
+
+
+@mac_only
+@pytest.mark.slow
 def test_unknown_option(machine):
     out = machine.run("install.sh", "--nope")
     assert out.returncode == 2 and not machine.app.exists()
@@ -303,6 +416,24 @@ def test_uninstall_leaves_another_app_with_the_same_name(machine):
     (machine.app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.other.app"}))
     out = machine.run("uninstall.sh")
     assert out.returncode == 0 and machine.app.is_dir() and "no es de claude-panel" in out.stdout
+
+
+@mac_only
+@pytest.mark.slow
+def test_uninstall_also_removes_the_app_of_the_old_name(machine):
+    assert machine.run("install.sh").returncode == 0
+    fake_bundle(machine.legacy_app, LABEL)
+    out = machine.run("uninstall.sh")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert not machine.app.exists() and not machine.legacy_app.exists()
+
+
+@mac_only
+@pytest.mark.slow
+def test_uninstall_leaves_an_old_name_that_is_not_ours(machine):
+    fake_bundle(machine.legacy_app, "com.other.app")
+    out = machine.run("uninstall.sh")
+    assert out.returncode == 0 and machine.legacy_app.is_dir() and "no es de claude-panel" in out.stdout
 
 
 @mac_only

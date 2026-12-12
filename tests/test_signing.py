@@ -126,15 +126,15 @@ def test_the_workflow_keychain_is_the_only_one_searched_and_used(tmp_path):
     mac = Mac(tmp_path, NAME)
     keychain = str(tmp_path / "my keychain.keychain-db")  # with a space: it travels as one argument
     done = mac.run(
-        'IDENTITY=$(pick_sign_identity); sign_app "/x/Claude Panel.app" "$IDENTITY"',
+        'IDENTITY=$(pick_sign_identity); sign_app "/x/Estrela.app" "$IDENTITY"',
         CLAUDE_PANEL_SIGN_KEYCHAIN=keychain,
     )
     assert done.returncode == 0
     calls = mac.calls()
     assert calls[0] == f"security find-identity -p codesigning {keychain}"
-    assert calls[1] == f"codesign --force --deep -s {NAME} --keychain {keychain} /x/Claude Panel.app"
-    assert calls[2] == "codesign --verify --deep --strict /x/Claude Panel.app"
-    assert calls[3] == "codesign -d -r- /x/Claude Panel.app"  # the designated requirement is shown
+    assert calls[1] == f"codesign --force --deep -s {NAME} --keychain {keychain} /x/Estrela.app"
+    assert calls[2] == "codesign --verify --deep --strict /x/Estrela.app"
+    assert calls[3] == "codesign -d -r- /x/Estrela.app"  # the designated requirement is shown
 
 
 @pytest.mark.slow

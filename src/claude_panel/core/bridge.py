@@ -486,7 +486,7 @@ class ClaudeBridge(QObject):
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
                 "permissionDecisionReason": (
-                    "Claude Panel no deja cambiar los ajustes de su propia sesión (.claude/ ni .mcp.json, salvo las "
+                    "Estrela no deja cambiar los ajustes de su propia sesión (.claude/ ni .mcp.json, salvo las "
                     f"skills): si hace falta, dile a {USER_NAME} que lo haga él."
                 ),
             }

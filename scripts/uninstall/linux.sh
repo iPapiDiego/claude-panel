@@ -68,7 +68,7 @@ if [ -n "$PID" ] && ps -p "$PID" -o args= 2>/dev/null | grep -q claude_panel; th
 fi
 rm -f "$PIDF" "${PIDF%.pid}.log"
 
-rm -f "$DESKTOP" "$ICONS_DIR/claude-chat.svg" "$ICONS_DIR/claude-panel-icon.svg"
+rm -f "$DESKTOP" "$ICONS_DIR/claude-chat.svg" "$ICONS_DIR/estrela-icon.svg" "$ICONS_DIR/claude-panel-icon.svg"
 ok "lanzador e iconos"
 rm -f "$AUTOSTART"
 ok "inicio automático"

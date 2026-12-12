@@ -238,7 +238,7 @@ def test_the_packaged_app_is_its_own_helper(monkeypatch):
 def test_the_packaged_app_quotes_its_own_executable_inside_the_bundle(monkeypatch):
     import shlex
 
-    executable = "/Applications/Claude Panel.app/Contents/MacOS/claude-panel"
+    executable = "/Applications/Mi App.app/Contents/MacOS/claude-panel"
     monkeypatch.setattr(providers.config, "FROZEN", True)
     monkeypatch.setattr(providers.sys, "executable", executable)
     command = providers.helper_command(providers.DEEPSEEK)

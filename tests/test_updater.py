@@ -4,6 +4,7 @@ import hashlib
 import os
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from claude_panel import config
 from claude_panel.core import updates
 from claude_panel.system import bundle, updater
 from conftest import program, wait_for
@@ -87,7 +89,7 @@ class Run:
     """An Updater against the local server, with what it emitted."""
 
     def __init__(self, server: Server, tmp: Path):
-        self.app = fake_app(tmp / "Apps" / "Claude Panel.app", "0.4.0")
+        self.app = fake_app(tmp / "Apps" / "Estrela.app", "0.4.0")
         source = updates.source({updates.TEST_URL_VAR: f"{server.url}/latest"})
         self.updater = updater.Updater("0.4.0", source, tmp / "cache", self.app)
         self.checked, self.staged, self.failed = [], [], []
@@ -200,8 +202,8 @@ def tools(tmp_path, monkeypatch):
 
 
 def test_stage_copies_next_to_the_app(tmp_path, tools):
-    app = fake_app(tmp_path / "Apps" / "Claude Panel.app", "0.4.0")
-    fake_app(tmp_path / "volume" / "Claude Panel.app", "0.5.0")
+    app = fake_app(tmp_path / "Apps" / "Estrela.app", "0.4.0")
+    fake_app(tmp_path / "volume" / "Estrela.app", "0.5.0")
     leftover = app.parent / f"{updater.STAGING_PREFIX}old"
     leftover.mkdir()
     new = updater.stage(tmp_path / "volume", app, "0.5.0")
@@ -215,35 +217,99 @@ def test_stage_copies_next_to_the_app(tmp_path, tools):
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"identifier": "com.other.app"}, "no es Claude Panel"),
+        ({"identifier": "com.other.app"}, "no es Estrela"),
         ({"version": "0.4.9"}, "no la 0.5.0"),
     ],
 )
 def test_stage_refuses_another_app(tmp_path, tools, changes, message):
-    app = fake_app(tmp_path / "Apps" / "Claude Panel.app", "0.4.0")
-    fake_app(tmp_path / "volume" / "Claude Panel.app", **{"version": "0.5.0", **changes})
+    app = fake_app(tmp_path / "Apps" / "Estrela.app", "0.4.0")
+    fake_app(tmp_path / "volume" / "Estrela.app", **{"version": "0.5.0", **changes})
     with pytest.raises(updater.UpdateError, match=message):
         updater.stage(tmp_path / "volume", app, "0.5.0")
-    assert [p.name for p in app.parent.iterdir()] == ["Claude Panel.app"] and "hdiutil detach" in tools.read_text()
+    assert [p.name for p in app.parent.iterdir()] == ["Estrela.app"] and "hdiutil detach" in tools.read_text()
 
 
 def test_stage_without_an_app_in_the_dmg(tmp_path, tools):
-    app = fake_app(tmp_path / "Apps" / "Claude Panel.app", "0.4.0")
+    app = fake_app(tmp_path / "Apps" / "Estrela.app", "0.4.0")
     (tmp_path / "volume").mkdir()
     with pytest.raises(updater.UpdateError):
         updater.stage(tmp_path / "volume", app, "0.5.0")
-    assert [p.name for p in app.parent.iterdir()] == ["Claude Panel.app"]
+    assert [p.name for p in app.parent.iterdir()] == ["Estrela.app"]
+
+
+def test_stage_a_dmg_built_before_the_rename(tmp_path, tools):
+    app = fake_app(tmp_path / "Apps" / "Claude Panel.app", "0.4.0")  # an install of the old name, updated in place
+    fake_app(tmp_path / "volume" / "Claude Panel.app", "0.5.0")  # a .dmg that only has the old name
+    new = updater.stage(tmp_path / "volume", app, "0.5.0")
+    assert new.name == "Claude Panel.app" and version_of(new) == "0.5.0"
+
+
+def test_stage_prefers_estrela_when_the_dmg_has_both(tmp_path, tools):
+    app = fake_app(tmp_path / "Apps" / "Claude Panel.app", "0.4.0")
+    fake_app(tmp_path / "volume" / "Estrela.app", "0.5.0")
+    fake_app(tmp_path / "volume" / "Claude Panel.app", "0.4.9")  # not the one to take
+    new = updater.stage(tmp_path / "volume", app, "0.5.0")
+    assert version_of(new) == "0.5.0"
+
+
+def test_the_app_in_a_dmg_with_the_hidden_link(tmp_path, tools):
+    """What the updater of an old version sees: only «Claude Panel.app», a link to Estrela.app."""
+    fake_app(tmp_path / "volume" / "Estrela.app", "0.5.0")
+    (tmp_path / "volume" / "Claude Panel.app").symlink_to("Estrela.app")
+    assert updater._app_in(tmp_path / "volume") == tmp_path / "volume" / "Estrela.app"
+    (tmp_path / "volume" / "Estrela.app").rename(tmp_path / "volume" / "Otra.app")  # the link breaks
+    (tmp_path / "volume" / "Claude Panel.app").unlink()
+    assert not updater._app_in(tmp_path / "volume").exists()
+
+
+def test_the_names_of_the_app_in_the_dmg():
+    assert (bundle.APP_NAME, bundle.LEGACY_APP_NAME) == ("Estrela", "Claude Panel")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs hdiutil and codesign (macOS)")
+@pytest.mark.slow
+def test_stage_a_real_dmg_with_the_hidden_link(tmp_path):
+    """The .dmg as scripts/build-dmg.sh makes it: it serves a version that looks for Estrela.app and an old one."""
+    source = fake_app(tmp_path / "volume" / "Estrela.app", "0.5.0")
+    subprocess.run(["codesign", "--force", "--deep", "-s", "-", source], check=True, capture_output=True)
+    (tmp_path / "volume" / "Claude Panel.app").symlink_to("Estrela.app")
+    dmg = tmp_path / "x.dmg"
+    script = config.ROOT / "scripts" / "build-dmg.sh"
+    make = f'source "{script}"; make_dmg "{tmp_path / "volume"}" "{dmg}" Estrela "Claude Panel.app"'
+    done = subprocess.run(["/bin/bash", "-c", make], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout + done.stderr
+    app = fake_app(tmp_path / "Apps" / "Estrela.app", "0.4.0")
+    assert version_of(updater.stage(dmg, app, "0.5.0")) == "0.5.0"  # this version: Estrela.app
+    # an old version copies «Claude Panel.app» with ditto, which follows the link given on its command line
+    mount = tmp_path / "mnt"
+    mount.mkdir()
+    attach = ["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, dmg]
+    subprocess.run(attach, check=True, capture_output=True)
+    try:
+        copy = tmp_path / "old-copy.app"
+        subprocess.run(["ditto", mount / "Claude Panel.app", copy], check=True)
+        assert version_of(copy) == "0.5.0" and not copy.is_symlink()
+        assert os.stat(copy).st_flags & stat.UF_HIDDEN == 0  # updated in place, it must not vanish from Finder
+        flags = subprocess.run(
+            ["stat", "-f", "%Sf", mount / "Claude Panel.app"], capture_output=True, text=True, check=True
+        ).stdout
+        assert "hidden" in flags  # Finder does not show the link
+        assert (mount / "Estrela.app").is_dir() and "hidden" not in subprocess.run(
+            ["stat", "-f", "%Sf", mount / "Estrela.app"], capture_output=True, text=True, check=True
+        ).stdout
+    finally:
+        subprocess.run(["hdiutil", "detach", "-force", mount], capture_output=True)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs hdiutil and codesign (macOS)")
 @pytest.mark.slow
 def test_stage_a_real_dmg(tmp_path):
-    source = fake_app(tmp_path / "volume" / "Claude Panel.app", "0.5.0")
+    source = fake_app(tmp_path / "volume" / "Estrela.app", "0.5.0")
     subprocess.run(["codesign", "--force", "--deep", "-s", "-", source], check=True, capture_output=True)
     dmg = tmp_path / "x.dmg"
     command = ["hdiutil", "create", "-quiet", "-srcfolder", tmp_path / "volume", "-format", "UDZO", dmg]
     subprocess.run(command, check=True)
-    app = fake_app(tmp_path / "Apps" / "Claude Panel.app", "0.4.0")
+    app = fake_app(tmp_path / "Apps" / "Estrela.app", "0.4.0")
     new = updater.stage(dmg, app, "0.5.0")
     assert version_of(new) == "0.5.0"
     assert str(tmp_path) not in subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout.replace(
@@ -254,8 +320,8 @@ def test_stage_a_real_dmg(tmp_path):
 # ------------------------------------------------------------ the swap
 class Swap:
     def __init__(self, tmp: Path, open_fails: str = ""):
-        self.app = fake_app(tmp / "Apps" / "Claude Panel.app", "0.4.0")
-        self.new = fake_app(self.app.parent / f"{updater.STAGING_PREFIX}1" / "Claude Panel.app", "0.5.0")
+        self.app = fake_app(tmp / "Apps" / "Estrela.app", "0.4.0")
+        self.new = fake_app(self.app.parent / f"{updater.STAGING_PREFIX}1" / "Estrela.app", "0.5.0")
         self.opened = tmp / "opened.log"
         fail = f'grep -q {open_fails} "$1/Contents/Info.plist" && exit 1\n' if open_fails else ""
         app = 'for a in "$@"; do case $a in *.app) set -- "$a" "$@"; break ;; esac; done\n'
@@ -282,7 +348,7 @@ def test_swap(tmp_path):
     swap = Swap(tmp_path)
     assert swap.run() == 0
     assert version_of(swap.app) == "0.5.0" and swap.opened.read_text() == f"{swap.app}\n"
-    assert [p.name for p in swap.app.parent.iterdir()] == ["Claude Panel.app"]  # no .old, no staging
+    assert [p.name for p in swap.app.parent.iterdir()] == ["Estrela.app"]  # no .old, no staging
     assert not swap.script.exists()
 
 
@@ -316,7 +382,7 @@ def test_swap_restores_the_old_app(tmp_path, failure):
         shutil.rmtree(swap.new)
     assert swap.run() == 1
     assert version_of(swap.app) == "0.4.0" and swap.opened.read_text().splitlines()[-1] == str(swap.app)
-    assert [p.name for p in swap.app.parent.iterdir()] == ["Claude Panel.app"]
+    assert [p.name for p in swap.app.parent.iterdir()] == ["Estrela.app"]
 
 
 @pytest.mark.skipif(os.getuid() == 0, reason="root writes anywhere")
@@ -338,7 +404,7 @@ def test_swap_reopening_another_way(tmp_path, mode, opens):
     assert version_of(swap.app) == "0.5.0"
     opened = swap.opened.read_text().splitlines() if swap.opened.exists() else []
     assert opened == [line.format(app=swap.app) for line in opens]
-    assert [p.name for p in swap.app.parent.iterdir()] == ["Claude Panel.app"]
+    assert [p.name for p in swap.app.parent.iterdir()] == ["Estrela.app"]
 
 
 @pytest.mark.slow
@@ -358,13 +424,13 @@ def test_swap_restores_the_old_app_in_every_mode(tmp_path, mode, failure, last):
     assert version_of(swap.app) == "0.4.0"
     opened = swap.opened.read_text().splitlines() if swap.opened.exists() else []
     assert (opened[-1] if opened else None) == (last.format(app=swap.app) if last else None)
-    assert [p.name for p in swap.app.parent.iterdir()] == ["Claude Panel.app"]
+    assert [p.name for p in swap.app.parent.iterdir()] == ["Estrela.app"]
 
 
 def test_apply_says_how_to_reopen(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: started.append(a[0]))
-    updater.apply(tmp_path / "Claude Panel.app", tmp_path / "new.app", tmp_path / "log", "hidden")
+    updater.apply(tmp_path / "Estrela.app", tmp_path / "new.app", tmp_path / "log", "hidden")
     assert started[0][-2:] == ["300", "hidden"]
     Path(started[0][1]).unlink()
 
@@ -374,7 +440,7 @@ def test_apply_runs_the_script_on_its_own(tmp_path, monkeypatch):
     monkeypatch.setattr(updater.subprocess, "Popen", lambda *a, **k: started.append((a[0], k)))
     monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", "/x")
     monkeypatch.setenv("QT_PLUGIN_PATH", "/x")
-    app = fake_app(tmp_path / "Claude Panel.app", "0.4.0")
+    app = fake_app(tmp_path / "Estrela.app", "0.4.0")
     updater.apply(app, tmp_path / "new.app", tmp_path / "log")
     command, options = started[0]
     assert command[0] == "/bin/sh" and command[2:] == [

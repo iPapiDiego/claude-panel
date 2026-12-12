@@ -1,11 +1,12 @@
 #!/bin/bash
-# Install the Claude chat window on macOS (menu bar icon). No sudo, and it installs no tools
+# Install Estrela (the Claude chat window) on macOS (menu bar icon). No sudo, and it installs no tools
 # by itself: it says what is missing. Run it again to update. Works with the bash 3.2 of macOS.
 # Usage: scripts/install.sh [--no-autostart | --autostart]   (it detects the system and runs this)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 SESSION="${XDG_STATE_HOME:-$HOME/.local/state}/claude-panel/session"
-APP="$HOME/Applications/Claude Panel.app"
+APP="$HOME/Applications/Estrela.app"
+LEGACY_APP="$HOME/Applications/Claude Panel.app"  # the name before 1.0: mac_setup.py removes it if it is ours
 LABEL="io.github.claudepanel"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/claude-panel.log"
@@ -36,7 +37,7 @@ for arg in "$@"; do
   esac
 done
 if [ -z "$AUTOSTART" ]; then  # an update keeps what was chosen
-  if [ -d "$APP" ] && [ ! -f "$AGENT" ]; then AUTOSTART=no; else AUTOSTART=yes; fi
+  if { [ -d "$APP" ] || [ -d "$LEGACY_APP" ]; } && [ ! -f "$AGENT" ]; then AUTOSTART=no; else AUTOSTART=yes; fi
 fi
 
 if [ "$(uname -s)" != Darwin ]; then
@@ -73,7 +74,7 @@ if [ "$missing" = 1 ]; then
 fi
 case "$ROOT/" in
   "$HOME/Documents/"*|"$HOME/Desktop/"*|"$HOME/Downloads/"*)
-    echo "  ! El repositorio está en una carpeta protegida: macOS preguntará si «Claude Panel»"
+    echo "  ! El repositorio está en una carpeta protegida: macOS preguntará si «Estrela»"
     echo "    puede acceder a ella. Para evitarlo, clónalo en ~/.local/share/claude-panel" ;;
 esac
 
@@ -130,14 +131,14 @@ else
 fi
 
 echo
-echo "Listo. Abre «Claude Panel» desde Spotlight o desde ~/Applications; su icono queda en la barra de menús."
+echo "Listo. Abre «Estrela» desde Spotlight o desde ~/Applications; su icono queda en la barra de menús."
 echo "Si ya la tenías abierta, ciérrala con «Salir» y ábrela otra vez para usar la versión nueva."
 echo
 echo "Atajo de teclado (opcional):"
-echo "  · Atajos: crea un atajo, añade la acción «Abrir app», elige Claude Panel y, en los"
+echo "  · Atajos: crea un atajo, añade la acción «Abrir app», elige Estrela y, en los"
 echo "    detalles del atajo (ⓘ), pulsa «Añadir atajo de teclado»."
-echo "  · Raycast: busca «Claude Panel», abre sus acciones y asígnale una tecla («Hotkey»)."
+echo "  · Raycast: busca «Estrela», abre sus acciones y asígnale una tecla («Hotkey»)."
 echo "Volver a abrir la app (o usar el atajo) alterna la ventana: la muestra o la oculta."
 echo
-echo "Permisos: con el primer aviso, macOS preguntará si «Claude Panel» puede enviar notificaciones:"
+echo "Permisos: con el primer aviso, macOS preguntará si «Estrela» puede enviar notificaciones:"
 echo "pulsa «Permitir». La captura de pantalla necesita «Grabación de pantalla» en Privacidad y seguridad."

@@ -110,7 +110,7 @@ def started_by_panel(pid: int, procs: dict[int, Proc]) -> bool:
 def app_of(pid: int, procs: dict[int, Proc]) -> str:
     proc = procs[pid]
     if is_panel(proc) or (is_claude_cli(proc) and started_by_panel(proc.ppid, procs)):
-        return "Panel de Claude"  # the window and its CLI
+        return "Estrela"  # the window and its CLI
     if is_claude_cli(proc):
         return "Claude Code (terminal)"
     bundle = re.search(r"/([^/]+)\.app/", proc.path)  # the outermost: helpers count for their app

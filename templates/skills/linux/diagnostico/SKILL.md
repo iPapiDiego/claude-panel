@@ -31,7 +31,7 @@ Para que se ejecuten sin pedir permiso, escribe cada comando en una línea y sin
   veces las bibliotecas compartidas (Chrome o Steam salen hasta 2-3 veces más grandes).
 - Da las cifras tal cual salen (p. ej. "Chrome: 951 MB"). Si el total no cuadra con `free -h`
   ("used"), dilo.
-- El panel de Claude (esta ventana) y Claude Code en la terminal salen por separado.
+- Estrela (esta ventana) y Claude Code en la terminal salen por separado.
 
 ## Limpieza segura (pide confirmación)
 - Caché de paquetes: `pkexec dnf clean all`.

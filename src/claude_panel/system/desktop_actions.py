@@ -59,8 +59,8 @@ SERVICE = "claude-panel-ydotoold.service"
 TERMINALS = ("konsole", "kitty", "alacritty", "foot", "wezterm", "xterm", "terminal")
 
 ACCESSIBILITY_HELP = (
-    "macOS no deja a Claude Panel escribir en otras apps. Para concederlo: Ajustes del Sistema > "
-    "Privacidad y seguridad > Accesibilidad, activa Claude Panel (o «Abrir Ajustes» en Ajustes > Ver y actuar) "
+    "macOS no deja a Estrela escribir en otras apps. Para concederlo: Ajustes del Sistema > "
+    "Privacidad y seguridad > Accesibilidad, activa Estrela (o «Abrir Ajustes» en Ajustes > Ver y actuar) "
     "y vuelve a intentarlo."
 )
 LINUX_HELP = "Pídele al usuario que abra Ajustes > Ver y actuar y pulse «Activar» (pide la contraseña una vez)."
@@ -401,7 +401,7 @@ modprobe uinput || true
 echo uinput > /etc/modules-load.d/claude-panel-uinput.conf
 cat > /etc/systemd/system/@SERVICE@ <<UNIT
 [Unit]
-Description=ydotoold para Claude Panel (escribir en otras apps)
+Description=ydotoold para Estrela (escribir en otras apps)
 
 [Service]
 ExecStart=$daemon --socket-path=@SOCKET@ --socket-perm=0600 --socket-own=$uid:$gid
@@ -571,7 +571,7 @@ async def _ydotool(args: list[str]) -> bool:
 
 def _failed(app: str) -> Outcome:
     hint = (
-        " Comprueba que esté abierta y que Claude Panel tenga el permiso de Accesibilidad."
+        " Comprueba que esté abierta y que Estrela tenga el permiso de Accesibilidad."
         if config.PLATFORM == "macos"
         else ""
     )
@@ -688,7 +688,7 @@ async def _whatsapp_mac(contact: str, message: str, send: bool, phone: str | Non
         return Outcome(
             False,
             "No pude usar WhatsApp. Comprueba que esté instalada, abierta y con la sesión iniciada, "
-            "y que Claude Panel tenga el permiso de Accesibilidad.",
+            "y que Estrela tenga el permiso de Accesibilidad.",
         )
     return _sent(recipient, send, phone)
 

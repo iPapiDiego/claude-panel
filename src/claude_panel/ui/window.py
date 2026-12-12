@@ -79,7 +79,7 @@ JUST_ACTIVATED_S = 0.4  # macOS: an activation this recent came from opening the
 CLICK_TAKES_FOCUS_S = 0.4  # macOS: a focus lost this recently was taken by the click on the menu bar icon
 FIRST_CHECK_MS = 5000  # packaged app: look for a new version once the start is over
 NOTICE_DELAY_MS = 1500  # packaged app: say it was updated once the menu bar icon is there
-MOVE_TITLE = "Mueve Claude Panel a Aplicaciones"
+MOVE_TITLE = "Mueve Estrela a Aplicaciones"
 
 
 _RESIZE_CURSORS = {
@@ -557,7 +557,7 @@ class MainWindow(QWidget):
         before = self.prefs.get("updated_from")
         self._save_pref("updated_from", None)
         if before and updates.is_newer(config.VERSION, before):  # not if it had to go back
-            self._post_notification("Claude Panel", f"Claude Panel se actualizó a {config.VERSION}")
+            self._post_notification("Estrela", f"Estrela se actualizó a {config.VERSION}")
 
     def _build_login_section(self) -> None:
         """Ajustes > Inicio: the box «Abrir al iniciar sesión» of Linux and of macOS run from the repo."""
@@ -598,7 +598,7 @@ class MainWindow(QWidget):
         self._show_login_state(login_item.is_enabled())
 
     def show_move_notice(self) -> None:
-        self.move_notice = QMessageBox(QMessageBox.Information, "Claude Panel", MOVE_TITLE, QMessageBox.Ok, self)
+        self.move_notice = QMessageBox(QMessageBox.Information, "Estrela", MOVE_TITLE, QMessageBox.Ok, self)
         self.move_notice.setInformativeText(
             "Arrástrala a la carpeta Aplicaciones y ábrela desde allí. Mientras tanto no se actualiza "
             "ni se abre al iniciar sesión."

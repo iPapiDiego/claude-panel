@@ -92,7 +92,7 @@ vuelven a pedir. Si un permiso viejo no se aplica, restablécelo con `tccutil re
 Para comprobar que dos builds comparten requisito:
 
 ```bash
-codesign -d -r- "build/dist/Claude Panel.app" 2>&1 | grep designated   # debe decir «certificate leaf», no «cdhash»
+codesign -d -r- "build/dist/Estrela.app" 2>&1 | grep designated   # debe decir «certificate leaf», no «cdhash»
 ```
 
 El actualizador de la app (`system/updater.py`) no cambia: solo comprueba que la copia descargada esté completa

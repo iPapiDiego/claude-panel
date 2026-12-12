@@ -27,7 +27,7 @@ def button(widget, text):
 # ------------------------------------------------------------ the section
 def test_the_section(qapp):
     section = AboutSection("0.6.0", packaged=True)
-    assert "Claude Panel 0.6.0" in texts(section) and "Diego AP (iPapiDiego)" in texts(section)
+    assert "Estrela 0.6.0" in texts(section) and "Diego AP (iPapiDiego)" in texts(section)
     assert "git pull" not in texts(section)
     got = []
     for name in ("about", "release_notes", "report", "logs"):
@@ -47,7 +47,7 @@ def test_the_dialog(qapp):
     assert not button(dialog, "Copiar información").isEnabled()  # until it knows the versions
     dialog.set_info(INFO)
     shown = texts(dialog)
-    for expected in ("Claude Panel", "Versión 0.6.0", "Creado por", "Diego AP (iPapiDiego)", "Licencia MIT"):
+    for expected in ("Estrela", "Versión 0.6.0", "Creado por", "Diego AP (iPapiDiego)", "Licencia MIT"):
         assert expected in shown
     for url in (about.PROFILE_URL, about.LICENSE_URL, about.REPOSITORY_URL):
         assert f'href="{url}"' in shown
@@ -130,7 +130,7 @@ def make_window(qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(window.desktop_actions, "typing_ready", lambda: True)
 
     def make(packaged=True, platform="macos"):
-        app = tmp_path / "Apps" / "Claude Panel.app"
+        app = tmp_path / "Apps" / "Estrela.app"
         app.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(config, "PLATFORM", platform)
         monkeypatch.setattr(config, "APP_BUNDLE", app if packaged else None)

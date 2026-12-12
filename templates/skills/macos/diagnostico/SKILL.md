@@ -37,7 +37,7 @@ Para que se ejecuten sin pedir permiso, escribe cada comando en una línea y sin
 - Da las cifras tal cual salen (p. ej. "Google Chrome: 1.40 GB"). Incluyen memoria comprimida y en
   intercambio, así que el total puede no cuadrar con la RAM usada: si pasa, dilo.
 - Solo salen los procesos del usuario. Los del sistema (WindowServer, por ejemplo) se ven con `top`.
-- El panel de Claude (esta ventana) y Claude Code en la terminal salen por separado.
+- Estrela (esta ventana) y Claude Code en la terminal salen por separado.
 
 ## Limpieza segura (pide confirmación)
 - Homebrew: `brew cleanup -n` para ver y `brew cleanup` para liberar.

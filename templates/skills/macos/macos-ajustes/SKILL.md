@@ -37,10 +37,10 @@ Sin él, `active_context` no trae los títulos de las ventanas y `look_at_screen
 Solo el usuario puede concederlo: no lo intentes con comandos, `tccutil` ni editando la base de datos de permisos.
 
 1. Abre el apartado: `open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"`
-   (o que pulse **Abrir Ajustes** en los Ajustes de Claude Panel > «Ver la pantalla», que además dice si ya está concedido).
-2. En *Privacidad y seguridad > Grabación de pantalla y audio del sistema*, que active **Claude Panel**.
+   (o que pulse **Abrir Ajustes** en los Ajustes de Estrela > «Ver la pantalla», que además dice si ya está concedido).
+2. En *Privacidad y seguridad > Grabación de pantalla y audio del sistema*, que active **Estrela**.
    Si no sale en la lista, con «+» se añade la app (`/Applications` o `~/Applications`).
-3. Que cierre Claude Panel con «Salir» y la vuelva a abrir: el permiso se aplica al arrancar.
+3. Que cierre Estrela con «Salir» y la vuelva a abrir: el permiso se aplica al arrancar.
 
 Tras actualizar la app (no tiene firma de Apple), macOS puede volver a pedirlo: si aparece activada pero no funciona,
 que la quite de la lista con «−» y la añada otra vez.

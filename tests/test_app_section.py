@@ -365,7 +365,7 @@ def make_window(qapp, monkeypatch, tmp_path):
     made = []
 
     def make(frozen, misplaced=False):
-        app = tmp_path / ("AppTranslocation" if misplaced else "Apps") / "Claude Panel.app"
+        app = tmp_path / ("AppTranslocation" if misplaced else "Apps") / "Estrela.app"
         app.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(config, "PLATFORM", "macos")
         monkeypatch.setattr(config, "APP_BUNDLE", app if frozen else None)
@@ -404,11 +404,11 @@ def test_the_packaged_app_has_it(make_window, monkeypatch, tmp_path):
 def test_a_misplaced_app_asks_to_be_moved(make_window):
     main = make_window(frozen=True, misplaced=True)
     (section,) = main.settings.findChildren(AppSection)
-    assert "Mueve Claude Panel a Aplicaciones" in section.status.text()
+    assert "Mueve Estrela a Aplicaciones" in section.status.text()
     assert not section.check.isEnabled() and not section.start_at_login.isEnabled()
     main.show_move_notice()
     assert wait_for(lambda: main.move_notice is not None and main.move_notice.isVisible())
-    assert "Mueve Claude Panel a Aplicaciones" in main.move_notice.text()
+    assert "Mueve Estrela a Aplicaciones" in main.move_notice.text()
     main.move_notice.close()
 
 
@@ -445,7 +445,7 @@ def test_it_says_it_was_updated(make_window, monkeypatch, before, said):
         assert wait_for(lambda: notices)
     else:
         settle()
-    assert notices == ([f"Claude Panel se actualizó a {config.VERSION}"] if said else [])
+    assert notices == ([f"Estrela se actualizó a {config.VERSION}"] if said else [])
     assert main.prefs.get("updated_from") is None
 
 

@@ -40,6 +40,8 @@ def check() -> list[str]:
         problems.append("no se sabe qué versión es")
     if not QSvgRenderer(str(config.APP_ICON)).isValid():
         problems.append(f"falta el icono ({config.APP_ICON})")
+    if not QSvgRenderer(str(config.CLAUDE_LOGO)).isValid():
+        problems.append(f"falta el logo de Claude ({config.CLAUDE_LOGO})")
     if not (config.ROOT / "templates" / f"session-CLAUDE.{config.PLATFORM}.md").is_file():
         problems.append("falta la plantilla de las notas de sesión")
     if not skill_folders(config.SKILLS_DIR, config.PLATFORM):

@@ -11,8 +11,10 @@ from urllib.parse import quote, urlencode
 
 from claude_panel import config
 from claude_panel.core import updates
+from claude_panel.system import bundle
 
-APP_NAME = "Claude Panel"
+APP_NAME = bundle.APP_NAME
+MEANING = "Estrela significa «estrella» en portugués y gallego: una luz que te guía en tu PC."
 AUTHOR = "Diego AP"
 AUTHOR_HANDLE = "iPapiDiego"
 PROFILE_URL = f"https://github.com/{updates.REPOSITORY.split('/')[0]}"

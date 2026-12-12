@@ -54,7 +54,7 @@ def test_the_entry_opens_the_app_hidden_through_toggle_sh(tmp_path):
     for expected in (
         "[Desktop Entry]",
         "Type=Application",
-        "Name=Claude Panel",
+        "Name=Estrela",
         "NoDisplay=true",
         "Terminal=false",
         "X-GNOME-Autostart-enabled=true",
@@ -160,15 +160,15 @@ def test_the_installer_does_not_turn_on_what_was_off(tmp_path):
 
 
 # ------------------------------------------------------------ macOS: which .app
-def make_app(home: Path, identifier: str = login_item.BUNDLE_ID) -> Path:
-    app = home / "Applications" / "Claude Panel.app"
+def make_app(home: Path, identifier: str = login_item.BUNDLE_ID, name: str = "Estrela.app") -> Path:
+    app = home / "Applications" / name
     (app / "Contents").mkdir(parents=True)
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier}))
     return app
 
 
 def test_the_packaged_app_is_its_own_login_item(tmp_path):
-    packaged = tmp_path / "Apps" / "Claude Panel.app"
+    packaged = tmp_path / "Apps" / "Estrela.app"
     assert login_item.find_app(tmp_path, packaged) == packaged
 
 
@@ -181,12 +181,32 @@ def test_from_the_repository_the_app_is_the_one_the_install_script_made(tmp_path
 
 def test_an_app_of_somebody_else_is_not_ours(tmp_path):
     make_app(tmp_path, "com.otro.app")
+    make_app(tmp_path, "com.otro.app", "Claude Panel.app")
     assert login_item.find_app(tmp_path) is None
 
 
+def test_an_install_of_the_old_name_is_still_found(tmp_path):
+    old = make_app(tmp_path, name="Claude Panel.app")
+    assert login_item.find_app(tmp_path) == old
+    new = make_app(tmp_path)  # the installer made the new one: it wins
+    assert login_item.find_app(tmp_path) == new
+
+
+def test_the_old_app_of_somebody_else_does_not_hide_ours(tmp_path):
+    make_app(tmp_path, "com.otro.app", "Estrela.app")
+    old = make_app(tmp_path, name="Claude Panel.app")
+    assert login_item.find_app(tmp_path) == old
+
+
+def test_the_names_come_from_bundle():
+    assert login_item.APP_NAME == "Estrela.app" and login_item.LEGACY_APP == "Claude Panel.app"
+    lines = login_item.desktop_entry(ROOT).splitlines()
+    assert "Name=Estrela" in lines and "Comment=Abre Estrela oculto al iniciar sesión" in lines
+
+
 def test_on_a_mac_without_an_app_the_box_cannot_be_ticked(tmp_path):
-    assert "Claude Panel.app" in login_item.unavailable_reason(None, "macos")
-    with pytest.raises(OSError, match="Claude Panel.app"):
+    assert "Estrela.app" in login_item.unavailable_reason(None, "macos")
+    with pytest.raises(OSError, match="Estrela.app"):
         login_item.set_enabled(True, None, tmp_path, "macos")
     assert not login_item.agent_path(tmp_path).exists()
     login_item.set_enabled(False, None, tmp_path, "macos")  # unticking never needs the app
@@ -201,7 +221,7 @@ def test_the_launch_agent_of_a_repo_app_opens_it_hidden(tmp_path):
 
 
 def test_the_launch_agent_of_the_packaged_app_opens_the_bundle(tmp_path):
-    packaged = tmp_path / "Apps" / "Claude Panel.app"
+    packaged = tmp_path / "Apps" / "Estrela.app"
     (packaged / "Contents" / "MacOS").mkdir(parents=True)
     login_item.set_enabled(True, login_item.find_app(tmp_path, packaged), tmp_path, "macos")
     data = plistlib.loads(login_item.agent_path(tmp_path).read_bytes())
@@ -302,7 +322,7 @@ def test_without_toggle_sh_the_box_is_off_with_the_reason(make_window, tmp_path)
 def test_on_a_mac_from_the_repo_without_an_app_the_box_is_off_with_the_reason(make_window):
     main = make_window("macos")
     box = main._login_section.start_at_login
-    assert not box.isEnabled() and "Claude Panel.app" in box.toolTip()
+    assert not box.isEnabled() and "Estrela.app" in box.toolTip()
     assert not main.tray._login.isEnabled()
 
 

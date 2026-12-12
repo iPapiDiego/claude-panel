@@ -69,7 +69,7 @@ def test_the_panel_and_a_terminal_claude_are_separate(memoria):
         (43, 40, PYTHON, "python /Users/x/claude-panel/other.py", 3, 40),
     )
     assert totals == {
-        "Panel de Claude": (300, 2),
+        "Estrela": (300, 2),
         "Claude Code (terminal)": (50, 1),
         "Terminal": (1, 1),
         "node": (7, 1),

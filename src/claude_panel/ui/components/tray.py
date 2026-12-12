@@ -54,7 +54,7 @@ class Tray(QObject):
             self._login = self._add(self.menu, "Abrir al iniciar sesión", self.start_at_login_toggled)
             self._login.setCheckable(True)
         self.menu.addSeparator()
-        self._add(self.menu, "Acerca de Claude Panel", self.about_requested)
+        self._add(self.menu, "Acerca de Estrela", self.about_requested)
         help_menu = self.menu.addMenu("Ayuda")
         self._add(help_menu, "Reportar un problema", self.report_requested)
         self._add(help_menu, "Notas de la versión", self.release_notes_requested)

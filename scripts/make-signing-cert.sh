@@ -1,5 +1,5 @@
 #!/bin/bash
-# Crea, una sola vez, el certificado autofirmado con el que se firma «Claude Panel.app».
+# Crea, una sola vez, el certificado autofirmado con el que se firma «Estrela.app».
 #
 # Por qué: macOS recuerda los permisos (Grabación de pantalla, Accesibilidad…) por el «requisito designado»
 # de la firma. Con la firma ad hoc cambia en cada build y los permisos se pierden tras cada actualización;

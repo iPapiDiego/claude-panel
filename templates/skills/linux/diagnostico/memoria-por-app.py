@@ -15,7 +15,7 @@ from collections import defaultdict
 
 # Nombre visible -> patrón sobre el ejecutable o el nombre del proceso.
 APPS = [
-    ("Panel de Claude", r"claude_panel|stream-json"),  # ventanita + su CLI
+    ("Estrela", r"claude_panel|stream-json"),  # ventanita + su CLI
     ("Claude Code (terminal)", r"^claude$"),
     ("Chrome", r"chrome"),
     ("Firefox", r"firefox|librewolf"),

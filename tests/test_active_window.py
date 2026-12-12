@@ -332,7 +332,7 @@ def mac_front(monkeypatch, windows):
 def test_mac_takes_the_first_app_window_that_is_not_ours(monkeypatch):
     windows = [
         cg_window("Window Server", 100, layer=25),
-        cg_window("Claude Panel", os.getpid(), name="Claude"),
+        cg_window("Estrela", os.getpid(), name="Claude"),
         cg_window("Código", 200, name="día.py — claude-panel", number=77),
         cg_window("Finder", 300),
     ]

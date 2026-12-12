@@ -1,4 +1,4 @@
-"""«Acerca de Claude Panel»: who made it, the links and the versions, to copy into a report."""
+"""«Acerca de Estrela»: who made it, the links and the versions, to copy into a report."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QIcon
@@ -37,6 +37,11 @@ class AboutDialog(QDialog):
         for label in (logo, name, self._version):
             label.setAlignment(Qt.AlignHCenter)
             col.addWidget(label)
+        meaning = QLabel(about.MEANING)
+        meaning.setObjectName("muted")
+        meaning.setWordWrap(True)
+        meaning.setAlignment(Qt.AlignHCenter)
+        col.addWidget(meaning)
         col.addSpacing(6)
         for text in (
             f"Creado por {_link(about.PROFILE_URL, f'{about.AUTHOR} ({about.AUTHOR_HANDLE})')}",

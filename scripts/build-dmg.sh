@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build «Claude Panel.app» and its .dmg for Apple silicon: dist/claude-panel-X.Y.Z-arm64.dmg and its
+# Build «Estrela.app» and its .dmg for Apple silicon: dist/claude-panel-X.Y.Z-arm64.dmg and its
 # .sha256. No Apple developer signature: the app is signed with the self-signed certificate made by
 # scripts/make-signing-cert.sh (stable permissions in macOS across updates) or, if there is none, ad hoc.
 # Used by the release workflow and by hand. Works with the bash 3.2 of macOS.
@@ -56,13 +56,38 @@ sign_app() {
   codesign -d -r- "$app" 2>&1 | sed 's/^/   /'
 }
 
+# make_dmg FOLDER DMG VOLNAME [HIDDEN...]: the compressed .dmg of FOLDER, with the links named in HIDDEN marked as hidden
+# (they do not show in Finder). `hdiutil create -srcfolder` drops that flag, so it is set on the mounted volume of a
+# writable image, which is then converted. The link «Claude Panel.app -> Estrela.app» is for the updater of the versions
+# before the rename (system/updater.py): `ditto` follows a link given on its command line.
+make_dmg() {
+  local folder="$1" dmg="$2" volname="$3" work mount size name try
+  shift 3
+  work=$(mktemp -d "${TMPDIR:-/tmp}/estrela-dmg.XXXXXX") || return 1
+  mount="$work/mount"
+  mkdir "$mount"
+  size=$(( $(du -sm "$folder" | cut -f1) * 12 / 10 + 32 ))
+  hdiutil create -quiet -size "${size}m" -fs APFS -type UDIF -volname "$volname" "$work/rw.dmg" \
+    && hdiutil attach -quiet -nobrowse -noverify -mountpoint "$mount" "$work/rw.dmg" || { rm -rf "$work"; return 1; }
+  local status=0
+  ditto "$folder" "$mount" || status=1
+  for name in "$@"; do chflags -h hidden "$mount/$name" || status=1; done
+  for try in 1 2 3 4 5; do  # the volume may still be busy for a moment
+    if hdiutil detach -quiet "$mount" >/dev/null 2>&1; then break; fi
+    if [ "$try" = 5 ]; then hdiutil detach -quiet -force "$mount" >/dev/null 2>&1 || status=1; else sleep 1; fi
+  done
+  if [ "$status" = 0 ]; then hdiutil convert -quiet "$work/rw.dmg" -format UDZO -o "$dmg" || status=1; fi
+  rm -rf "$work"
+  return "$status"
+}
+
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0   # sourced: functions only
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 PYINSTALLER="pyinstaller==6.22.3"
 BUILD="$ROOT/build"
-APP="$BUILD/dist/Claude Panel.app"
+APP="$BUILD/dist/Estrela.app"
 
 if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
   fail "Solo se construye en una Mac con Apple silicon."
@@ -78,7 +103,7 @@ PY="$BUILD/venv/bin/python"
 VERSION=$("$PY" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' \
   "$ROOT/pyproject.toml")
 
-echo "== Claude Panel.app $VERSION"
+echo "== Estrela.app $VERSION"
 rm -rf "$BUILD/dist" "$BUILD/work" "$BUILD/dmg"
 "$BUILD/venv/bin/pyinstaller" --noconfirm --log-level WARN \
   --distpath "$BUILD/dist" --workpath "$BUILD/work" "$ROOT/scripts/claude-panel.spec"
@@ -91,10 +116,13 @@ QT_QPA_PLATFORM=offscreen "$APP/Contents/MacOS/claude-panel" --self-test
 echo "== .dmg"
 DMG="claude-panel-$VERSION-arm64.dmg"
 mkdir -p "$BUILD/dmg" "$ROOT/dist"
-ditto "$APP" "$BUILD/dmg/Claude Panel.app"
+ditto "$APP" "$BUILD/dmg/Estrela.app"
 ln -s /Applications "$BUILD/dmg/Applications"
+# The app of the versions before the rename looks for «Claude Panel.app» in the .dmg (system/updater.py): a link to the
+# new one, hidden by make_dmg, keeps their update working.
+ln -s Estrela.app "$BUILD/dmg/Claude Panel.app"
 rm -f "$ROOT/dist/$DMG" "$ROOT/dist/$DMG.sha256"
-hdiutil create -quiet -volname "Claude Panel" -srcfolder "$BUILD/dmg" -format UDZO "$ROOT/dist/$DMG"
+make_dmg "$BUILD/dmg" "$ROOT/dist/$DMG" "Estrela" "Claude Panel.app" || fail "No se pudo crear el .dmg."
 (cd "$ROOT/dist" && shasum -a 256 "$DMG" > "$DMG.sha256")
 rm -rf "$BUILD/dmg"
 

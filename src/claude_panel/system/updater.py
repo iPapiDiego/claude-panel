@@ -31,7 +31,7 @@ TIMEOUT_MS = 30_000  # without receiving anything
 # (alone in its staging folder), $4: the program that opens apps, $5: how many times to wait 0.2 s,
 # $6: how to open the app afterwards, "show" (with its window), "hidden" or "none".
 SWAP_SCRIPT = """#!/bin/sh
-# Written by Claude Panel to finish an update; it deletes itself.
+# Written by Estrela to finish an update; it deletes itself.
 pid=$1 app=$2 new=$3 open=$4 tries=${5:-300} mode=${6:-show}
 old="$app.old"
 cd / || exit 1
@@ -50,7 +50,7 @@ finish() {
 while kill -0 "$pid" 2>/dev/null; do
   tries=$((tries - 1))
   if [ "$tries" -le 0 ]; then
-    echo "Claude Panel no se cerró: no se actualiza."
+    echo "Estrela no se cerró: no se actualiza."
     finish 1
   fi
   sleep 0.2
@@ -100,11 +100,19 @@ def _detach(mount: str) -> None:
 def _verify(new: Path, version: str) -> None:
     info = bundle.info(new)
     if info.get("CFBundleIdentifier") != bundle.BUNDLE_ID:
-        raise UpdateError("La descarga no es Claude Panel: no se instaló nada.")
+        raise UpdateError(f"La descarga no es {bundle.APP_NAME}: no se instaló nada.")
     found = info.get("CFBundleShortVersionString")
     if found != version:
         raise UpdateError(f"La descarga trae la versión {found}, no la {version}: no se instaló nada.")
     _run([CODESIGN, "--verify", "--deep", "--strict", str(new)])  # complete and as it was built
+
+
+def _app_in(volume: Path) -> Path:
+    """The app inside the mounted .dmg: Estrela.app, or Claude Panel.app in one built before the rename."""
+    for name in (bundle.APP_NAME, bundle.LEGACY_APP_NAME):
+        if (app := volume / f"{name}.app").exists():
+            return app
+    return volume / f"{bundle.APP_NAME}.app"  # not there: ditto fails and says so
 
 
 def stage(dmg: Path, app: Path, version: str) -> Path:
@@ -118,7 +126,7 @@ def stage(dmg: Path, app: Path, version: str) -> Path:
         try:
             staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=app.parent))
             new = staging / app.name
-            _run([DITTO, str(Path(mount) / f"{bundle.APP_NAME}.app"), str(new)])
+            _run([DITTO, str(_app_in(Path(mount))), str(new)])
         finally:
             _detach(mount)
         _verify(new, version)

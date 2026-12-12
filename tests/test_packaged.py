@@ -26,7 +26,7 @@ def test_a_half_written_info_plist_is_not_an_error(tmp_path):
     from claude_panel.core.version import UNKNOWN, read_version
     from claude_panel.system import bundle
 
-    app = tmp_path / "Claude Panel.app"
+    app = tmp_path / "Estrela.app"
     (app / "Contents").mkdir(parents=True)
     (app / "Contents" / "Info.plist").write_text('<?xml version="1.0"?><plist><dict><key>')
     assert bundle.info(app) == {} and read_version(tmp_path, app) == UNKNOWN
@@ -51,7 +51,7 @@ for value in (config.FROZEN, config.ROOT, config.SKILLS_DIR, config.APP_ICON, co
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS is packaged")
 def test_a_packaged_app_looks_for_its_files_inside_itself(tmp_path):
-    app = tmp_path / "Claude Panel.app"
+    app = tmp_path / "Estrela.app"
     (app / "Contents").mkdir(parents=True)
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "9.8.7"}))
     env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "PYTHONPATH": str(config.ROOT / "src")}
@@ -61,7 +61,7 @@ def test_a_packaged_app_looks_for_its_files_inside_itself(tmp_path):
         "True",
         frameworks,
         f"{frameworks}/templates/skills",
-        f"{frameworks}/assets/claude-chat.svg",
+        f"{frameworks}/assets/estrela-icon.svg",
         str(app),
         "9.8.7",
     ]
@@ -71,11 +71,11 @@ def test_a_packaged_app_looks_for_its_files_inside_itself(tmp_path):
 @pytest.mark.parametrize(
     ("path", "read_only", "misplaced"),
     [
-        ("/Applications/Claude Panel.app", False, False),
-        ("/Users/x/Applications/Claude Panel.app", False, False),
-        ("/private/var/folders/a/T/AppTranslocation/1234/d/Claude Panel.app", True, True),
-        ("/Volumes/Claude Panel/Claude Panel.app", True, True),  # still inside the .dmg
-        ("/Volumes/Disco/Applications/Claude Panel.app", False, False),  # installed on another disk
+        ("/Applications/Estrela.app", False, False),
+        ("/Users/x/Applications/Estrela.app", False, False),
+        ("/private/var/folders/a/T/AppTranslocation/1234/d/Estrela.app", True, True),
+        ("/Volumes/Estrela/Estrela.app", True, True),  # still inside the .dmg
+        ("/Volumes/Disco/Applications/Estrela.app", False, False),  # installed on another disk
     ],
 )
 def test_misplaced(path, read_only, misplaced):
@@ -83,7 +83,7 @@ def test_misplaced(path, read_only, misplaced):
 
 
 def test_writable(tmp_path):
-    app = tmp_path / "Apps" / "Claude Panel.app"
+    app = tmp_path / "Apps" / "Estrela.app"
     app.mkdir(parents=True)
     assert bundle.is_writable(app)
     if os.getuid() != 0:
@@ -96,7 +96,7 @@ def test_writable(tmp_path):
 
 # ------------------------------------------------------------ start at login
 def test_login_item(tmp_path):
-    app = tmp_path / "Claude Panel.app"
+    app = tmp_path / "Estrela.app"
     agent = login_item.agent_path(tmp_path)
     assert agent == tmp_path / "Library" / "LaunchAgents" / "io.github.claudepanel.plist"
     login_item.set_enabled(True, app, tmp_path, platform="macos")
@@ -113,7 +113,7 @@ def test_login_item(tmp_path):
 # ------------------------------------------------------------ first start
 class Start:
     def __init__(self, tmp: Path):
-        self.home, self.app = tmp / "home", tmp / "Claude Panel.app"
+        self.home, self.app = tmp / "home", tmp / "Estrela.app"
         self.session, self.prefs = tmp / "session", tmp / "prefs.json"
         self.summaries = []
 
@@ -147,7 +147,7 @@ def test_the_first_start_does_what_the_installer_did(start):
 def test_the_next_starts_keep_what_the_user_has(start):
     start.run()
     (start.session / "CLAUDE.md").write_text("mis notas")
-    start.app = start.app.parent / "otra carpeta" / "Claude Panel.app"  # the user moved it
+    start.app = start.app.parent / "otra carpeta" / "Estrela.app"  # the user moved it
     start.run()
     assert (start.session / "CLAUDE.md").read_text() == "mis notas" and len(start.summaries) == 1
     data = plistlib.loads(login_item.agent_path(start.home).read_bytes())
