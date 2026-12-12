@@ -120,16 +120,30 @@ def _code_box(run: re.Match) -> str:
     )
 
 
-_BLOCK_END = re.compile(r"</(?:p|li|pre|h[1-6]|td)>")
+# What closes a rendered text after its last character: the closing tags, and a rule that is its last block. With the
+# spaces at the end of a line of code (not its indent): Qt lets them hang past the edge, but not if the cursor follows.
+_TAIL = re.compile(r"(?:(?<=[^\s>])[ \t]+)?(?:</[a-z0-9]+>\s*|<hr\s*/?>\s*)+$")
+# The line Qt keeps for an empty paragraph (a box being opened, before a rule) is a <br /> in a block marked empty: a
+# cursor after it is not seen (it falls on a second line with no height), so it takes the place of both.
+_EMPTY_LINE = re.compile(r'(<p style=")-qt-paragraph-type:empty;([^>]*>)<br />$')
+
+
+def caret_mark(color: str) -> str:
+    """The typing cursor «▍» as inline HTML that takes no room, so it never changes where the lines break.
+
+    The bar is text: with its width, a line that was nearly full split in two while it was typed, and everything below
+    jumped a line when it went back. Qt reads a letter spacing in `em` as a share of the glyph's own advance, and
+    -0.999em leaves a thousandth of it (1/64 px) in any font: the bar is still drawn where the text ends. -1em is no
+    good (Qt takes 0 % as «no spacing»), and more than the advance would narrow the columns of a table."""
+    return f'<span style="color:{color}; letter-spacing:-0.999em;">▍</span>'
 
 
 def with_caret(html: str, caret: str) -> str:
-    """Put `caret` (inline HTML) at the end of the last text block, not on a new line."""
-    ends = list(_BLOCK_END.finditer(html))
-    if not ends:
-        return html + caret
-    i = ends[-1].start()
-    return html[:i] + caret + html[i:]
+    """Put `caret` (inline HTML) right after the last thing written: inside its last block and span (the code of a
+    box, the cell of a table, a nested item), never on a line of its own, and in the font of that text."""
+    tail = _TAIL.search(html)
+    i = tail.start() if tail else len(html)
+    return _EMPTY_LINE.sub(r"\1\2", html[:i]) + caret + html[i:]
 
 
 def no_window_drag(widget) -> None:

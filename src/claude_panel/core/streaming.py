@@ -9,7 +9,8 @@ a fenced code, are one unit) and only the last one is still open:
   The settled part is rendered once per unit and kept; the open one is what is rendered at each step.
 - `hold_back` hides from the open unit what cannot be drawn well yet: a last line that is only the mark of something
   (`##`, `-`, `1.`, `>`), a fence being opened or one that may be closing the code, until the text that gives it its
-  shape arrives.
+  shape arrives. And it closes the inline code and the link that are still open, so that they are drawn from the start
+  as they will be.
 """
 
 import re
@@ -20,6 +21,7 @@ _QUOTE = re.compile(r"^\s*>")
 _ONLY_A_MARK = re.compile(r"^\s*(?:#{1,6}|[-*+]|\d{1,9}[.)]?|>+|`{1,2}|~{1,2}|\|)\s*$")
 _CLOSING_FENCE = re.compile(r"^ {0,3}[`~]+\s*$")
 _FENCE_OPENING = re.compile(r"^ {0,3}(?:`{3,}|~{3,})[^\s]*$")
+_OPEN_LINK = re.compile(r"(?<!!)\[[^\[\]]*\]\([^()\s]*$")  # a link whose address is being written (not an image)
 
 
 def _kind(line: str) -> str:
@@ -65,7 +67,8 @@ def split(text: str) -> tuple[str, str]:
 
 
 def hold_back(open_unit: str) -> str:
-    """The open unit without what cannot be drawn yet: a last line, still being written, that is only a mark."""
+    """The open unit as it can be drawn now: without a last line, still being written, that is only a mark, and with
+    the inline code or the link of that line closed."""
     if not open_unit or open_unit.endswith("\n"):
         return open_unit
     cut = open_unit.rfind("\n") + 1
@@ -76,6 +79,12 @@ def hold_back(open_unit: str) -> str:
         return open_unit[:cut] if _CLOSING_FENCE.match(last) else open_unit
     if _ONLY_A_MARK.match(last) or _FENCE_OPENING.match(last):
         return open_unit[:cut]
+    # Inline code and links still open: drawn as written, the backtick and the wider font of the code, or the whole
+    # address of the link, can take more lines than when they close, and everything below would jump.
+    if last.count("`") % 2 and "``" not in last:
+        return open_unit[:-1] if last.endswith("`") else open_unit + "`"
+    if _OPEN_LINK.search(last):
+        return open_unit + ")"
     return open_unit
 
 

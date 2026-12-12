@@ -15,6 +15,7 @@ from claude_panel.theme.icons import hover_icon, icon
 from claude_panel.theme.palette import BG, GREEN, MUTED, TEXT, USER_BUBBLE
 from claude_panel.ui.components.animation_clock import animation_clock
 from claude_panel.ui.helpers import (
+    caret_mark,
     copy_text,
     icon_button,
     markdown_body,
@@ -55,7 +56,7 @@ class ClaudeText(QLabel):
         if caret is None:
             self._set_html(markdown_to_html(text) if text else f'<span style="color:{MUTED}">…</span>')
             return
-        mark = f'<span style="color:{palette.ACCENT if caret else BG};">▍</span>'  # hidden = same as the background
+        mark = caret_mark(palette.ACCENT if caret else BG)  # hidden = same as the background
         html = self._typing_html(text)
         self._set_html(with_caret(html, mark) if html else mark)
 

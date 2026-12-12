@@ -46,7 +46,7 @@
 | `MessageInput` | `QTextEdit`: Enter envía, Shift+Enter hace salto de línea. Ctrl+V y arrastrar imágenes. | `submit`, `image_added(QImage)` |
 | `AttachmentStrip` | Miniaturas pendientes con ✕. | `add`, `take`, `len()` |
 | `CompactCombo` | Combo del ancho del texto elegido. | `select_data(value, quiet)` |
-| `ClaudeReply` / `ClaudeText` | Respuesta con Markdown en la letra del sistema. No guarda una fila para sus botones: los de copiar (`ReplyTools`, una barra de `ChatView`) flotan bajo la respuesta que tiene el ratón, así que la firma va pegada al texto. Se escribe por unidades (`core/streaming.py`): lo ya asentado se renderiza una vez y solo se vuelve a dibujar la unidad abierta, sin marcas sueltas (`##`, `-`, una valla que se abre), para que lo escrito no se mueva. Menú contextual. | `append(delta)`, `finish()`, `raw` |
+| `ClaudeReply` / `ClaudeText` | Respuesta con Markdown en la letra del sistema. No guarda una fila para sus botones: los de copiar (`ReplyTools`, una barra de `ChatView`) flotan bajo la respuesta que tiene el ratón, así que la firma va pegada al texto. Se escribe por unidades (`core/streaming.py`): lo ya asentado se renderiza una vez y solo se vuelve a dibujar la unidad abierta, sin marcas sueltas (`##`, `-`, una valla que se abre) y con el código en línea y los enlaces ya cerrados, para que lo escrito no se mueva. Menú contextual. | `append(delta)`, `finish()`, `raw` |
 | `UserMessage` | Burbuja oscura a la derecha con miniaturas. En modo acompañar, debajo, «👁 app — título» con el contexto que se envió (texto plano; no aparece al reabrir un chat). | `set_max_width`, `set_context(text)` |
 | `Note` | Línea gris con icono (herramienta, aviso, ajuste). | — |
 | `LoginCard` | Aviso en el chat cuando la PC no tiene sesión de Claude Code. Botón «Iniciar sesión». | `login_requested`, `reset(msg)` |
@@ -65,7 +65,7 @@
 | `LimitationsDialog` (`limitations_dialog.py`) | «Antes de usar <proveedor>»: lo que ese proveedor no admite (`providers.limitations`) y a dónde van los datos. «Usar <proveedor>» / «Cancelar» (por defecto: Enter no activa). `confirm(provider, parent)` → bool. | `exec()`, `limits`, `use`, `cancel` |
 | `BypassDialog` | «Permiso global (Bypass)»: qué podrá hacer Claude sin preguntar. «Activar» espera a la casilla de los riesgos; Enter cancela. | `exec()`, `accept_risks`, `remember` (marcada por defecto) |
 
-Animaciones: `ui/components/animations.py` · `fade_in(widget)` (aparece y sube unos px; lo usa `ChatView.add`, salvo al cargar el historial). `ClaudeReply` escribe la respuesta letra a letra con un cursor ▍ que parpadea; `raw` siempre tiene el texto completo. `ActivityIndicator` tiene un brillo que recorre el texto.
+Animaciones: `ui/components/animations.py` · `fade_in(widget)` (aparece y sube unos px; lo usa `ChatView.add`, salvo al cargar el historial). `ClaudeReply` escribe la respuesta letra a letra con un cursor ▍ que parpadea y no ocupa ancho (`helpers.caret_mark`: nunca cambia dónde se parten las líneas ni la altura); `raw` siempre tiene el texto completo. `ActivityIndicator` tiene un brillo que recorre el texto.
 
 Scroll suave: `ui/components/smooth_scroll.py` · `SmoothScroll(area)` anima la rueda del mouse (OutCubic, 260 ms) en chat, historial y ajustes; el touchpad usa su scroll nativo. El chat solo sigue el texto nuevo si estás abajo.
 

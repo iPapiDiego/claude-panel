@@ -1,14 +1,18 @@
 """El chat estable: la firma pegada a la respuesta con la misma separación en cualquier ventana, y una respuesta larga
 que se escribe sin que lo ya escrito se mueva (ni la altura baje ni el cuadro de código «salte»)."""
 
+import re
+
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSize
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from claude_panel.core import streaming
+from claude_panel.theme import palette
 from claude_panel.ui.components import messages as messages_mod
 from claude_panel.ui.components.messages import ClaudeReply, ClaudeText
-from claude_panel.ui.helpers import markdown_to_html
+from claude_panel.ui.helpers import markdown_to_html, with_caret
 from claude_panel.ui.views.chat_view import SPACING, ChatView
 from test_memory_window import make_window  # noqa: F401 - the fixture
 
@@ -213,6 +217,26 @@ def test_a_mark_with_nothing_yet_is_held_back(text, expected):
     assert streaming.hold_back(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Un `códi", "Un `códi`"),  # inline code still open: drawn as the code it is going to be
+        ("Un `", "Un "),  # just opened, nothing to draw yet
+        ("Un `a` y `b", "Un `a` y `b`"),
+        ("Un `código`", "Un `código`"),
+        ("Dos ``a` b", "Dos ``a` b"),  # a span of two backticks: left as it is
+        ("Un `códi\n", "Un `códi\n"),  # the line is over
+        ("Ver [la guía](https://ejem", "Ver [la guía](https://ejem)"),  # a link: its address is not text to show
+        ("Ver [la guía](", "Ver [la guía]()"),
+        ("Ver [la guía](https://ejemplo.com) y", "Ver [la guía](https://ejemplo.com) y"),
+        ("![foto](https://ejem", "![foto](https://ejem"),  # not an image: half an address is another picture
+        ("`[a](b", "`[a](b`"),  # inside code it is not a link
+    ],
+)
+def test_inline_code_and_links_that_are_still_open_are_drawn_closed(text, expected):
+    assert streaming.hold_back(text) == expected
+
+
 def test_a_list_and_a_code_are_one_unit_each_and_the_list_joins_across_blank_lines():
     settled, open_unit = streaming.split("Texto.\n\n- a\n- b\n\n- c")
     assert settled == "Texto.\n\n" and open_unit == "- a\n- b\n\n- c"  # a loose list is one unit
@@ -226,6 +250,9 @@ def typed_in_chunks(host_width: int, chunk: int = 6):
     lay = QVBoxLayout(host)
     host.resize(host_width, 3000)
     reply = ClaudeReply("")
+    # only the _type() below types: the common clock would add steps as the real time goes by, and which lengths of the
+    # text get measured would change from one run (and one machine) to another
+    reply.advance = lambda now: None
     lay.addWidget(reply)
     lay.addStretch()
     host.show()
@@ -273,6 +300,54 @@ def test_the_last_picture_typed_is_the_one_of_the_finished_answer(qapp, width):
     host.close()
 
 
+@pytest.mark.parametrize(
+    ("text", "before"),
+    [
+        ("Hola mundo", "Hola mundo"),
+        ("- uno\n  - anidado", "anidado"),
+        ("```py\nvalor = 1", "valor = 1"),
+        ("| a |\n|---|\n| celda |", "celda"),
+        ("```py\nif x:\n    ", "    "),  # after the indent of a new line of code
+    ],
+)
+def test_the_cursor_is_right_after_the_last_thing_written(qapp, text, before):
+    html = ClaudeText("")._typing_html(text)
+    shown = with_caret(html, "@")
+    assert re.sub(r"<[^>]*>", "", shown).rstrip("\n").endswith(before + "@")
+    assert shown.replace("@", "") == html  # and nothing else changes
+
+
+def cursor_pixels(label: ClaudeText, width: int) -> int:
+    label.resize(width, label.heightForWidth(width))
+    picture = label.grab().toImage()
+    accent = QColor(palette.ACCENT)
+    return sum(
+        abs(c.red() - accent.red()) + abs(c.green() - accent.green()) + abs(c.blue() - accent.blue()) < 60
+        for x in range(picture.width())
+        for y in range(picture.height())
+        for c in [picture.pixelColor(x, y)]
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "Hola",
+        "Antes.\n\n```py\n",  # a box with nothing inside yet: an empty paragraph
+        "# T\n\n```py\n",
+        "Antes\n\n---\n",
+        "```py\n",
+        "```py\nvalor = 1\n\n",  # an empty line of code
+    ],
+)
+def test_the_cursor_is_seen_on_an_empty_line_too(qapp, text):
+    label = ClaudeText("")
+    label.setStyleSheet(f"background: {palette.BG};")
+    label.set_markdown(text, caret=True)
+    assert cursor_pixels(label, 300) > 10
+
+
 def test_typing_parses_only_the_open_unit_not_the_whole_text_again(qapp, monkeypatch):
     parsed = []
     real = messages_mod.markdown_body
@@ -303,6 +378,56 @@ def test_the_chat_follows_the_text_only_if_it_was_at_the_bottom(qapp):
     type_it_all(reply)
     settle()
     assert bar.value() == 50  # and stays where it is
+
+
+def heights_with_and_without_caret(label: ClaudeText, text: str, width: int) -> tuple[int, int]:
+    label.set_markdown(text, caret=True)
+    with_it = label.heightForWidth(width)
+    label.set_markdown(text, caret=True)
+    label._set_html(label._typing_html(text))  # the same picture, without the cursor
+    return with_it, label.heightForWidth(width)
+
+
+# one of each place where the cursor can be, short: every width around the one that leaves no room for it
+FULL_LINES = [
+    "Una línea que casi llena el renglón entero",
+    "# Resumen del diagnóstico",
+    "- un elemento de lista bastante largo",
+    "- uno\n  - anidado y bastante largo",
+    "Antes.\n\n```py\nvalor = funcion(argumento_uno)",
+    "```py\nvalor = 1\n```",
+    "| a | b |\n|---|---|\n| uno | dos tres cuatro |",
+    "> una cita que también se envuelve",
+    "Texto y `código en línea` al final",
+    "Antes de la raya\n\n---\n",
+    "Antes.\n\n```py\n",  # a box with nothing inside yet
+    "```py\nresultado = funcion(uno, ",  # a space at the end of a line of code
+]
+
+
+@pytest.mark.parametrize("text", FULL_LINES)
+def test_the_cursor_never_changes_where_the_lines_break_nor_the_height(qapp, text):
+    label = ClaudeText("")
+    different = []
+    for width in range(100, 400, 3):  # narrower than the cursor itself apart: some width leaves it just no room
+        label.resize(width, 100)
+        with_it, without = heights_with_and_without_caret(label, text, width)
+        if with_it != without:
+            different.append((width, with_it, without))
+    assert not different, different[:5]
+
+
+@pytest.mark.parametrize("width", [308, 316, 320, 420])  # 304-324 is where «# Resumen…» split with macOS's font
+def test_the_height_never_goes_down_at_any_length_with_the_cursor(qapp, width):
+    label = ClaudeText("")
+    label.resize(width, 100)
+    previous, problems = 0, []
+    for n in range(1, len(LONG) + 1):
+        with_it, without = heights_with_and_without_caret(label, LONG[:n], width)
+        if with_it != without or with_it < previous:
+            problems.append((n, previous, with_it, without))
+        previous = with_it
+    assert not problems, problems[:5]
 
 
 # ------------------------------------------------------------ 3. no empty room under the last thing

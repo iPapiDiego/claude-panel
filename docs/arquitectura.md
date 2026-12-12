@@ -277,7 +277,7 @@ flowchart LR
   No se crea ningún objeto por tick. Solo corre mientras algo animado es visible. Lo animado implementa `advance(now)` y toma su estado del
   **tiempo** (`time.monotonic()`), no del número de ticks: la velocidad es la misma a cualquier frecuencia y no hay deriva. Los orbes
   devuelven cuántos píxeles van atrasados y el reloj repinta, todos a la vez y solo su rectángulo, cuando se vería distinto; la escritura
-  de la respuesta (`ClaudeReply`, un paso por cada 30 ms que debe el tiempo; el Markdown se parte en unidades con `core/streaming.py`: las ya asentadas se renderizan una vez y solo la abierta en cada paso, sin marcas sueltas, para que lo escrito no se mueva ni la altura baje; las respuestas no se deslizan al entrar, solo aparecen), el brillo del texto de actividad (se redibuja cada medio
+  de la respuesta (`ClaudeReply`, un paso por cada 30 ms que debe el tiempo; el Markdown se parte en unidades con `core/streaming.py`: las ya asentadas se renderizan una vez y solo la abierta en cada paso, sin marcas sueltas y con el código en línea y los enlaces ya cerrados, y el cursor «▍» no ocupa ancho, para que lo escrito no se mueva ni la altura baje; las respuestas no se deslizan al entrar, solo aparecen), el brillo del texto de actividad (se redibuja cada medio
   carácter), la entrada de los mensajes (`animations.fade_in`) y el scroll suave (`SmoothScroll`) usan `Tween` o se suscriben igual. Con
   la ventana oculta, no hay timers. `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor para medir (los topes se aplican encima).
   **Pausa por inactividad** (`ui/components/idle_pause.py:IdlePause`, hija de `MainWindow`; la preferencia es `animation_pause_min`, leída con
