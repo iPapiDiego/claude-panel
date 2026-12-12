@@ -5,21 +5,22 @@ import pytest
 from claude_panel.core import updates
 
 BASE = "https://github.com/iPapiDiego/claude-panel/releases"
+NEW_BASE = "https://github.com/iPapiDiego/estrela/releases"  # the name the repository is going to have
 GITHUB = updates.source({})
 
 
-def release(version="0.5.0", **changes):
+def release(version="0.5.0", base=BASE, **changes):
     name = f"claude-panel-{version}-arm64.dmg"
     data = {
         "tag_name": f"v{version}",
         "draft": False,
         "prerelease": False,
         "body": "Cambios",
-        "html_url": f"{BASE}/tag/v{version}",
+        "html_url": f"{base}/tag/v{version}",
         "assets": [
-            {"name": "otra-cosa.zip", "browser_download_url": f"{BASE}/download/v{version}/otra-cosa.zip"},
-            {"name": name, "browser_download_url": f"{BASE}/download/v{version}/{name}"},
-            {"name": f"{name}.sha256", "browser_download_url": f"{BASE}/download/v{version}/{name}.sha256"},
+            {"name": "otra-cosa.zip", "browser_download_url": f"{base}/download/v{version}/otra-cosa.zip"},
+            {"name": name, "browser_download_url": f"{base}/download/v{version}/{name}"},
+            {"name": f"{name}.sha256", "browser_download_url": f"{base}/download/v{version}/{name}.sha256"},
         ],
     }
     return {**data, **changes}
@@ -44,11 +45,19 @@ def test_is_newer(version, current, newer):
     assert updates.is_newer(version, current) is newer
 
 
-def test_picks_the_dmg_and_its_checksum():
-    found = updates.newer_release(release(), "0.4.0", GITHUB)
-    assert found.version == "0.5.0" and found.notes == "Cambios" and found.page_url == f"{BASE}/tag/v0.5.0"
+@pytest.mark.parametrize("base", [BASE, NEW_BASE])
+def test_picks_the_dmg_and_its_checksum(base):
+    found = updates.newer_release(release(base=base), "0.4.0", GITHUB)
+    assert found.version == "0.5.0" and found.notes == "Cambios" and found.page_url == f"{base}/tag/v0.5.0"
     assert found.name == "claude-panel-0.5.0-arm64.dmg"
-    assert found.dmg_url == f"{BASE}/download/v0.5.0/{found.name}" and found.sha_url == f"{found.dmg_url}.sha256"
+    assert found.dmg_url == f"{base}/download/v0.5.0/{found.name}" and found.sha_url == f"{found.dmg_url}.sha256"
+
+
+@pytest.mark.parametrize(("base", "other"), [(BASE, NEW_BASE), (NEW_BASE, BASE)])
+def test_the_dmg_and_its_checksum_come_from_the_same_repository(base, other):
+    data = release(base=base)
+    data["assets"][2] = release(base=other)["assets"][2]
+    assert updates.newer_release(data, "0.4.0", GITHUB) is None
 
 
 @pytest.mark.parametrize(
@@ -83,14 +92,24 @@ def test_ignored_releases(data):
         "file:///tmp/x.dmg",
     ],
 )
-def test_assets_only_from_this_repository(url):
-    data = release()
-    data["assets"][1]["browser_download_url"] = url
+@pytest.mark.parametrize(("base", "repository"), [(BASE, "claude-panel"), (NEW_BASE, "estrela")])
+def test_assets_only_from_this_repository(url, base, repository):
+    data = release(base=base)
+    data["assets"][1]["browser_download_url"] = url.replace("/claude-panel/", f"/{repository}/")
     assert updates.newer_release(data, "0.4.0", GITHUB) is None
 
 
-def test_a_page_somewhere_else_is_replaced_by_the_releases_page():
-    found = updates.newer_release(release(html_url="https://evil.example/"), "0.4.0", GITHUB)
+@pytest.mark.parametrize("repository", ["iPapiDiego/estrela-falso", "iPapiDiego/otro", "otro/estrela"])
+def test_no_other_repository(repository):
+    data = release(base=f"https://github.com/{repository}/releases")  # dmg and checksum together
+    assert updates.newer_release(data, "0.4.0", GITHUB) is None
+
+
+@pytest.mark.parametrize(
+    "page", ["https://evil.example/", "https://github.com/iPapiDiego/estrela-falso/releases/tag/v0.5.0"]
+)
+def test_a_page_somewhere_else_is_replaced_by_the_releases_page(page):
+    found = updates.newer_release(release(base=NEW_BASE, html_url=page), "0.4.0", GITHUB)
     assert found.page_url == BASE
 
 
@@ -108,7 +127,8 @@ def test_the_test_variable_works_only_on_this_computer(url):
     for asset in data["assets"]:
         asset["browser_download_url"] = f"{local}/{asset['name']}"
     assert updates.newer_release(data, "0.4.0", found).dmg_url == f"{local}/claude-panel-0.5.0-arm64.dmg"
-    assert updates.newer_release(release(), "0.4.0", found) is None  # then only from there
+    for base in (BASE, NEW_BASE):
+        assert updates.newer_release(release(base=base), "0.4.0", found) is None  # then only from there
 
 
 @pytest.mark.parametrize(

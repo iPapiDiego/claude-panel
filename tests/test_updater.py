@@ -39,6 +39,7 @@ class Server:
     def __init__(self):
         self.files: dict[str, bytes] = {}
         self.redirects: dict[str, str] = {}
+        self.redirect_status = 302
         self.requests: list[tuple[str, dict]] = []
         server = self
 
@@ -46,7 +47,7 @@ class Server:
             def do_GET(self):
                 server.requests.append((self.path, dict(self.headers)))
                 if self.path in server.redirects:
-                    self.send_response(302)
+                    self.send_response(server.redirect_status)
                     self.send_header("Location", server.redirects[self.path])
                     self.end_headers()
                     return
@@ -121,6 +122,16 @@ def test_check_finds_the_new_version_and_says_nothing_about_the_user(run, server
     assert headers["user-agent"] == "claude-panel/0.4.0"
     assert headers["accept-language"] == "en"  # not the language of this computer
     assert "cookie" not in headers and "authorization" not in headers
+
+
+def test_check_follows_the_redirect_of_a_renamed_repository(run, server):
+    server.publish(b"dmg")
+    server.files["/repositories/1/releases/latest"] = server.files.pop("/latest")
+    server.redirects = {"/latest": f"{server.url}/repositories/1/releases/latest"}
+    server.redirect_status = 301  # what GitHub answers for the old name
+    release, error = run.check()
+    assert error == "" and release.version == "0.5.0"
+    assert [path for path, _ in server.requests] == ["/latest", "/repositories/1/releases/latest"]
 
 
 def test_no_releases_yet_is_up_to_date(run):

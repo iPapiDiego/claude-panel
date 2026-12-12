@@ -8,6 +8,9 @@ from urllib.parse import unquote, urlsplit
 REPOSITORY = "iPapiDiego/claude-panel"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPOSITORY}/releases"
+# The project is being renamed to «estrela» on GitHub. From then on GitHub redirects the old API address, but the URLs
+# inside a release carry the new name. Both repositories are ours, and no other.
+_RELEASE_PAGES = (RELEASES_PAGE, "https://github.com/iPapiDiego/estrela/releases")
 CHECK_EVERY_S = 24 * 60 * 60
 # Only for tests: another place to ask, accepted only if it is this computer.
 TEST_URL_VAR = "CLAUDE_PANEL_UPDATE_URL"
@@ -18,7 +21,7 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 @dataclass(frozen=True)
 class Source:
     api_url: str
-    download_base: str  # every file of a release must be under it
+    download_bases: tuple[str, ...]  # every file of a release must be under the same one of these
     local: bool = False
 
 
@@ -69,8 +72,8 @@ def source(env: Mapping[str, str]) -> Source:
     url = env.get(TEST_URL_VAR, "")
     if url and _is_local(url):
         parts = urlsplit(url)
-        return Source(url, f"{parts.scheme}://{parts.netloc}/", local=True)
-    return Source(API_URL, f"{RELEASES_PAGE}/download/")
+        return Source(url, (f"{parts.scheme}://{parts.netloc}/",), local=True)
+    return Source(API_URL, tuple(f"{page}/download/" for page in _RELEASE_PAGES))
 
 
 def _is_under(url: object, base: str) -> bool:
@@ -120,10 +123,10 @@ def newer_release(data: object, current: str, source: Source) -> Release | None:
         if isinstance(asset, dict)
     }
     dmg, sha = urls.get(asset_name(version)), urls.get(f"{asset_name(version)}.sha256")
-    if not (_is_under(dmg, source.download_base) and _is_under(sha, source.download_base)):
+    if not any(_is_under(dmg, base) and _is_under(sha, base) for base in source.download_bases):
         return None
     page = data.get("html_url")
-    if not _is_under(page, f"{RELEASES_PAGE}/"):
+    if not any(_is_under(page, f"{releases}/") for releases in _RELEASE_PAGES):
         page = RELEASES_PAGE
     return Release(version, str(data.get("body") or "").strip(), page, dmg, sha)
 
