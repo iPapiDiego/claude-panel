@@ -24,6 +24,19 @@ Publicar es empujar una etiqueta: GitHub Actions (`.github/workflows/release.yml
    el flujo las pone primero y añade las que genera GitHub (`--generate-notes`). Sin ese archivo salen solo las generadas.
    Puedes editarlas en GitHub: es lo que verá la persona en Ajustes junto a «Versión X disponible».
 
+## Imagen del enlace
+
+Es la tarjeta que sale al pegar el enlace del repositorio (WhatsApp, X, Discord…): `docs/img/social-preview.png`,
+1280×640 y menos de 1 MB. Se regenera en una Mac con pantalla Retina:
+
+```bash
+venv/bin/python scripts/make-screenshots.py --social
+```
+
+Se sube **a mano** (no hay API): GitHub › *Settings* › *General* › *Social preview* › *Edit* › *Upload an image*.
+Cambiar el archivo del repositorio no cambia la tarjeta: hay que volver a subirlo. Algunas apps guardan la anterior
+un tiempo.
+
 ## Si algo falla
 
 - **Falló antes de crear el Release:** corrige, borra la etiqueta (`git push --delete origin v1.5.0` y

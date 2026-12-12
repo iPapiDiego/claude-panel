@@ -154,3 +154,17 @@ T20 hecha y revisada: ruff limpio, `pytest -m ""` 4396 passed y 4 skipped. Sin c
 
 ## Después (Diego)
 Publicar la 1.5.1, actualizar la Mac, renombrar el repo y, ya renombrado, cambiar los enlaces (README, `REPOSITORY`, docs) y los remotos.
+
+# Plan · 1.5.1: cerrar hacia el icono e imagen del enlace (2026-12-12)
+
+## Contexto
+Los commits de T20 están en `main` y la CI pasó; la etiqueta `v1.5.1` aún no existe. Diego pidió sumar a la misma versión: (a) al cerrar, la ventana se va hacia
+su icono (arriba si la barra está arriba, abajo si está abajo), simple y casi sin consumo; (b) que el enlace del repo se vea bien al compartirlo.
+
+## T21 · Animación de cierre (worker Sonnet A)
+Una foto de la ventana, pintada dentro de la propia ventana, se encoge y se desvanece hacia el borde donde está el icono (~180 ms, reloj común, `BRIEF_HZ`); luego se oculta como hoy.
+macOS: `QSystemTrayIcon.geometry()`. Linux: el borde del panel de Plasma que tiene la bandeja (D-Bus, asíncrono, en `system/`); sin respuesta, arriba. Con «Reducir movimiento», sin animación.
+Capturas, salir y cerrar de verdad siguen siendo inmediatos.
+
+## T22 · Imagen para compartir (worker Sonnet B)
+`docs/img/social-preview.png`, 1280×640, menos de 1 MB, hecha con `scripts/make-screenshots.py`. La sube Diego en Settings › General › Social preview.
