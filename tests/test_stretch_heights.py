@@ -4,7 +4,7 @@ the height they have until the stretch ends."""
 import time
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint
 from PySide6.QtWidgets import QLabel
 
 from claude_panel.ui.components.messages import ClaudeReply, ClaudeText, UserMessage
@@ -20,10 +20,26 @@ ANSWER = (
 
 def fill(main, pairs=20):
     main.chat.hide_welcome()
+    # The app's event loop deletes the welcome screen at once; `processEvents` here never does, and it would stay in the
+    # list sliding in (`fade_in`): one pixel moves well after everything looked still.
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     for i in range(pairs):
         main.chat.add_user_message(f"¿Por qué va lento mi equipo esta vez, la número {i}?", animate=False)
         main.chat.add(ClaudeReply(ANSWER), animate=False)
-    settle()
+    laid_out(main)
+
+
+def laid_out(main):
+    """Wait until the chat stops moving: the message, the list and the scroll area each ask for the next pass of events,
+    so a slow machine has not finished after a given time. Still = the same bar and geometries for several passes."""
+    seen = []
+
+    def still() -> bool:
+        b = bar(main)
+        seen.append((b.maximum(), b.value(), *(w.geometry().getRect() for w in widgets(main))))
+        return b.maximum() > 0 and seen[-5:] == [seen[-1]] * 5
+
+    assert wait_for(still), seen[-2:]
 
 
 def widgets(main) -> list:
@@ -68,11 +84,12 @@ def drag_width(main, qapp, *steps):
     for step in steps:
         main.resize(main.width() + step, main.height())  # KWin
         qapp.processEvents()
+    laid_out(main)
 
 
 def kwin_says_done(main):
     main.window_dbus.position_changed.emit("10,20")
-    settle()
+    laid_out(main)
 
 
 def far_from_view(main) -> list:
@@ -147,8 +164,7 @@ def test_scrolling_to_an_answer_while_stretching_measures_it(make_window, qapp, 
     drag_width(main, qapp, 40)
     first = replies(main)[0]
     bar(main).setValue(0)
-    qapp.processEvents()
-    settle(0.05)
+    laid_out(main)
     assert first.height() == first.text.heightForWidth(first.text.width())
     assert first.text._held is None
 
@@ -156,7 +172,7 @@ def test_scrolling_to_an_answer_while_stretching_measures_it(make_window, qapp, 
 def test_a_press_that_stretches_nothing_holds_nothing(make_window, monkeypatch):  # noqa: F811
     main = stretching(make_window, monkeypatch)
     main._set_window_size("wide", "full")  # Ajustes, with no notice from KWin in between
-    settle()
+    laid_out(main)
     assert all(r.text._held is None for r in replies(main))
 
 
@@ -189,9 +205,8 @@ def test_at_the_bottom_it_stays_at_the_bottom(make_window, qapp, monkeypatch):  
 def test_what_is_being_read_does_not_jump(make_window, qapp, monkeypatch, steps):  # noqa: F811
     main = stretching(make_window, monkeypatch)
     bar(main).setValue(bar(main).maximum() // 2)
-    settle(0.05)
+    laid_out(main)
     drag_width(main, qapp, *steps)
-    settle(0.05)
     top = bar(main).value()
     first = next(w for w in widgets(main) if w.y() + w.height() > top)
     offset = first.y() - top
