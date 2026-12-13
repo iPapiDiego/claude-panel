@@ -391,15 +391,18 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 - Lista al escribir `/`, igual con todos los proveedores: `/compactar`, `/nuevo`, `/modelo`, `/esfuerzo`, `/historial`, `/captura` y `/ayuda`
   (amplía R3).
 
-### [ ] Para la 1.5.2: recolocar solo los mensajes visibles al estirar
-El chat recoloca todo su texto en cada tamaño nuevo (`ChatView.resizeEvent`), así que el coste crece con la conversación. Medido offscreen a
-ratio 2 (mediana por paso, ancho / alto / esquina, en ms):
+### [x] Para la 1.5.2: recolocar solo los mensajes visibles al estirar
+Hecho (2026-12-12): cada respuesta recuerda su altura por ancho y, mientras se estira con la mano, las que no están a la vista conservan la
+que tienen; al soltar se mide todo una vez sin mover lo que se está leyendo. Medido offscreen a ratio 2 (mediana por paso, ancho / alto /
+esquina, en ms):
 
-| Preguntas | Antes de la 1.5.1 | Con la 1.5.1 |
-|---|---|---|
-| 1 | 25,0 / 24,3 / 49,7 | 3,4 / 1,6 / 3,4 |
-| 10 | 39,6 / 31,3 / 67,8 | 18,4 / 5,1 / 18,5 |
-| 40 | 91,5 / 55,5 / 132,5 | 69,0 / 17,1 / 69,2 |
+| Preguntas | Antes de la 1.5.1 | Con la 1.5.1 | Con la 1.5.2 |
+|---|---|---|---|
+| 1 | 25,0 / 24,3 / 49,7 | 3,4 / 1,6 / 3,4 | 2,3 / 1,5 / 2,4 |
+| 10 | 39,6 / 31,3 / 67,8 | 18,4 / 5,1 / 18,5 | 4,9 / 1,6 / 5,0 |
+| 40 | 91,5 / 55,5 / 132,5 | 69,0 / 17,1 / 69,2 | 9,8 / 2,7 / 9,8 |
+
+Falta probarlo a mano en Fedora (KDE Plasma) y en macOS. Las burbujas del usuario y las notas se siguen midiendo en cada tamaño.
 
 ---
 

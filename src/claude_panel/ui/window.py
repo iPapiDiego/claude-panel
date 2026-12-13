@@ -270,6 +270,7 @@ class MainWindow(QWidget):
 
         self.pages = QStackedWidget()
         self.chat = ChatView()
+        self.chat.sized_by_hand = self._sized_by_hand
         self.history = HistoryView()
         self.history.session_chosen.connect(self.open_session)
         self.settings = SettingsView()
@@ -292,6 +293,7 @@ class MainWindow(QWidget):
         self.pages.addWidget(self.chat)
         self.pages.addWidget(self.history)
         self.pages.addWidget(self.settings)
+        self.pages.currentChanged.connect(lambda _index: self.chat.end_stretch())
 
         self.activity = ActivityIndicator()
         self.queued = QueueBar()
@@ -1279,6 +1281,7 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------ size
     def _set_window_size(self, width_key: str, height_mode: str) -> None:
         self._hand_sizing = False  # chosen in Ajustes: no edge is in their hand
+        self.chat.end_stretch()
         if width_key != self._width_key:  # a new preset replaces the width set by hand
             self._custom_width = None
             self._save_pref("window_custom_width", None)
@@ -1350,6 +1353,8 @@ class MainWindow(QWidget):
     def _hand_done(self) -> None:
         """The user's sizes are in: do the sizing that waited for them (`_fit_size`)."""
         self._hand_sizing = False
+        if not self._resizing:  # a while with the hand still on macOS: the drag, and what the chat holds, go on
+            self.chat.end_stretch()
         if self._fit_owed:
             self._fit_owed = False
             self._fit_timer.start()
@@ -1366,6 +1371,13 @@ class MainWindow(QWidget):
         elif pos.y() > self.height() - SHADOW:
             edges |= Qt.BottomEdge
         return edges
+
+    def _sized_by_hand(self) -> bool:
+        """The size the window has now comes from the user's hand. The chat asks before laying itself out: Qt places
+        the children before `resizeEvent` runs here, so at the first size `_hand_sizing` is not set yet."""
+        if self._hand_sizing:
+            return True
+        return self._by_hand and self._requested_size not in ((0, 0), (self.width(), self.height()))
 
     def mouseMoveEvent(self, e):
         if self._resizing and e.buttons() & Qt.LeftButton:
@@ -1450,6 +1462,7 @@ class MainWindow(QWidget):
     # ------------------------------------------------------------ keys / close
     def hideEvent(self, e):
         self._end_stretch(apply=False)  # hidden mid-drag: no release is coming, and no clock is left running
+        self.chat.end_stretch()
         self.fly_away.cancel()  # something else hid it (a capture): nothing left to fly
         self.idle_pause.hidden()
         super().hideEvent(e)
@@ -1543,6 +1556,7 @@ class MainWindow(QWidget):
                 self._bridge.wake()
         if e.type() == QEvent.WindowStateChange and self.isMinimized():
             self._end_stretch(apply=False)
+            self.chat.end_stretch()
             self.fly_away.cancel()  # minimized from outside meanwhile
         super().changeEvent(e)
 

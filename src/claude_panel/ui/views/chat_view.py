@@ -1,6 +1,6 @@
 """Scrollable conversation: welcome screen, messages, notes and permission cards."""
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
@@ -48,6 +48,7 @@ class ChatView(QScrollArea):
         self._stick = True
         bar = self.verticalScrollBar()
         bar.valueChanged.connect(lambda v: setattr(self, "_stick", at_bottom(v, bar.maximum())))
+        bar.valueChanged.connect(lambda _v: self.holding and self._hold_unseen())  # scrolled to a held one
         bar.rangeChanged.connect(lambda _lo, hi: self._stick and bar.setValue(hi))
         self._smooth = SmoothScroll(self)
         self._reply: ClaudeReply | None = None  # answer being streamed
@@ -56,6 +57,9 @@ class ChatView(QScrollArea):
         self._idle_motion = True  # the calm motion of the orbs at rest (the setting and «Reducir movimiento»)
         self._paused = False  # the orbs at rest stopped by a while without use (see ui/components/idle_pause.py)
         self._signature: Orb | None = None  # the small orb under the last answer (at most one)
+        # While the window is stretched by hand only the answers in sight are measured again (see `resizeEvent`).
+        self.sized_by_hand = lambda: False  # the window says if the size it has now comes from the user's hand
+        self.holding = False
 
     # ------------------------------------------------------------ building blocks
     def add(self, widget: QWidget, animate: bool = True) -> None:
@@ -97,6 +101,7 @@ class ChatView(QScrollArea):
 
     def clear(self) -> None:
         self._tools.hide()
+        self.holding = False  # another chat: what was held goes away with it
         while self._list.count() > 1:
             item = self._list.takeAt(0)
             if item.widget():
@@ -192,7 +197,53 @@ class ChatView(QScrollArea):
     def _bubble_width(self) -> int:
         return max(200, int(self.viewport().width() * 0.8))
 
+    # ------------------------------------------------------------ stretching by hand
+    def _hold_unseen(self) -> None:
+        """Answers in sight (with a screen of margin above and below) are measured; the rest keep their height."""
+        view, top = self.viewport().height(), self.verticalScrollBar().value()
+        for reply in self._replies():
+            if reply.y() < top + 2 * view and reply.y() + reply.height() > top - view:
+                reply.release_height()
+            else:
+                reply.hold_height()
+
+    def end_stretch(self) -> None:
+        """The stretch is over: measure everything once, and leave on the screen what was being read where it was.
+        Nothing to do if nothing was held."""
+        if not self.holding:
+            return
+        self._settle_layout()  # the last size, as it is now, before looking at what is on screen
+        self.holding = False
+        bar, stick = self.verticalScrollBar(), self._stick
+        first = next((w for w in self._widgets() if w.y() + w.height() > bar.value()), None)
+        offset = first.y() - bar.value() if first is not None else 0
+        for reply in self._replies():
+            reply.release_height()
+        self._settle_layout()
+        if stick:
+            bar.setValue(bar.maximum())
+        elif first is not None:
+            bar.setValue(first.y() - offset)
+
+    def _settle_layout(self) -> None:
+        """Do now the layout Qt has pending: each level asks for the next one with another event."""
+        for _ in range(3):  # the message, the list and the scroll area
+            QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QCoreApplication.sendEvent(self, QEvent(QEvent.LayoutRequest))  # the scroll area sizes its content
+        self._list.activate()
+
+    def _widgets(self):
+        for i in range(self._list.count()):
+            if (widget := self._list.itemAt(i).widget()) is not None:
+                yield widget
+
+    def _replies(self):
+        return (w for w in self._widgets() if isinstance(w, ClaudeReply))
+
     def resizeEvent(self, e):
+        self.holding = self.holding or self.sized_by_hand()
+        if self.holding:
+            self._hold_unseen()  # before the content is laid out for this size
         super().resizeEvent(e)
         self._tools.hide()  # the answers moved: the bar shows again when the mouse is on one
         width = self._bubble_width()

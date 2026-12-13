@@ -3,7 +3,7 @@
 import time
 
 import shiboken6
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
@@ -26,12 +26,20 @@ from claude_panel.ui.helpers import (
     wrap_html,
 )
 
+HEIGHTS_KEPT = 12  # widths whose height a text remembers: the layout asks for two or three per size, over and over
+
 
 class ClaudeText(QLabel):
-    """Claude's text: no bubble, system font, Markdown, right-click to copy."""
+    """Claude's text: no bubble, system font, Markdown, right-click to copy.
+
+    Asked for its height at a width, QLabel lays out the whole document again, several times per size of the window.
+    The height of the last widths is remembered until the text, the font or the style change; and while the window is
+    stretched by hand, a text out of sight can keep the height it has (`hold_height`)."""
 
     def __init__(self, text: str = ""):
         super().__init__()
+        self._heights: dict[int, int] = {}  # width -> height, the most recently used last
+        self._held: int | None = None
         self.raw = ""
         self.setWordWrap(True)
         self.setTextFormat(Qt.RichText)
@@ -84,7 +92,38 @@ class ClaudeText(QLabel):
             html != self._shown_html
         ):  # the same picture again (a held-back mark, a blink of the same state) costs nothing
             self._shown_html = html
+            self._held = None
+            self._heights.clear()
             self.setText(html)
+
+    def heightForWidth(self, width: int) -> int:
+        if self._held is not None:
+            return self._held
+        height = self._heights.pop(width, None)
+        if height is None:
+            height = super().heightForWidth(width)
+            if len(self._heights) >= HEIGHTS_KEPT:
+                del self._heights[next(iter(self._heights))]  # the one unused for longest
+        self._heights[width] = height
+        return height
+
+    def changeEvent(self, e):
+        if e.type() in (QEvent.FontChange, QEvent.StyleChange, QEvent.ContentsRectChange):
+            self._heights.clear()
+        super().changeEvent(e)
+
+    def hold_height(self) -> None:
+        """Answer the height it has now, whatever the width, until `release_height` (or a new text)."""
+        if self._held is None and self.testAttribute(Qt.WA_Resized):  # one that never had a height is measured
+            self._held = self.height()
+
+    def release_height(self) -> bool:
+        """True if it was held: the layout has to ask again."""
+        if self._held is None:
+            return False
+        self._held = None
+        self.updateGeometry()
+        return True
 
     def _menu(self, pos):
         menu = QMenu(self)
@@ -133,6 +172,15 @@ class ClaudeReply(QWidget):
     @property
     def typing(self) -> bool:
         return animation_clock().has(self)
+
+    def hold_height(self) -> None:
+        """Out of sight while the window is stretched: not measured again until it is over (see `ChatView`)."""
+        if self.complete and not self.typing:  # one that is being written is always measured
+            self.text.hold_height()
+
+    def release_height(self) -> None:
+        if self.text.release_height():
+            self.updateGeometry()
 
     def _start_typing(self) -> None:
         if self.isVisible() or not self.complete:
