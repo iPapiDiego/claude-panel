@@ -126,7 +126,8 @@ grep y leer archivos enteros quedan como respaldo.
   del número de ticks; los orbes devuelven cuántos píxeles van atrasados y el reloj los repinta (solo su rectángulo, `update(rect)`)
   cuando se vería distinto, todos a la vez. Lo demás (escritura de la respuesta, brillo del texto de actividad, entrada de los
   mensajes con `fade_in`, scroll suave con `SmoothScroll`, el vuelo de la ventana hacia su icono al cerrar, `ui/components/fly_away.py`,
-  que no se hace al capturar, al salir ni con «Reducir movimiento», y el estirado por los bordes en macOS, `ui/components/edge_stretch.py`:
+  **solo en macOS**, que no se hace al capturar, al salir ni con «Reducir movimiento» (en Linux no hay animación propia: minimiza al
+  instante y anima KDE), y el estirado por los bordes en macOS, `ui/components/edge_stretch.py`:
   el ratón solo deja el último punto y hay como mucho un `setGeometry` por fotograma; al soltar se aplica el último y sale del reloj)
   usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
   `QPropertyAnimation` ni `QVariantAnimation` para animar** (`tests/test_animation_clock.py` lo vigila). Los orbes se componen con
@@ -152,7 +153,10 @@ grep y leer archivos enteros quedan como respaldo.
 - `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
   cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
   (Objective-C con `ctypes`) y `single_instance.py`. `desktop_actions.py` es lo que ejecuta las acciones en otras apps
-  (un `osascript` por acción en macOS; `ydotool`, `wl-copy` y KWin en Linux). `login_item.py` es «Abrir al iniciar sesión» en las dos
+  (un `osascript` por acción en macOS; `ydotool`, `wl-copy` y KWin en Linux). **En Wayland la app no sabe si está minimizada**
+  (`isMinimized()` es `False` justo tras `showMinimized()`, no hay aviso cuando KWin minimiza o restaura, y solo KWin puede restaurar):
+  `MainWindow` recuerda que la ocultó ella (`_hidden_by_us`) y `show_window` pide siempre a KWin que la traiga
+  (`tests/test_linux_close.py`). `login_item.py` es «Abrir al iniciar sesión» en las dos
   (LaunchAgent en macOS; en Linux `~/.config/autostart/claude-panel.desktop` con `toggle.sh hidden`): la casilla lee `is_enabled()`, nunca
   las preferencias, y nada lo activa salvo el usuario (en Linux) o `first_run` (macOS empaquetada); `config` lo importa, así que
   `login_item` importa `config` solo dentro de las funciones.

@@ -9,7 +9,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QRect, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
@@ -46,7 +46,7 @@ from claude_panel.core import (
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.memory import MemoryStore
 from claude_panel.core.usage import Tokens, read_cache
-from claude_panel.system import active_window, bundle, desktop_actions, kwin_watch, login_item, macos, plasma_panel
+from claude_panel.system import active_window, bundle, desktop_actions, kwin_watch, login_item, macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
@@ -146,6 +146,7 @@ class MainWindow(QWidget):
         self._fit_owed = False  # ...and it has to once they are done (`_hand_done`)
         self._activated_at = float("-inf")  # when the window last got the focus
         self._lost_focus_at = float("-inf")  # and when it last lost it
+        self._hidden_by_us = False  # Linux: we minimized it (on Wayland `isMinimized()` does not say so)
         self.tray: Tray | None = None  # menu bar icon (macOS)
         self._unseen: tuple[str, str] | None = None  # notification posted, not yet known to be on screen
         self.move_notice: QMessageBox | None = None  # packaged app run from the .dmg
@@ -181,7 +182,7 @@ class MainWindow(QWidget):
 
         self._build(model, effort)
         no_window_drag(self)  # move only from the header (header.py), resize from the edges
-        self.fly_away = FlyAway(self, self._card)  # closing: the window flies to its icon
+        self.fly_away = FlyAway(self, self._card)  # closing on macOS: the window flies to its icon
         if config.PLATFORM == "macos":  # AppKit keeps the outline of the whole window in its shadow
             self.fly_away.flying.connect(lambda flying: macos.set_window_shadow(int(self.winId()), not flying))
         self._fit_timer = QTimer(self)
@@ -211,7 +212,6 @@ class MainWindow(QWidget):
             self.window_dbus = WindowDBus(self)
             self.window_dbus.position_changed.connect(self._save_position)
             self.window_dbus.command_requested.connect(self._run_command)
-            self.panel_edge = plasma_panel.PanelEdge(self)  # where its icon is: asked when the window shows
         self.auth = ClaudeAuth(self)
         self.auth.status_ready.connect(self._on_account)
         self.auth.login_finished.connect(self._after_login)
@@ -609,9 +609,11 @@ class MainWindow(QWidget):
         self.fly_away.cancel()  # it was leaving: it stays
         if not self.isVisible() and config.PLATFORM == "macos":
             self._place()
-        away = self.isMinimized() or not self.isVisible()
+        self._hidden_by_us = False
         self.showNormal()
-        if config.PLATFORM == "linux" and away:  # Wayland: an app cannot unminimize nor focus itself
+        # Wayland: an app cannot unminimize nor focus itself, nor tell that KWin minimized it (Meta+C).
+        # So KWin is always asked; on a window already in front it changes nothing.
+        if config.PLATFORM == "linux":
             kwin_watch.run_once(kwin_watch.show_script(os.getpid()))
         self._bring_to_front()
         self.composer.focus()
@@ -627,7 +629,7 @@ class MainWindow(QWidget):
         if self.fly_away.running:  # asked again while it was leaving
             self.show_window()
             return
-        in_front = self.isVisible() and not self.isMinimized()
+        in_front = self.isVisible() and not self.isMinimized() and not self._hidden_by_us
         if config.PLATFORM == "macos":
             # Shown without the keyboard: focus it, do not hide it. But macOS 27 takes the keyboard
             # away on the click on the icon, before telling us: one lost just now still counts.
@@ -663,8 +665,8 @@ class MainWindow(QWidget):
     def _put_away(self) -> None:
         """The user hides the window: on macOS the keyboard goes back to the app they came from.
 
-        It flies to its icon first (ui/components/fly_away.py), if it is on screen, there is an icon to fly to and
-        macOS does not ask to reduce motion; asked twice, it leaves once.
+        On macOS it flies to its icon first (ui/components/fly_away.py), if it is on screen, there is an icon to fly
+        to and «Reducir movimiento» is off; asked twice, it leaves once. On Linux KDE animates the minimize.
         """
         if self.fly_away.running:
             return
@@ -673,15 +675,13 @@ class MainWindow(QWidget):
             self._hide_now()
 
     def _can_fly(self) -> bool:
-        if not self.tray or not self.isVisible() or self.isMinimized():
+        if config.PLATFORM != "macos" or not self.tray or not self.isVisible() or self.isMinimized():
             return False
-        return not (config.PLATFORM == "macos" and macos.reduce_motion())
+        return not macos.reduce_motion()
 
     def _icon_anchor(self) -> QPointF:
-        """Toward the icon of the menu bar (macOS says where it is) or the Plasma panel with the tray (Linux)."""
-        mac = config.PLATFORM == "macos"
-        icon = self.tray.icon.geometry() if mac else QRect()
-        return anchor_point(self.frameGeometry(), icon, "top" if mac else self.panel_edge.edge)
+        """Toward the icon of the menu bar."""
+        return anchor_point(self.frameGeometry(), self.tray.icon.geometry())
 
     def _hide_now(self) -> None:
         """On Linux it is minimized (the KWin rule keeps it off the taskbar): hidden, scripts/toggle.sh (Meta+C)
@@ -690,6 +690,7 @@ class MainWindow(QWidget):
             self.hide()
             macos.hide_app()
         else:
+            self._hidden_by_us = True
             self.showMinimized()
 
     def quit_app(self) -> None:
@@ -699,13 +700,8 @@ class MainWindow(QWidget):
         QApplication.quit()
 
     def _run_command(self, name: str) -> None:
-        """Linux: what scripts/toggle.sh asks: an option of the menu of the icon in the KDE top bar, or Meta+C."""
-        if name == "put-away":  # KWin saw it in front; while it is leaving it still is: a second one keeps it
-            if self.fly_away.running:
-                self.show_window()
-            else:
-                self._put_away()
-        elif name == "new-chat":
+        """Linux: an option of the menu of the icon in the KDE top bar (scripts/toggle.sh)."""
+        if name == "new-chat":
             self._new_chat_from_menu()
         elif name == "settings":
             self.show_settings()
@@ -1249,8 +1245,11 @@ class MainWindow(QWidget):
         QTimer.singleShot(350, self.capture.start)  # let the minimize animation finish
 
     def _capture_done(self, img: QImage) -> None:
-        self.showNormal()  # where it was
-        self._bring_to_front()
+        if config.PLATFORM == "linux":
+            self.show_window()  # only KWin unminimizes on Wayland
+        else:
+            self.showNormal()  # where it was
+            self._bring_to_front()
         if not img.isNull():
             self.composer.add_image(img)
 
@@ -1452,8 +1451,6 @@ class MainWindow(QWidget):
             macos.own_the_edges(int(self.winId()))
             self._apply_motion()  # «Reducir movimiento» may have changed since the last time
         self.idle_pause.shown()
-        if config.PLATFORM == "linux":
-            self.panel_edge.refresh()
         if not self._claude_started:  # a hidden start (at login) runs no CLI until here
             self._claude_started = True
             self._check_account()
@@ -1545,8 +1542,7 @@ class MainWindow(QWidget):
         # Window shown or focused again: reconnect in the background while the user types.
         if e.type() == QEvent.ActivationChange and self.isActiveWindow():
             self._activated_at = time.monotonic()
-            if config.PLATFORM == "linux":  # restored by toggle.sh: no show event, and the panel may have moved
-                self.panel_edge.refresh()
+            self._hidden_by_us = False  # it is back in front, whoever brought it (toggle.sh goes through KWin)
             self._idle.start()
             self._memory_idle.start()
             if self.pages.currentWidget() is self.settings:  # back from System Settings

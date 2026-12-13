@@ -1,13 +1,12 @@
-"""Closing the panel: it flies to its icon (ui/components/fly_away.py) and then hides as before."""
+"""Closing the panel on macOS: it flies to its icon (ui/components/fly_away.py) and then hides as before.
+
+Linux does not fly (tests/test_linux_close.py)."""
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
-from PySide6.QtDBus import QDBusMessage, QDBusPendingCall
 from PySide6.QtGui import QImage, QKeyEvent, QMouseEvent, QPixmap
 
 import test_menu_bar
-from claude_panel.system import plasma_panel
-from claude_panel.system.window_dbus import WindowDBus
 from claude_panel.ui import window
 from claude_panel.ui.components import fly_away as fly_mod
 from claude_panel.ui.components.animation_clock import BRIEF_HZ, animation_clock
@@ -48,23 +47,12 @@ MAC_CASES = [
 
 @pytest.mark.parametrize(("icon", "expected"), MAC_CASES)
 def test_with_an_icon_it_flies_to_the_edge_that_faces_it(icon, expected):
-    assert fly_mod.anchor_point(WINDOW, icon, "bottom") == expected  # the icon wins over the edge of the panel
+    assert fly_mod.anchor_point(WINDOW, icon) == expected
 
 
-def test_without_an_icon_the_edge_of_the_panel_decides_and_it_goes_to_the_side_of_the_tray():
-    points = {edge: fly_mod.anchor_point(WINDOW, QRect(), edge) for edge in ("top", "bottom", "left", "right")}
-    inset = fly_mod.TRAY_INSET
-    assert points["top"] == QPointF(400 - inset, 0)
-    assert points["bottom"] == QPointF(400 - inset, 600)
-    assert points["left"] == QPointF(0, 600 - inset)  # a vertical panel has its tray at the bottom
-    assert points["right"] == QPointF(400, 600 - inset)
-    assert fly_mod.anchor_point(WINDOW, QRect(), "nonsense") == points["top"]
-
-
-def test_the_anchor_of_a_tiny_window_stays_inside_it():
-    for edge in ("top", "bottom", "left", "right"):
-        point = fly_mod.anchor_point(QRect(0, 0, 40, 40), QRect(), edge)
-        assert 0 <= point.x() <= 40 and 0 <= point.y() <= 40
+def test_without_the_rectangle_of_the_icon_it_goes_up_toward_the_right():
+    assert fly_mod.anchor_point(WINDOW, QRect()) == QPointF(400 - fly_mod.TRAY_INSET, 0)  # the menu bar is above
+    assert fly_mod.anchor_point(QRect(0, 0, 40, 40), QRect()) == QPointF(20, 0)  # inside a tiny window too
 
 
 # ------------------------------------------------------------ the flight
@@ -190,14 +178,13 @@ def test_if_something_else_hides_it_the_flight_is_dropped_without_hiding_again(m
     main.capture_cover.restore()
 
 
-@pytest.mark.parametrize("platform", ["macos", "linux"])
-def test_a_capture_hides_at_once_also_in_the_middle_of_a_flight(make_window, monkeypatch, platform):
-    main = opened(make_window, platform)
+def test_a_capture_hides_at_once_also_in_the_middle_of_a_flight(make_window, monkeypatch):
+    main = opened(make_window)
     monkeypatch.setattr(main.capture, "start", lambda: None)
     main.dismiss()
     main.start_capture()
     assert not main.fly_away.running and main.fly_away.picture is None
-    assert main.isMinimized() if platform == "linux" else not main.isVisible()
+    assert not main.isVisible()
     settle()  # the capture takes a while: the notices of hiding it arrive before it comes back
     main._capture_done(QImage())
     settle(fly_mod.DURATION_S + 0.1)
@@ -258,7 +245,7 @@ def test_it_flies_toward_the_icon_of_the_menu_bar(make_window, monkeypatch):
     icon = QRect(frame.x() + 100, frame.y() - 40, 22, 22)
     monkeypatch.setattr(main.tray.icon, "geometry", lambda: icon)
     main.dismiss()
-    assert main.fly_away._anchor == fly_mod.anchor_point(frame, icon, "top")
+    assert main.fly_away._anchor == fly_mod.anchor_point(frame, icon)
     assert main.fly_away._anchor.y() == 0
     assert landed(main)
 
@@ -286,124 +273,3 @@ def test_what_happens_while_it_leaves_is_notified(make_window, monkeypatch):
     main._notify("pide permiso", "Bash")
     assert posted == ["pide permiso"]
     assert landed(main)
-
-
-# ------------------------------------------------------------ Linux
-@pytest.fixture
-def kwin(monkeypatch):
-    scripts = []
-    monkeypatch.setattr(window.kwin_watch, "run_once", lambda source: scripts.append(source) or True)
-    return scripts
-
-
-def test_linux_flies_toward_the_panel_of_plasma_and_then_minimizes(make_window, kwin):
-    main = opened(make_window, "linux")
-    main.panel_edge.edge = "bottom"
-    main.dismiss()
-    assert main.fly_away.running and not main.isMinimized()
-    assert main.fly_away._anchor == fly_mod.anchor_point(main.frameGeometry(), QRect(), "bottom")
-    assert landed(main)
-    assert main.isMinimized() and "hide app" not in make_window.calls
-    assert not [c for c in make_window.calls if "shadow" in str(c)]  # only macOS has a shadow of its own
-    assert not main.fly_away.isVisibleTo(main) and main.fly_away.picture is None
-
-
-def test_linux_asks_plasma_where_its_panel_is_when_the_window_shows(make_window, kwin, monkeypatch):
-    asked = []
-    monkeypatch.setattr(plasma_panel.PanelEdge, "refresh", lambda self: asked.append(1))
-    opened(make_window, "linux")
-    assert asked
-
-
-def test_linux_toggle_sh_asks_the_app_to_put_itself_away(make_window, kwin):
-    main = opened(make_window, "linux")
-    main.window_dbus.command_requested.emit("put-away")
-    assert main.fly_away.running
-    assert landed(main)
-    assert main.isMinimized()
-
-
-def test_linux_a_second_toggle_during_the_flight_brings_it_back(make_window, kwin):
-    main = opened(make_window, "linux")
-    main.window_dbus.command_requested.emit("put-away")
-    main.window_dbus.command_requested.emit("put-away")
-    assert not main.fly_away.running
-    settle(fly_mod.DURATION_S + 0.1)
-    assert main.isVisible() and not main.isMinimized()
-
-
-def test_the_app_says_it_can_put_itself_away(qapp):
-    assert WindowDBus().CanPutAway() is True  # toggle.sh asks before leaving the hiding to the app
-
-
-# ------------------------------------------------------------ the edge of the Plasma panel
-class FakeBus:
-    """A session bus whose answers are real, already completed, pending calls."""
-
-    def __init__(self, connected=True):
-        self.connected, self.sent, self.reply, self.error = connected, [], "top", None
-
-    def isConnected(self):  # noqa: N802
-        return self.connected
-
-    def asyncCall(self, message, timeout=-1):  # noqa: N802
-        self.sent.append((message, timeout))
-        if self.error:
-            return QDBusPendingCall.fromCompletedCall(message.createErrorReply("org.kde.Failed", self.error))
-        return QDBusPendingCall.fromCompletedCall(message.createReply(self.reply))
-
-
-@pytest.fixture
-def bus(qapp, monkeypatch):
-    fake = FakeBus()
-    monkeypatch.setattr(plasma_panel, "_bus", lambda: fake)
-    return fake
-
-
-def ask(edge) -> str:
-    edge.refresh()
-    assert wait_for(lambda: not edge.asking, 2)
-    return edge.edge
-
-
-@pytest.mark.parametrize("where", ["top", "bottom", "left", "right"])
-def test_plasma_says_where_the_panel_with_the_tray_is(bus, where):
-    bus.reply = f"{where}\n"
-    assert ask(plasma_panel.PanelEdge()) == where
-    message, timeout = bus.sent[0]
-    assert (message.service(), message.path()) == ("org.kde.plasmashell", "/PlasmaShell")
-    assert (message.interface(), message.member()) == ("org.kde.PlasmaShell", "evaluateScript")
-    assert message.type() == QDBusMessage.MessageType.MethodCallMessage and not message.autoStartService()
-    script = message.arguments()[0]
-    assert "panels()" in script and "org.kde.plasma.systemtray" in script and "location" in script
-    assert 0 < timeout <= 5000
-
-
-@pytest.mark.parametrize("answer", ["", "floating", "undefined\n"])
-def test_an_odd_answer_is_the_top(bus, answer):
-    edge = plasma_panel.PanelEdge()
-    bus.reply = "bottom"
-    assert ask(edge) == "bottom"
-    bus.reply = answer
-    assert ask(edge) == "top"
-
-
-def test_an_error_or_no_bus_is_the_top(bus):
-    edge = plasma_panel.PanelEdge()
-    bus.reply = "bottom"
-    assert ask(edge) == "bottom"
-    bus.error = "Widgets are locked"
-    assert ask(edge) == "top"
-    bus.error = None
-    assert ask(edge) == "bottom"
-    bus.connected = False
-    assert ask(edge) == "top" and len(bus.sent) == 3
-
-
-def test_asking_never_blocks_and_does_not_pile_up(bus):
-    edge = plasma_panel.PanelEdge()
-    bus.reply = "bottom"
-    edge.refresh()
-    edge.refresh()
-    assert edge.asking and edge.edge == "top" and len(bus.sent) == 1  # the answer arrives later, by the event loop
-    assert wait_for(lambda: edge.edge == "bottom", 2)

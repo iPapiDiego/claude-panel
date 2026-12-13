@@ -1,12 +1,14 @@
-"""Closing the panel: the window flies to its icon and then hides as it always did.
+"""Closing the panel on macOS: the window flies to its icon and then hides as it always did.
+
+Linux does not use it: KDE animates the minimize itself, and on Wayland the app could not tell that it is minimized.
 
 One snapshot of the window is taken and painted by a widget that covers it, shrinking and fading toward a point on the
-edge of the window itself (`anchor_point`): up or down, to the menu bar or to the panel of the icon. The window does not
-move nor change size (Wayland does not allow it, and on macOS it would save the new position), and nothing uses
-`setWindowOpacity` (not on Wayland) nor a `QGraphicsEffect`. The cover is opaque for Qt and writes its transparent
-background over what is in the window, so the card below is not painted again at every frame.
+edge of the window itself (`anchor_point`): the one that faces the icon of the menu bar. The window does not move nor
+change size (it would save the new position), and nothing uses `setWindowOpacity` nor a `QGraphicsEffect`. The cover
+is opaque for Qt and writes its transparent background over what is in the window, so the card below is not painted
+again at every frame.
 
-It lasts `DURATION_S`, on the common clock. When it ends, what was asked is done (hide or minimize) with the picture
+It lasts `DURATION_S`, on the common clock. When it ends, what was asked is done (hide) with the picture
 still on, and only then the cover goes, so showing the window again never shows it.
 """
 
@@ -20,30 +22,22 @@ from claude_panel.ui.components.animation_clock import BRIEF_HZ, Tween
 
 DURATION_S = 0.18
 END_SCALE = 0.08  # what is left of the window when it gets to the edge (and by then it has faded out)
-TRAY_INSET = 48  # px from the corner: where the tray is along a panel, when nobody can say where the icon is
+TRAY_INSET = 48  # px from the right corner: toward the menu bar icons, when there is no rectangle of ours
 _TYPING = (QEvent.KeyPress, QEvent.KeyRelease, QEvent.InputMethod)
 
 
-def anchor_point(window: QRect, icon: QRect, edge: str) -> QPointF:
+def anchor_point(window: QRect, icon: QRect) -> QPointF:
     """The point of the window it flies to, in its own coordinates.
 
-    With the rectangle of the icon (macOS; in screen coordinates, like `window`), the edge of the window that faces it,
-    at the height of the icon. Without it (Linux), the `edge` of the screen where the panel is, toward the side of the
-    system tray: the right of a horizontal panel, the bottom of a vertical one.
+    With the rectangle of the icon (in screen coordinates, like `window`), the edge of the window that faces it, at the
+    height of the icon. Without it, up (the menu bar) and toward the right, where the icons are.
     """
     width, height = float(window.width()), float(window.height())
     if not icon.isEmpty():
         centre = QRectF(icon).center()
         x = min(max(centre.x() - window.x(), 0.0), width)
         return QPointF(x, 0.0 if centre.y() < window.y() + height / 2 else height)
-    along, down = max(width - TRAY_INSET, width / 2), max(height - TRAY_INSET, height / 2)
-    if edge == "bottom":
-        return QPointF(along, height)
-    if edge == "left":
-        return QPointF(0.0, down)
-    if edge == "right":
-        return QPointF(width, down)
-    return QPointF(along, 0.0)
+    return QPointF(max(width - TRAY_INSET, width / 2), 0.0)
 
 
 class FlyAway(QWidget):

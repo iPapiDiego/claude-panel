@@ -7,7 +7,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
@@ -141,14 +140,6 @@ def motion_not_reduced(monkeypatch):
         return send(target, selector, *args, **kwargs)
 
     monkeypatch.setattr(macos, "_send", not_reduced)
-
-
-@pytest.fixture(autouse=True)
-def no_plasma(monkeypatch):
-    """The window asks plasmashell where its panel is (to fly to it when closing): no test asks the real one."""
-    from claude_panel.system import plasma_panel
-
-    monkeypatch.setattr(plasma_panel, "_bus", lambda: SimpleNamespace(isConnected=lambda: False))
 
 
 @pytest.fixture(autouse=True)

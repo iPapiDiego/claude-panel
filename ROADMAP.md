@@ -374,7 +374,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 ### [x] Hecho (publicada el 2026-12-12)
 - El actualizador acepta los Releases de `iPapiDiego/claude-panel` y de `iPapiDiego/estrela`, de nadie más.
 - `pyproject.toml` en 1.5.1 y `docs/notas-version/1.5.1.md`.
-- Al cerrar, la ventana se va hacia su icono (`ui/components/fly_away.py`): 180 ms, Linux y macOS, sin animación con «Reducir movimiento». Falta probarlo en KDE Plasma real.
+- Al cerrar, la ventana se va hacia su icono (`ui/components/fly_away.py`): 180 ms, sin animación con «Reducir movimiento». En la 1.5.1 salió en Linux y macOS; en Linux se quitó después (ver «Cerrar y abrir en Linux»).
 - Estirar la ventana va más fluido (2026-12-12): la sombra se dibuja una vez por ratio y se compone en 9 trozos (`ui/components/card_shadow.py`;
   de ~20 ms a ~0,2 ms por tamaño nuevo), en macOS hay como mucho un tamaño por fotograma (`ui/components/edge_stretch.py`) y la app ya no
   cambia el tamaño por su cuenta mientras se estira. Falta probarlo a mano con la app real en macOS y en KDE Plasma.
@@ -403,6 +403,18 @@ esquina, en ms):
 | 40 | 91,5 / 55,5 / 132,5 | 69,0 / 17,1 / 69,2 | 9,8 / 2,7 / 9,8 |
 
 Falta probarlo a mano en Fedora (KDE Plasma) y en macOS. Las burbujas del usuario y las notas se siguen midiendo en cada tamaño.
+
+---
+
+## Cerrar y abrir en Linux (2026-12-12, sin publicar)
+
+### [ ] Hecho en el código; falta probarlo en Fedora real
+- Sin animación propia: la ventana se minimiza al instante y anima KDE. Antes reaparecía tras el vuelo y se iba otra vez, y un segundo
+  clic en el icono podía no abrirla: en Wayland `isMinimized()` es `False` tras minimizar. La app recuerda que la ocultó ella y al abrirla
+  pide siempre a KWin que la traiga (también al volver de una captura de zona). Fuera `system/plasma_panel.py` y `put-away` de `toggle.sh`.
+- Por probar allí: ✕ y clic en el icono (una sola animación), segundo clic inmediato, Meta+C y luego el icono, y captura de una zona.
+- Visto y sin tocar: minimizada, la app no lo sabe, así que sus orbes siguen en el reloj de animación (CPU por medir en Linux) y una
+  captura que pide Claude puede esperar 300 ms de más para apartarla.
 
 ---
 

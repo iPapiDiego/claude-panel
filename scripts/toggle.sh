@@ -32,18 +32,11 @@ if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
   fi
   # opacity: a capture makes the window invisible for a moment (ui/capture_cover.py); never leave it so
   if [ -n "$CMD" ]; then HIDE=false; else HIDE=true; fi
-  # The app hides itself (it flies to its icon); if it does not answer in a second, KWin minimizes it.
-  APP_HIDES=false
-  if [ "$HIDE" = true ] && [ "$(timeout 1 qdbus-qt6 io.github.claudepanel /Window \
-      io.github.claudepanel.Window.CanPutAway 2>/dev/null)" = true ]; then APP_HIDES=true; fi
   kwin_js claude-panel-toggle <<JSEOF
 for (const w of workspace.windowList()) {
   if (w.pid !== $PID) continue;
   w.opacity = 1;
-  if ($HIDE && workspace.activeWindow === w && !w.minimized) {
-    if ($APP_HIDES) callDBus("io.github.claudepanel", "/Window", "io.github.claudepanel.Window", "Command", "put-away");
-    else w.minimized = true;
-  }
+  if ($HIDE && workspace.activeWindow === w && !w.minimized) { w.minimized = true; }
   else { w.minimized = false; workspace.activeWindow = w; }
 }
 JSEOF

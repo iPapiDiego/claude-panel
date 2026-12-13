@@ -187,3 +187,8 @@ T21, T22 y T23 hechas y revisadas. `scripts/ci-local.sh`: 4473 passed, 4 skipped
 - Causa: cada tamaño recalcula la altura de todos los mensajes (69 ms por paso con 40 preguntas).
 - Arreglo: caché de altura por ancho en `ClaudeText` y, al estirar con la mano, solo se recalcula lo visible; el resto al soltar.
 - Aceptación: paso de ancho con 40 preguntas ≤ 15 ms offscreen; al soltar, alturas idénticas a las de cero y sin salto de lectura; `pytest -m ""` y `ci-local.sh` en verde. Falta probar en Fedora real.
+
+## T27 · Cerrar y abrir en Linux (2026-12-12)
+- Causa (código de Qt): en Wayland `isMinimized()` es False tras minimizar, y el vuelo repinta la ventana antes de la animación de KDE.
+- Arreglo: en Linux sin vuelo (anima KDE) y la app recuerda que ocultó la ventana; macOS igual.
+- Falta: probar en Fedora real.
