@@ -23,6 +23,7 @@ def test_a_height_kwin_trims_does_not_change_the_mode(make_window, qapp):  # noq
     main = make_window({"window_height": "full"}, platform="linux")
     main.show()
     assert wait_for(lambda: main.isVisible())
+    main._save_size_timer.setInterval(60_000)  # nothing is saved while the test looks, however slow the machine
     main.resize(main.width(), main.height() - 24)  # KWin fits it on the screen: nobody pressed an edge
     qapp.processEvents()
     assert main.settings.height_combo.currentData() == "full"

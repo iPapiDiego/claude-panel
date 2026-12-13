@@ -206,12 +206,16 @@ def test_linux_waits_for_kwin_to_say_the_stretch_ended(make_window, qapp, monkey
 
 def test_linux_sizes_it_again_if_kwin_never_says_it(make_window, qapp, monkeypatch):  # noqa: F811
     main = stretching_on_linux(make_window, monkeypatch)
+    timer = main._save_size_timer
+    timer.setInterval(60_000)  # it runs out when the test says, however slow the machine
     far = tallest(main) + 120
     main.resize(main.width(), far)
     qapp.processEvents()
+    assert timer.isActive() and timer.isSingleShot()  # the stretch starts it
     main._fit_size()
     assert main.height() == far
-    assert wait_for(lambda: main.height() == tallest(main), 2)  # a while without a new size
+    timer.start(0)  # a while without a new size
+    assert wait_for(lambda: main.height() == tallest(main), 2)
 
 
 def test_linux_a_press_that_stretches_nothing_does_not_block_the_app(make_window, monkeypatch):  # noqa: F811
