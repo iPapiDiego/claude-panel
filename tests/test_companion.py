@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QLabel
 
 from claude_panel import config
 from claude_panel.core import bridge as bridge_mod
+from claude_panel.core import codex_bridge
 from claude_panel.core.text import strip_soft_breaks
 from claude_panel.theme import palette
 from claude_panel.theme.palette import MUTED
@@ -27,6 +28,11 @@ class FakeBridge(QObject):
     context_usage = Signal(object, int)
     token_usage = Signal(object, int)
     rate_limits = Signal(dict, float)
+    chatgpt_status_changed = Signal(object, int)
+    chatgpt_limits = Signal(object, int)
+    chatgpt_browser = Signal(str, str, int)
+    chatgpt_reset = Signal(int)
+    chatgpt_rejected = Signal(int)
     warning = Signal(str)
     model_failed = Signal(str)
     mode_changed = Signal(str)
@@ -45,6 +51,11 @@ class FakeBridge(QObject):
         self.suspended = False
         self.sent = []
         self.usage_generation = 0
+        self.chatgpt_status = window.codex_auth.ChatGPTStatus()
+        self.chatgpt_generation = 0
+
+    def permission_current(self, _request_id):
+        return True
 
     def send(self, text, images):
         self.sent.append(text)
@@ -69,6 +80,11 @@ class FakeBridge(QObject):
 
     def close(self):
         pass
+
+    stopped = False
+
+    def retire(self):  # the window lets go of it when the next provider runs on the other engine
+        self.stopped = True
 
 
 @pytest.fixture
@@ -96,6 +112,7 @@ def make_window(qapp, monkeypatch):
     monkeypatch.setattr(window.desktop_actions, "reset_permissions", lambda: opened.append("reset") or True)
     monkeypatch.setattr(window.last_session, "save", lambda _: None)
     monkeypatch.setattr(bridge_mod, "ClaudeBridge", FakeBridge)
+    monkeypatch.setattr(codex_bridge, "CodexBridge", FakeBridge)  # never the Codex of whoever runs the tests
 
     def make(prefs=None, platform="macos"):
         monkeypatch.setattr(config, "PLATFORM", platform)

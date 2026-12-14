@@ -61,7 +61,7 @@ def test_the_capabilities_of_the_three():
     for model in providers.MINIMAX.model_ids():
         assert providers.capabilities(providers.MINIMAX, model) == providers.Capabilities(True, True, False, False)
     web = [p.id for p in providers.PROVIDERS if providers.capabilities(p).web_search]
-    assert web == ["claude", "claude-api", "deepseek"]  # the search only where it exists
+    assert web == ["claude", "claude-api", "gpt", "gpt-api", "deepseek"]  # the search only where it exists
 
 
 def test_minimax_asks_the_cli_for_room_to_think_and_the_others_leave_it_alone():

@@ -3,13 +3,14 @@
 import json
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import textwrap
 
 import pytest
 
-from claude_panel import keyhelper
+from claude_panel import config, keyhelper
 from claude_panel.core import providers
 
 KEY = "sk-test-0123456789"
@@ -29,13 +30,19 @@ def test_each_provider_gets_its_own_key(keychain, capfd):
     assert capfd.readouterr().out == "sk-other-0123456789"
 
 
+def test_it_answers_for_gpt_by_api_key_although_it_is_not_offered_yet(keychain, capfd):
+    keychain.put("gpt-api", KEY)
+    assert keyhelper.main(["gpt-api"]) == 0
+    assert capfd.readouterr().out == KEY
+
+
 def test_without_a_key_it_prints_nothing_and_fails(keychain, capfd):
     assert keyhelper.main(["deepseek"]) == 1
     out, err = capfd.readouterr()
     assert out == "" and "Falta la key de DeepSeek" in err
 
 
-@pytest.mark.parametrize("args", [[], ["claude"], ["nope"], ["deepseek", "kimi"], ["--help"], [KEY]])
+@pytest.mark.parametrize("args", [[], ["claude"], ["gpt"], ["nope"], ["deepseek", "kimi"], ["--help"], [KEY]])
 def test_it_only_answers_for_a_provider_with_a_key(keychain, capfd, args):
     keychain.put("deepseek", KEY)
     assert keyhelper.main(args) == 2
@@ -337,3 +344,60 @@ def test_the_real_cli_sends_the_key_from_the_helper_and_its_bash_does_not_see_it
         line.startswith(("ANTHROPIC_AUTH_TOKEN=", "ANTHROPIC_API_KEY=")) and line.split("=", 1)[1] for line in lines
     )
     assert not bad, "una variable de credencial quedó con valor en el entorno del Bash"
+
+
+# ------------------------------------------------------------ Linux: Codex runs the helper with a bare environment
+
+
+@pytest.fixture
+def bus_env(monkeypatch, tmp_path):
+    """No DBUS_SESSION_BUS_ADDRESS, and what the helper sets is undone after the test."""
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "-")
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(config, "PLATFORM", "linux")
+    monkeypatch.chdir(tmp_path)  # a short name for the socket: macOS limits its path to 104 characters
+    return tmp_path
+
+
+def make_bus():
+    bus = socket.socket(socket.AF_UNIX)
+    bus.bind("bus")
+    return bus
+
+
+def test_on_linux_it_finds_the_session_bus_of_the_keychain(keychain, capfd, bus_env):
+    keychain.put("gpt-api", KEY)
+    with make_bus():
+        assert keyhelper.main(["gpt-api"]) == 0
+    assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={bus_env}/bus"
+    assert capfd.readouterr().out == KEY
+
+
+def test_without_xdg_runtime_dir_it_looks_in_run_user(keychain, bus_env, monkeypatch):
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    looked = []
+    monkeypatch.setattr(keyhelper, "_is_socket", lambda path: looked.append(path) or True)
+    keyhelper.main(["gpt-api"])
+    assert looked == [f"/run/user/{os.getuid()}/bus"]
+    assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path=/run/user/{os.getuid()}/bus"
+
+
+def test_it_keeps_the_bus_it_was_given(keychain, bus_env, monkeypatch):
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/the/own")
+    with make_bus():
+        keyhelper.main(["gpt-api"])
+    assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/the/own"
+
+
+def test_without_the_socket_or_on_a_mac_nothing_is_set(keychain, bus_env, monkeypatch):
+    keyhelper.main(["gpt-api"])  # no socket
+    assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
+    (bus_env / "bus").write_text("a file, not a socket")
+    keyhelper.main(["gpt-api"])
+    assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ
+    (bus_env / "bus").unlink()
+    monkeypatch.setattr(config, "PLATFORM", "macos")
+    with make_bus():
+        keyhelper.main(["gpt-api"])
+    assert "DBUS_SESSION_BUS_ADDRESS" not in os.environ

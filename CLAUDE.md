@@ -23,6 +23,7 @@ venv/bin/ruff check src tests scripts  # lint
 venv/bin/ruff format src tests scripts # formato
 venv/bin/pytest -q                     # pruebas rápidas (sin interfaz, offscreen)
 venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores, hooks, self-test); es lo que corre CI
+                                       # las del Codex real (tests/test_codex_real.py) se saltan si no hay Codex 0.177.4 o más nuevo
 venv/bin/pytest -q -m "" -n auto       # lo mismo repartido entre los núcleos (pytest-xdist), mucho más rápido
 CLAUDE_PANEL_SLOW_TESTS=1 venv/bin/pytest -q -m ui -n auto   # las de interfaz como en una máquina lenta (el CI de macOS)
 scripts/ci-local.sh                    # como CI aquí: venv temporal (Python 3.13 + PySide6 de PyPI), pytest -m "" -n auto con el DejaVu de tests/fonts y las de interfaz otra vez en modo lento; se corre antes de pedir un commit que toque la UI
@@ -97,9 +98,13 @@ queda lo que no se puede romper.
   `memory_review.py` (el repaso de memoria; `memory.py` guarda los datos sin SDK).
 - **Proveedores** (`core/providers.py`, sin Qt ni SDK): Claude (suscripción o API key), DeepSeek, Kimi, GLM y MiniMax, con el
   mismo SDK y la misma CLI; solo cambian el entorno de la CLI y el `apiKeyHelper` (`keyhelper.py`). Las keys, en «Reglas».
-  Con un proveedor que no sea la suscripción no se consulta nada de claude.ai ni se muestra dinero. Las señales de uso llevan
-  la generación del chat: la ventana descarta las que llegan tarde.
-- `src/claude_panel/ui/`: widgets. Habla con Claude solo por las señales de `ClaudeBridge`. `components/` son piezas,
+  Con un proveedor que no sea la suscripción de Claude no se consulta nada de claude.ai ni se muestra dinero. Las señales de uso
+  llevan la generación del chat: la ventana descarta las que llegan tarde.
+- **Dos motores** (`Provider.engine`): `claude` (`ClaudeBridge`) y `codex` (GPT: `core/codex_bridge.py` sobre `codex app-server`,
+  que instala el usuario; `codex_client.py`, `codex_config.py`, `system/codex_cli.py`), con las mismas señales y métodos públicos.
+  Al cambiar de motor la ventana retira el puente anterior (`retire`) e ignora sus señales en cola. `gpt` usa la sesión
+  de ChatGPT en `system/codex_auth.py`; `gpt-api` usa el keyhelper. Lo que falta en GPT está en `ROADMAP.md`.
+- `src/claude_panel/ui/`: widgets. Habla con Claude solo por las señales de `ClaudeBridge` (con GPT, las mismas de `CodexBridge`). `components/` son piezas,
   `views/` pantallas y `window.py` solo conecta.
 - `src/claude_panel/theme/`: colores, iconos, QSS y el orbe. **No escribas colores sueltos en los widgets.** El acento es el
   violeta de Estrela, constante y el mismo con todos los proveedores; el texto sobre un botón usa `on_accent()`. La cabecera
@@ -158,6 +163,14 @@ queda lo que no se puede romper.
   cualquier escritura ahí (salvo `.claude/skills/`, donde un archivo con enlaces duros cuenta como protegido; una ruta ilegible, como un NUL, se deniega; sigue enlaces, ignora mayúsculas y cuenta las rutas relativas desde la sesión y
   desde el `cwd` de la CLI: `core/workspace.py:is_protected_session_path`). Deniega y no pregunta porque en Bypass la CLI no
   consulta `can_use_tool` (lo dice el SDK) y en Auto y «Aceptar ediciones» aprueba las ediciones sola. No lo quites ni lo cambies por «ask».
+  **GPT (motor Codex):** `thread/start` y `resume` mandan `approvalPolicy` «untrusted» **siempre, también en Bypass**, y el puente
+  contesta cada petición (`CodexBridge._on_request`): parches a rutas protegidas denegados en todos los modos (las de la sesión
+  y además `CODEX_HOME` y cualquier `.codex`), después el modo y las reglas comunes de `core/permissions.py:decide`. Si Codex no
+  queda en «untrusted», no arranca. **Nunca** `acceptForSession` ni `acceptWithExecpolicyAmendment`; lo que no conoce, se deniega.
+  No ablandes `codex_config.config_toml` (cada ajuste tapa algo que Codex haría sin preguntar: `docs/arquitectura.md`, «Motor
+  Codex»). `CODEX_HOME` es el de la app (`config.CODEX_HOME`), nunca `~/.codex`, sin `rules/`.
+  **Excepción decidida por Diego (2026-12-14):** la búsqueda web de GPT corre en los servidores de OpenAI y no pasa por la tarjeta;
+  y el sandbox de Codex es `danger-full-access` (la barrera es la tarjeta).
   **Las tarjetas muestran todo:** `describe_tool` (la tarjeta y `crear_skill`) enseña el texto completo de `type_text`, `press_keys`,
   `whatsapp_send` (con el teléfono normalizado) y de la skill, dentro de un `QScrollArea` con altura máxima; solo `summarize_tool` (la
   línea del chat) recorta. No vuelvas a recortar lo que el usuario aprueba.
@@ -170,7 +183,8 @@ queda lo que no se puede romper.
   pegados de más de `MAX_MESSAGE_CHARS`); un hecho solo es `explicit` (fijado en el perfil) si el usuario pidió recordarlo
   («recuerda que…»), y `MemoryStore.apply` descarta lo que parece una orden o nombra herramientas, permisos o comandos
   (`core/memory.py:looks_like_instruction`). El perfil va en el prompt de sistema de todos los chats: no lo ablandes.
-  `tests/test_bridge_permissions.py` protege esto: debe seguir pasando. `tests/test_docs.py` comprueba que esta sección
+  `tests/test_bridge_permissions.py` (motor `claude`) y `tests/test_codex_permissions.py` (motor `codex`) protegen esto: los dos
+  deben seguir pasando. `tests/test_docs.py` comprueba que esta sección
   nombra cada herramienta `mcp__panel__*` (las de ver y las de actuar) y que la arquitectura nombra cada módulo que usa el SDK:
   si añades una herramienta o un módulo con el SDK, actualiza este archivo.
 - **Proveedores y keys:** un solo proveedor activo a la vez. Cambiar de proveedor (`ClaudeBridge.set_provider`) para la CLI del
@@ -192,10 +206,18 @@ queda lo que no se puede romper.
   del usuario las exporte; con Claude por suscripción tampoco hay helper y la CLI sigue con el login. Un proveedor con key y sin key
   no arranca (`ClaudeBridge._require_key`, `ProviderError`): sin credencial la CLI usaría el login de Claude y lo mandaría a ese
   servidor. El repaso de memoria usa el proveedor **del chat** y su helper; si su key ya no está, se descarta. `_ask_permission` y el
-  hook `_send_to_app` no distinguen proveedor: Preguntar, Bypass y `crear_skill` se comportan igual con todos
-  (`tests/test_bridge_permissions.py` corre con cada uno). Auto solo existe donde `Provider.auto_mode` es True (por ahora Claude;
-  el puente lo rechaza en `set_permission_mode`). Un modelo sin imágenes (`capabilities(...).images`) apaga adjuntar, pegar,
+  hook `_send_to_app` no distinguen proveedor: Preguntar, Bypass y `crear_skill` se comportan igual con todos los del motor `claude`
+  (`tests/test_bridge_permissions.py` corre con cada uno de ellos; las de GPT, en `tests/test_codex_permissions.py`). Auto solo existe donde `Provider.auto_mode` es True (por ahora Claude;
+  el puente lo rechaza en `set_permission_mode`). **GPT por API:** la key tampoco va en el entorno de Codex
+  (`codex_config.codex_env` quita las de OpenAI y todo lo acabado en `_KEY`, `_TOKEN` o `_SECRET`; el shell del agente lo hereda):
+  llega por `auth.command` = el mismo keyhelper, y Codex no la guarda (`ephemeral`). Nunca uses `account/login/start` con la key
+  ni `OPENAI_API_KEY`. Un modelo sin imágenes (`capabilities(...).images`) apaga adjuntar, pegar,
   capturar y el ojo, y `look_at_screen` responde «Este modelo no ve imágenes» sin capturar (su permiso no cambia).
+  **GPT con ChatGPT** usa `account/read` y el ingreso oficial de `codex app-server` con `cli_auth_credentials_store = "keyring"`.
+  Solo un clic del usuario abre el ingreso o autoriza `account/logout`. La URL y los errores crudos de cuenta quedan fuera de
+  los avisos y logs. Sin una sesión confirmada el puente bloquea el turno y la ventana conserva el borrador. Las señales de
+  cuenta y límites llevan una generación de cliente. Los límites de Codex llegan por RPC en el mismo proceso; la caché de
+  Claude solo la usa `claude_login`.
 - **Root:** solo con la ventana de contraseña del sistema: `pkexec` en Linux y
   `osascript … with administrator privileges` en macOS. Nunca `sudo`, nunca guardar ni pedir
   contraseñas en la app. Lo que deja instalado como root (el servicio `claude-panel-ydotoold` del botón «Activar»
@@ -214,7 +236,8 @@ queda lo que no se puede romper.
 - Datos del usuario fuera del repo: sesión en `~/.local/state/claude-panel/session` (y el último
   chat de la app en `…/last_session`, y con qué proveedor es cada chat en `…/chat_providers.json`),
   preferencias en `~/.config/claude-panel/prefs.json` (`provider`, `provider_model:<id>`, `provider_effort:<id>`; nunca una key), las skills propias en `~/.config/claude-panel/skills/`, lo que el panel
-  aprende del usuario en `~/.config/claude-panel/memory/memoria.json` y caché en `~/.cache/claude-panel`.
+  aprende del usuario en `~/.config/claude-panel/memory/memoria.json`, el `CODEX_HOME` de GPT en
+  `~/.local/state/claude-panel/codex` y caché en `~/.cache/claude-panel`.
 - La sesión vive fuera del repo a propósito: así el asistente no carga este CLAUDE.md.
 - Git: **prohibido hacer commit o push salvo que el usuario lo pida explícitamente.** Deja los
   cambios sin commitear y avisa de qué quedó listo. Cuando lo pida: siempre en `main`, sin

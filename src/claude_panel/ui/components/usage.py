@@ -29,6 +29,7 @@ class UsageBar(QWidget):
 
     def clear(self) -> None:
         self.value = None
+        self.setToolTip(f"{self.label}: sin datos todavía")
         self.update()
 
     def paintEvent(self, _):
@@ -82,10 +83,7 @@ class TokensLabel(QLabel):
 
 
 class UsageStrip(QWidget):
-    """Row of gauges. With the Claude subscription: Contexto, 5 h and Semana (the limits of the plan).
-
-    With any other provider (also Claude by API key) there are no such limits: Contexto and the tokens of the chat.
-    """
+    """Context and either the plan's 5 h and weekly gauges or the chat's API token totals."""
 
     def __init__(self):
         super().__init__()
@@ -112,12 +110,14 @@ class UsageStrip(QWidget):
         if subscription:
             self.tokens.set_tokens(Tokens())
 
-    def set_limits(self, gauges: dict[str, Gauge]) -> None:
-        if not self.subscription:  # nothing of claude.ai applies to another provider
+    def set_limits(self, gauges: dict[str, Gauge], *, replace: bool = False) -> None:
+        if not self.subscription:
             return
-        for key, gauge in gauges.items():
-            if key in self.bars:
-                self.bars[key].set_gauge(gauge)
+        for key, bar in self.bars.items():
+            if key in gauges:
+                bar.set_gauge(gauges[key])
+            elif replace:
+                bar.clear()
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.tokens.set_tokens(tokens)

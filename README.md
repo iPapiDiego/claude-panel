@@ -8,8 +8,9 @@ Estrela es una asistente de escritorio en una ventanita de chat: le preguntas o 
 defecto, te pide permiso antes de cambiar nada. Es para quien quiere ayuda con su equipo sin tener que saber de comandos.
 Funciona en la barra de menús de macOS (Mac con Apple silicon) y en la barra de KDE Plasma 6 (Fedora, Wayland).
 
-> **Necesitas [Claude Code](https://claude.ai/code) instalado, uses la IA que uses** (Claude, DeepSeek, Kimi, GLM o
-> MiniMax): es el motor de la app. Iniciar sesión en Claude solo hace falta si vas a usar tu suscripción.
+> **Necesitas [Claude Code](https://claude.ai/code) instalado** (con Claude, DeepSeek, Kimi, GLM o MiniMax es el motor de la
+> app). GPT usa otro programa, [Codex](#gpt-con-codex), que instalas aparte. Iniciar sesión en Claude solo hace falta si vas a
+> usar tu suscripción.
 > Cómo instalar: [macOS](#instalar-en-macos) · [Fedora](#instalar-con-el-script-fedora-en-macos-para-desarrollar).
 
 <p align="center"><img src="docs/img/bienvenida.png" width="420" alt="La ventana de Estrela recién abierta: el orbe, «Buenos días, Ana» y la caja para escribir"></p>
@@ -22,7 +23,7 @@ Funciona en la barra de menús de macOS (Mac con Apple silicon) y en la barra de
 - **[Ver tu pantalla](#estrela-ve-tu-pantalla)** cuando se lo pides, o con el ojo encendido.
 - **Actuar en tus apps:** escribir texto, pulsar atajos y mandar un mensaje por WhatsApp.
 - **[Preguntarte antes](#permisos):** cada acción sale en una tarjeta que permites o deniegas.
-- **Usar la IA que elijas:** Claude u [otro proveedor](#proveedores).
+- **Usar la IA que elijas:** Claude, GPT u [otro proveedor](#proveedores).
 - **Recordar cosas sobre ti,** en una memoria que puedes ver, cambiar y borrar en *Ajustes*.
 
 <table>
@@ -66,7 +67,7 @@ Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC, 
 - **Tu cuenta de Claude:** con la suscripción puedes iniciar y cerrar sesión (y así cambiar de cuenta) desde
   *Ajustes > Cuenta de Claude*; si falta la sesión, el chat muestra una tarjeta con **Iniciar sesión**.
 - **Ventana:** eliges ancho y alto en *Ajustes > Ventana*, o la estiras desde los bordes; se mueve arrastrando la cabecera.
-- **Sesión:** al abrirse retoma tu último chat. Tras 5 minutos sin uso apaga el proceso de Claude Code para no gastar
+- **Sesión:** al abrirse retoma tu último chat. Tras 5 minutos sin uso apaga el proceso de Claude Code (o de Codex) para no gastar
   memoria; el siguiente mensaje lo vuelve a arrancar y el chat sigue donde estaba.
 
 ## Instalar en macOS
@@ -74,7 +75,8 @@ Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC, 
 Lo normal en macOS es la app en un `.dmg`: no hace falta Python, `uv` ni clonar nada.
 Es para **Mac con Apple silicon** (arm64); no hay versión para Intel.
 
-1. Instala [Claude Code](https://claude.ai/code). Es **obligatorio**, también con otro proveedor. Iniciar sesión (una
+1. Instala [Claude Code](https://claude.ai/code). Es **obligatorio**, también con otro proveedor (para GPT instala además
+   [Codex](#gpt-con-codex)). Iniciar sesión (una
    vez) solo hace falta si vas a usar Claude por suscripción; con una key de API, no:
 
    ```bash
@@ -219,15 +221,17 @@ historial de cada chat es de su proveedor). Cambiar nunca cierra tu sesión de C
 
 | Proveedor | Imágenes y ojo | Búsqueda web | Modo Auto | Notas |
 |---|---|---|---|---|
-| **Claude** (suscripción de Claude Code) | sí | sí | sí | No hace falta ninguna key. Es el único con los límites «5 h» y «Semana». |
+| **Claude** (suscripción de Claude Code) | sí | sí | sí | Usa tu sesión de Claude Code y muestra los límites «5 h» y «Semana». |
 | **Claude** (API key) | sí | sí | sí | Gasta de tu saldo de la API. Por probar con key real. |
 | **DeepSeek** | solo con Flash | sí | no | Pro no ve imágenes. |
 | **Kimi** | sí | no | no | |
 | **GLM** | no | no | no | Si tu key es del GLM Coding Plan, sus condiciones pueden no permitir usarla en apps de terceros: usa una key de API. |
 | **MiniMax** | sí | no | no | La key de su Coding Plan es distinta de la de la API. |
+| **GPT** (ChatGPT) | imágenes sí, el ojo todavía no | sí, sin tarjeta | no | Necesita [Codex](#gpt-con-codex). Usa tu cuenta de ChatGPT y muestra sus límites de Codex. |
+| **GPT** (API key) | imágenes sí, el ojo todavía no | sí, sin tarjeta | no | Necesita [Codex](#gpt-con-codex). Gasta de tu saldo de la API de OpenAI. |
 
 Sin imágenes se apagan adjuntar, pegar, capturar y el ojo (el botón queda tachado y el chat lo explica). Los permisos
-(Preguntar, Plan, Aceptar ediciones, Bypass) funcionan igual con todos; *Auto* solo existe con Claude. Antes de usar un
+(Preguntar, Plan, Aceptar ediciones, Bypass) funcionan igual con todos (GPT tiene las diferencias de abajo); *Auto* solo existe con Claude. Antes de usar un
 proveedor la app te muestra lo que no puede hacer.
 
 **Poner una key:** elige el proveedor, pega la key y pulsa **Guardar y probar**: la app hace una petición de un token para
@@ -235,17 +239,56 @@ comprobarla y, si funciona, la guarda, te muestra lo que ese proveedor no puede 
 guardaste.
 
 **Dónde vive la key:** solo en el **llavero del sistema** (KWallet o Secret Service en Linux, Llavero en macOS), nunca en un
-archivo, en las preferencias, en un registro ni en el entorno de Claude (su `Bash` no puede verla con `printenv`): la CLI la
-pide al llavero cuando la necesita. Sin llavero no se guarda y la app lo dice. En Linux hace falta uno instalado y
+archivo, en las preferencias, en un registro ni en el entorno de Claude o de Codex (sus comandos no pueden verla con
+`printenv`): el programa la pide al llavero cuando la necesita. Sin llavero no se guarda y la app lo dice. En Linux hace falta uno instalado y
 desbloqueado.
 
 **Privacidad:** con un proveedor de terceros, lo que escribes, las imágenes y capturas que mandas, lo que Estrela lee con sus
 herramientas y el resumen de tu memoria automática van a **ese proveedor**, no a la suscripción de Claude, y se rigen por sus
-condiciones y su saldo; con Claude por API key van a la API de Anthropic. El repaso de la memoria usa el proveedor del chat. La app no
-muestra dinero: con otro proveedor ves los tokens del chat y el contexto en lugar de «5 h» y «Semana».
+condiciones y su saldo; con GPT van a OpenAI y con Claude por API key, a la API de Anthropic. El repaso de la memoria usa el proveedor del chat. La app no
+muestra dinero. Los proveedores por API muestran los tokens del chat y el contexto. Claude y ChatGPT por
+suscripción muestran las ventanas «5 h» y «Semana» de sus respectivos planes cuando hay datos.
 
 Kimi, GLM y MiniMax están probados con servidores locales; todavía no con una key real. Claude por API key real también está
-por probar.
+por probar, igual que GPT.
+
+### GPT (con Codex)
+
+GPT funciona con **Codex**, el programa de OpenAI para la terminal, que instalas tú (versión **0.177.4** o más nueva):
+
+```bash
+npm install -g @openai/codex    # o, con Homebrew: brew install --cask codex
+```
+
+En *Ajustes > Proveedor*, elige **OpenAI** y selecciona **Suscripción** o **API key** en su desplegable. El indicador «activo»
+marca la fila del proveedor en uso. La selección en Ajustes muestra los controles del modo elegido. Si falta Codex o
+necesita actualizarse, Estrela ofrece **Volver a comprobar**.
+
+- **Suscripción:** pulsa **Usar este proveedor**, acepta el aviso y luego pulsa **Iniciar sesión**. Elige tu cuenta en el navegador. En Ajustes
+  aparecen la cuenta, su plan cuando está disponible y **Cerrar sesión en Estrela**. Estrela usa su propia carpeta de Codex
+  y el llavero del sistema. Si falta la sesión o caduca, el borrador queda listo para reintentar.
+- **API key:** pega una key de la API de OpenAI, pulsa **Guardar y probar** y acepta el aviso. Si ya tienes una key guardada,
+  puedes pulsar **Usar este proveedor** y aceptar el aviso. Este modo usa el saldo de la API y muestra los tokens del chat y
+  el contexto.
+
+Con ChatGPT, pasa el cursor por «5 h» o «Semana» para ver cuándo se reinicia cada ventana si Codex devuelve la fecha.
+
+Lo que **todavía no hace** con GPT:
+
+- El ojo, mirar la pantalla, escribir en otras apps ni mandar mensajes por WhatsApp. Adjuntar, pegar y capturar imágenes sí.
+- Skills, conectores MCP ni el modo Auto.
+- Sus chats aún no salen en el historial. GPT por API puede retomar el último hilo al abrir Estrela y sigue sin mostrar
+  los mensajes anteriores. GPT con ChatGPT empieza un chat nuevo en cada apertura de Estrela.
+- No aprende nada nuevo de sus chats (lo que la memoria ya sabe de ti sí se le envía).
+
+Permisos con GPT:
+
+- **La búsqueda web no pide permiso:** la hace OpenAI en sus servidores, también en Preguntar y en Plan.
+- En macOS pide permiso para **cada comando**, también los que solo leen (un `ls`): Codex usa zsh, y la app solo sabe aprobar solos
+  los de bash.
+
+La vía de API se ha probado en macOS con Codex contra un servidor local. Quedan pendientes la validación de las imágenes,
+el ingreso real con ChatGPT en macOS y Linux, y la prueba de GPT por API con una cuenta real de OpenAI y en Fedora.
 
 ## Abrir al iniciar sesión
 
@@ -259,7 +302,8 @@ macOS, el LaunchAgent que la abre oculta. Desmarcarla borra el archivo. Desde el
 
 Por defecto Estrela **pregunta antes de cambiar nada**. Dos cosas pasan sin preguntar: los comandos que solo leen
 información, como ver el espacio en disco (se desactiva en *Ajustes > Permisos*), y **leer archivos** de tu carpeta
-personal y tus bibliotecas de Steam, que lo aprueba el propio Claude Code también con esa casilla apagada. Con el candado de la caja de escritura eliges otro modo:
+personal y tus bibliotecas de Steam, que lo aprueba el propio Claude Code también con esa casilla apagada (con GPT cambia:
+ver [«GPT (con Codex)»](#gpt-con-codex)). Con el candado de la caja de escritura eliges otro modo:
 Preguntar, Plan (solo lee y te propone un plan), Aceptar ediciones, Auto o Bypass. El modo elegido se recuerda.
 
 **Permiso global (Bypass).** Estrela actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,

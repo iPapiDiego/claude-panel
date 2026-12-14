@@ -17,9 +17,10 @@ from conftest import settle, stop_bridge, wait_for
 STILL_WAITING_S = 0.05  # enough to see that nothing answered for the user
 
 
-@pytest.fixture(params=[provider.id for provider in providers.PROVIDERS])
+@pytest.fixture(params=[p.id for p in providers.PROVIDERS if p.engine == providers.CLAUDE_ENGINE])
 def bridge(request, monkeypatch):
-    """Every test of this file runs with every provider: Preguntar, Bypass and the rest are the same for all."""
+    """Every test of this file runs with every provider of this engine: Preguntar, Bypass and the rest are the same
+    for all (those of Codex: tests/test_codex_permissions.py)."""
 
     async def no_connect(self):
         return None

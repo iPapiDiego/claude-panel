@@ -9,7 +9,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPointF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
@@ -46,7 +46,7 @@ from claude_panel.core import (
 from claude_panel.core.account import AccountStatus
 from claude_panel.core.memory import MemoryStore
 from claude_panel.core.usage import Tokens, read_cache
-from claude_panel.system import active_window, bundle, desktop_actions, kwin_watch, login_item, macos
+from claude_panel.system import active_window, bundle, codex_auth, desktop_actions, kwin_watch, login_item, macos
 from claude_panel.system.capture import RegionCapture
 from claude_panel.system.claude_auth import ClaudeAuth
 from claude_panel.system.notify import notify
@@ -60,6 +60,7 @@ from claude_panel.ui.components.about_section import AboutSection
 from claude_panel.ui.components.activity import ActivityIndicator, QueueBar, elapsed_text
 from claude_panel.ui.components.app_section import AppSection
 from claude_panel.ui.components.bypass_dialog import BypassDialog
+from claude_panel.ui.components.chatgpt_account import ChatGPTControls
 from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.edge_stretch import EdgeStretch
 from claude_panel.ui.components.fly_away import FlyAway, anchor_point
@@ -109,6 +110,7 @@ _RESIZE_CURSORS = {
 
 class MainWindow(QWidget):
     _typing_setup = None  # Linux: the pkexec process that sets ydotool up while it runs
+    _codex_event = Signal(object, int, object, object)
 
     def __init__(self):
         super().__init__()
@@ -167,7 +169,12 @@ class MainWindow(QWidget):
         self._mode = mode
         self._bypass_remembered = mode == config.BYPASS_MODE  # said in the chat when it first shows
         self._last_limits_event = 0.0
-        self._queue: list[tuple[str, list, list]] = []  # (text, payload, thumbnails) written while busy
+        self._queue: list[tuple[str, list]] = []  # (text, prepared images) written while busy
+        self._chatgpt_pending: list[tuple[str, list]] = []  # kept until the subscription turn finishes
+        self._chatgpt_pending_shown = False
+        self._chatgpt_card: ChatGPTControls | None = None
+        self._chatgpt_browser_generation: int | None = None
+        self._codex_event.connect(self._deliver_codex_event, Qt.QueuedConnection)
         self.account: AccountStatus | None = None  # None = not checked yet
         self._login_card: LoginCard | None = None
         self._reconnect_after_check = False
@@ -176,6 +183,7 @@ class MainWindow(QWidget):
         self.memory = MemoryStore()  # what the panel learned about the user (core/memory.py)
         self._learned: list[str] = []  # «Aprendí…» notes waiting for the answer in progress to end
         self._bridge = None  # created right after the window shows (see _ensure_bridge)
+        self._retired: list = []  # bridges of the other engine that are still stopping: kept until they end
         self._resume_id: str | None = None  # chat the bridge resumes when it is created
         self._modified: dict[str, object] = {}  # chat id -> when it was last used (the history list gave it)
         chat_providers.start()  # the day the providers began: older chats without a record were Claude's
@@ -350,8 +358,9 @@ class MainWindow(QWidget):
         section = self.provider_section = ProviderSection(self._provider.id)
         self.provider_flow = ProviderFlow(section, self._switch_provider, parent=self)
         self.provider_flow.key_known.connect(self._on_key_known)
+        section.chatgpt.requested.connect(self._chatgpt_action)
         self.settings.add_section(section, top=True)
-        self.settings.set_account_visible(self._provider.auth == providers.SUBSCRIPTION)
+        self.settings.set_account_visible(self._provider.claude_login)
 
     def _on_key_known(self, provider_id: str, has_key, problem: str) -> None:
         """The answer of the keychain (asked in a thread) about the key of a provider."""
@@ -367,8 +376,14 @@ class MainWindow(QWidget):
         While the keychain (asked in a thread) has not answered, nothing is sent: `send` keeps the draft and says so.
         The bridge looks for the key itself too, so nothing reaches a provider without one.
         """
+        if self._provider.chatgpt_login:
+            bridge = self.bridge
+            status = bridge.chatgpt_status
+            if status.phase == "suspended":
+                bridge.chatgpt_action("check")
+            return "" if status.signed_in else status.message or codex_auth.SIGN_IN
         if not self._provider.uses_key:
-            if self.account is not None and not self.account.logged_in:
+            if self._provider.claude_login and self.account is not None and not self.account.logged_in:
                 return "Primero inicia sesión en Claude."
             return ""
         if self._key_state is False or self._key_problem:
@@ -380,9 +395,13 @@ class MainWindow(QWidget):
     def _switch_provider(self, provider_id: str) -> None:
         """Use another provider: the CLI of the previous one stops and a NEW chat starts with the new one.
 
-        Nothing is logged out of Claude and no key is deleted (the bridge never calls `claude auth logout`).
+        Claude and GPT run on different engines, each with its own bridge: changing between them lets the current one
+        go and makes the other. Nothing is logged out of Claude and no key is deleted (the bridge never calls
+        `claude auth logout`).
         """
         provider = providers.get(provider_id)
+        previous_engine = self._provider.engine
+        other_engine = provider.engine != previous_engine
         previous_chat = self._current_chat_id()
         self._review_memory(previous_chat)  # with the provider that held that chat
         known = self._known_keys.get(provider.id)  # what the keychain said before (it is asked again anyway)
@@ -397,8 +416,11 @@ class MainWindow(QWidget):
             self._mode = config.DEFAULT_PERMISSION_MODE
             self.composer.set_mode(self._mode)
         self.provider_section.set_active(provider.id, announce=False)  # keep «La key funciona…» / «Key borrada…»
-        self.settings.set_account_visible(provider.auth == providers.SUBSCRIPTION)
+        self.provider_section.chatgpt.show_status(codex_auth.ChatGPTStatus())
+        self.settings.set_account_visible(provider.claude_login)
         self._resume_id = None
+        if other_engine and self._bridge is not None:
+            self._retire_bridge(codex=previous_engine == providers.CODEX_ENGINE)
         self._reset_chat(keep_page=self.header.settings.isChecked())  # from Ajustes: stay in Ajustes
         if self._bridge is None:
             self._ensure_bridge()  # it is born with the new provider
@@ -408,12 +430,14 @@ class MainWindow(QWidget):
             self.provider_flow.refresh(provider.id)  # in a thread: is its key in the keychain?
         self._show_welcome()
         self.chat.add_note(f"Proveedor: {provider.name} · chat nuevo", "check")
-        if provider.auth == providers.SUBSCRIPTION:
+        if provider.claude_login:
             self.auth.check()  # the login card shows if the subscription has no session
 
     def _check_account(self) -> None:
-        if self._provider.auth == providers.SUBSCRIPTION:  # the login of Claude Code: only the subscription uses it
+        if self._provider.claude_login:  # the login of Claude Code: only its subscription uses it
             self.auth.check()
+        elif self._provider.chatgpt_login and self._bridge is not None and self._bridge.suspended:
+            self._bridge.wake()
 
     # ------------------------------------------------------------ about and help
     def _build_memory_section(self) -> None:
@@ -740,11 +764,14 @@ class MainWindow(QWidget):
         return self._ensure_bridge()
 
     def _ensure_bridge(self):
-        """Import the SDK and start the CLI lazily: the window appears ~0.5 s sooner."""
+        """Import the engine of the provider and start its CLI lazily: the window appears ~0.5 s sooner."""
         if self._bridge is None:
-            from claude_panel.core.bridge import ClaudeBridge
+            if self._provider.engine == providers.CODEX_ENGINE:
+                from claude_panel.core.codex_bridge import CodexBridge as Bridge
+            else:
+                from claude_panel.core.bridge import ClaudeBridge as Bridge
 
-            self._bridge = ClaudeBridge(
+            self._bridge = Bridge(
                 self._model, self._effort, self._mode, session_id=self._resume_id, provider=self._provider.id
             )
             if self._provider.uses_key and self._key_state is None:
@@ -755,35 +782,103 @@ class MainWindow(QWidget):
             self._bridge.memory = self.memory
             self._bridge.memory_enabled = self._memory_on()
             self._connect_bridge()
+            if self._provider.engine == providers.CODEX_ENGINE:
+                self._bridge.wake()  # even an immediate startup error now reaches the window
             QTimer.singleShot(PENDING_REVIEW_MS, self._review_pending)
         return self._bridge
 
     def _connect_bridge(self) -> None:
         b = self._bridge
-        b.ready.connect(lambda: None if self.composer.busy else self.set_status("listo", GREEN))
-        b.turn_started.connect(self.chat.finish_reply)
+        codex = self._provider.engine == providers.CODEX_ENGINE
+
+        def live(handler):
+            """Drop what a bridge that was let go had already queued: `disconnect()` does not take it back."""
+            return lambda *args: handler(*args) if b is self._bridge else None
+
+        def connect(signal, handler):
+            if codex:
+                # The bridge can be reused for a different provider before Qt delivers the event.
+                signal.connect(
+                    lambda *args: self._codex_event.emit(b, b.usage_generation, handler, args), Qt.DirectConnection
+                )
+            else:
+                signal.connect(live(handler))
+
+        def ready():
+            if not self.composer.busy and not self._provider.chatgpt_login:
+                self.set_status("listo", GREEN)
+
+        connect(b.ready, ready)
+        connect(b.turn_started, self._on_turn_started)
         for signal in (b.text_delta, b.activity, b.tool_used, b.permission_requested, b.finished, b.warning):
             signal.connect(self.idle_pause.note)  # something from the agent is use: the orbs at rest start again
-        b.text_delta.connect(self._on_delta)
-        b.activity.connect(self._on_activity)
-        b.turn_started.connect(lambda: self.activity.show_activity("Pensando") if self.composer.busy else None)
-        b.tool_used.connect(self._on_tool)
-        b.permission_requested.connect(self._on_permission)
-        b.finished.connect(self._on_finished)
-        b.context_usage.connect(self._on_context_usage)
+        connect(b.text_delta, self._on_delta)
+        connect(b.activity, self._on_activity)
+        connect(b.tool_used, self._on_tool)
+        connect(b.permission_requested, self._on_permission)
+        connect(b.finished, self._on_finished)
+        b.context_usage.connect(self._on_context_usage)  # these two look at who sent them
         b.token_usage.connect(self._on_token_usage)
-        b.rate_limits.connect(self._on_rate_limits)
-        b.warning.connect(self.show_error)
-        b.model_failed.connect(self._on_model_failed)
-        b.mode_changed.connect(self._on_mode_changed)
-        b.mode_failed.connect(self._on_mode_failed)
-        b.mcp_status.connect(self.settings.show_mcp)
-        b.session_changed.connect(self._on_session_changed)
-        b.context_attached.connect(self._on_context)
-        b.memory_learned.connect(self._on_learned)
+        b.rate_limits.connect(live(self._on_rate_limits))
+        if codex:
+            b.chatgpt_status_changed.connect(live(self._on_chatgpt_status), Qt.QueuedConnection)
+            b.chatgpt_limits.connect(live(self._on_chatgpt_limits), Qt.QueuedConnection)
+            b.chatgpt_browser.connect(live(self._open_chatgpt_browser), Qt.QueuedConnection)
+            b.chatgpt_reset.connect(live(self._reset_chatgpt_chat), Qt.QueuedConnection)
+            b.chatgpt_rejected.connect(live(self._restore_chatgpt_draft), Qt.QueuedConnection)
+        connect(b.warning, self.show_error)
+        connect(b.model_failed, self._on_model_failed)
+        connect(b.mode_changed, self._on_mode_changed)
+        connect(b.mode_failed, self._on_mode_failed)
+        connect(b.mcp_status, self.settings.show_mcp)
+        connect(b.session_changed, self._on_session_changed)
+        connect(b.context_attached, self._on_context)
+        b.memory_learned.connect(self._on_learned)  # also of a bridge that was let go: what it read is kept
         # The signals come from the asyncio thread: queued, so the window is touched from its own.
         b.capture_privacy.connect(self.capture_cover.handle, Qt.QueuedConnection)
         self.capture_cover.hidden.connect(b.panel_hidden)
+
+    def _deliver_codex_event(self, bridge, generation: int, handler, args: tuple) -> None:
+        if not self._closed and bridge is self._bridge and bridge.usage_generation == generation:
+            handler(*args)
+
+    def _retire_bridge(self, *, codex: bool) -> None:
+        """The next provider runs on the other engine: the window lets go of this bridge, and its CLI stops."""
+        old, self._bridge = self._bridge, None
+        for signal in (
+            old.ready,
+            old.turn_started,
+            old.text_delta,
+            old.activity,
+            old.tool_used,
+            old.permission_requested,
+            old.finished,
+            old.context_usage,
+            old.token_usage,
+            old.rate_limits,
+            old.warning,
+            old.model_failed,
+            old.mode_changed,
+            old.mode_failed,
+            old.mcp_status,
+            old.session_changed,
+            old.context_attached,
+            old.capture_privacy,
+        ):
+            signal.disconnect()
+        self.capture_cover.hidden.disconnect(old.panel_hidden)
+        if codex:
+            for signal in (
+                old.chatgpt_status_changed,
+                old.chatgpt_limits,
+                old.chatgpt_browser,
+                old.chatgpt_reset,
+                old.chatgpt_rejected,
+            ):
+                signal.disconnect()
+        self.capture_cover.restore()  # it was not going to hear that a capture of the old one had ended
+        self._retired = [bridge for bridge in self._retired if not bridge.stopped] + [old]
+        old.retire()
 
     def set_status(self, text: str, color: str) -> None:
         if text != self._status_text:
@@ -809,6 +904,8 @@ class MainWindow(QWidget):
         self.idle_pause.turn(busy)  # working, the orbs do not stop; the count of the rest starts when it ends
         self.header.history.setEnabled(not busy)
         self.header.settings.setEnabled(not busy or self.header.settings.isChecked())  # never trapped there
+        if self._provider.chatgpt_login and self._bridge is not None:
+            self.provider_section.chatgpt.show_status(self._bridge.chatgpt_status, chat_busy=busy)
         if busy:  # the elapsed time of a long step is only shown while something is being answered
             self._clock.start()
         else:
@@ -823,16 +920,35 @@ class MainWindow(QWidget):
             self.composer.restore(text, images)  # keep what the user wrote, images included
             self.show_error(problem)
             return
-        thumbs = [QPixmap.fromImage(i.thumbnail) for i in images]
-        payload = [i.as_payload() for i in images]
         if self.composer.busy:  # Claude is working: send it when the turn ends
-            self._queue.append((text, payload, thumbs))
-            self.queued.show_queue([t for t, _, _ in self._queue], sum(len(p) for _, p, _ in self._queue))
+            self._queue.append((text, images))
+            self.queued.show_queue([t for t, _ in self._queue], sum(len(images) for _, images in self._queue))
             return
         self.header.show_chat()
         self.chat.hide_welcome()
-        self.chat.add_user_message(text, thumbs)
-        self._dispatch(text, payload)
+        self._send_messages([(text, images)])
+
+    def _show_user_messages(self, messages: list[tuple[str, list]]) -> None:
+        for text, images in messages:
+            self.chat.add_user_message(text, [QPixmap.fromImage(image.thumbnail) for image in images])
+
+    def _send_messages(self, messages: list[tuple[str, list]]) -> None:
+        if self._provider.chatgpt_login:
+            self._chatgpt_pending = messages  # render when Codex accepts the turn
+            self._chatgpt_pending_shown = False
+        else:
+            self._show_user_messages(messages)
+        text = "\n\n".join(text for text, _ in messages if text)
+        self._dispatch(text, [image.as_payload() for _, images in messages for image in images])
+
+    def _on_turn_started(self) -> None:
+        self.chat.finish_reply()
+        # Codex also signals the start of each reply block.
+        if self._provider.chatgpt_login and self._chatgpt_pending and not self._chatgpt_pending_shown:
+            self._chatgpt_pending_shown = True
+            self._show_user_messages(self._chatgpt_pending)
+        if self.composer.busy:
+            self.activity.show_activity("Pensando")
 
     def _dispatch(self, text: str, payload: list) -> None:
         self.set_busy(True)
@@ -847,12 +963,12 @@ class MainWindow(QWidget):
         """Send everything queued as one message (like Claude Code does)."""
         if not self._queue:
             return False
-        for text, _, thumbs in self._queue:
-            self.chat.add_user_message(text, thumbs)
-        texts = [t for t, _, _ in self._queue if t]
-        payload = [img for _, imgs, _ in self._queue for img in imgs]
+        if self._provider.chatgpt_login and self._credential_problem():
+            self._restore_chatgpt_draft(self._bridge.chatgpt_generation)
+            return False
+        messages = self._queue.copy()
         self._cancel_queue()
-        self._dispatch("\n\n".join(texts), payload)
+        self._send_messages(messages)
         return True
 
     def _cancel_queue(self) -> None:
@@ -878,6 +994,8 @@ class MainWindow(QWidget):
             self.set_status("escribiendo", palette.ACCENT)
 
     def _on_permission(self, request_id: str, title: str, detail: str) -> None:
+        if self._provider.engine == providers.CODEX_ENGINE and not self._bridge.permission_current(request_id):
+            return
         self.set_status("esperando tu permiso", YELLOW)
         self.activity.show_activity("Esperando tu permiso")
         self.chat.finish_reply()
@@ -896,6 +1014,8 @@ class MainWindow(QWidget):
         if error:
             self.show_error(error)
         self.set_busy(False)
+        self._chatgpt_pending = []
+        self._chatgpt_pending_shown = False
         self._flush_learned()  # the notes that waited for the answer to end
         if self._send_queued():
             return
@@ -903,7 +1023,10 @@ class MainWindow(QWidget):
             self.chat.show_signature()  # Estrela signs the answer; not after an error or without text
         self._idle.start()
         self._memory_idle.start()
-        self.set_status("listo", GREEN)
+        if self._provider.chatgpt_login and self._bridge is not None:
+            self._set_chatgpt_header(self._bridge.chatgpt_status)
+        else:
+            self.set_status("listo", GREEN)
         self.composer.focus()
         self._notify(f"{about.APP_NAME} terminó", (last or error or "Respuesta lista").replace("\n", " ")[:120])
 
@@ -918,6 +1041,20 @@ class MainWindow(QWidget):
             if chat_provider is None or not chat_providers.same_family(chat_provider, self._provider):
                 last_session.save(None)  # of another provider, or of one nobody knows: not resumed on its own
                 session_id = None
+        if session_id and self._provider.chatgpt_login:
+            # The saved thread has no verified ChatGPT owner across launches.
+            last_session.save(None)
+            session_id = None
+        if session_id and self._bridge is None and self._provider.engine == providers.CODEX_ENGINE:
+            # Codex keeps its own transcripts, not read here yet: the chat goes on (thread/resume) without showing it
+            self.set_status("retomando", YELLOW)
+            self._resume_id = session_id
+            self._ensure_bridge()
+            self.chat.add_note(
+                f"Sigues en tu último chat con {self._provider.name}: los mensajes anteriores todavía no se muestran.",
+                "check",
+            )
+            return
         items = []
         if session_id and self._bridge is None:
             try:
@@ -950,6 +1087,9 @@ class MainWindow(QWidget):
             self.header.show_chat()
         self.chat.clear()
         self._login_card = None
+        self._chatgpt_card = None
+        self._chatgpt_pending = []
+        self._chatgpt_pending_shown = False
         self._cancel_queue()
         self.activity.stop()
         self.set_busy(False)
@@ -958,6 +1098,8 @@ class MainWindow(QWidget):
         self.usage.set_tokens(Tokens())
 
     def _on_session_changed(self, session_id: str) -> None:
+        if self._provider.engine == providers.CODEX_ENGINE and self._bridge.session_id != session_id:
+            return
         last_session.save(session_id)
         chat_providers.remember(session_id, self._provider.id)  # the history says which provider each chat is with
 
@@ -1052,19 +1194,26 @@ class MainWindow(QWidget):
     def _provider_texts(self) -> None:
         """Texts of Ajustes that name who answers (and what that provider cannot do)."""
         self.settings.set_provider(self._provider, self.composer.capabilities().images)
-        self.memory_section.set_provider_name(self._provider.name)
+        reviews = self._provider.engine == providers.CLAUDE_ENGINE
+        self.memory_section.set_provider_name(self._provider.name, reviews)
 
     def _show_welcome(self) -> None:
-        self.chat.show_welcome(self.composer.capabilities().images, self.composer.no_images_reason())
+        can = self.composer.capabilities()
+        self.chat.show_welcome(can.images, self.composer.no_images_reason(), can.screen)
 
     def _on_vision_changed(self, sees: bool, reason: str) -> None:
-        """The model sees images or not: the eye (it takes screenshots) follows; the composer did its own part."""
-        self.header.set_vision(sees, reason)
-        self.chat.update_welcome(sees, self.composer.no_images_reason())
+        """The model sees images or not: the eye (it takes screenshots) follows; the composer did its own part.
+
+        GPT sees images and has no eye yet: the eye follows `screen`, not `images`.
+        """
+        screen = self.composer.capabilities().screen
+        missing = "" if screen else f"{self._provider.name} todavía no puede mirar tu pantalla."
+        self.header.set_vision(screen, reason or missing)
+        self.chat.update_welcome(sees, self.composer.no_images_reason(), screen)
         if hasattr(self, "memory_section"):
             self._provider_texts()
         if self._bridge is not None:
-            self._bridge.companion = self.header.companion.isChecked() and sees
+            self._bridge.companion = self.header.companion.isChecked() and screen
 
     def _refresh_screen_access(self) -> None:
         """Settings > Ver y actuar: what macOS lets the app do, or whether ydotool answers on Linux."""
@@ -1115,22 +1264,23 @@ class MainWindow(QWidget):
             self.usage.context.set_gauge(gauge)
 
     def _on_rate_limits(self, gauges: dict, event_time: float) -> None:
-        if self._provider.auth != providers.SUBSCRIPTION:  # the limits are those of the Claude plan, nobody else's
+        if not self._provider.claude_login:  # the limits are those of the Claude plan, nobody else's
             return
         self._last_limits_event = event_time
         self.usage.set_limits(gauges)
 
     def _refresh_limits_from_cache(self) -> None:
         """The 5 h and weekly limits come from the statusline cache of Claude's own plan: only with the subscription."""
-        if self._provider.auth != providers.SUBSCRIPTION:
+        if not self._provider.claude_login:
             return
         self.usage.set_limits(read_cache(config.USAGE_CACHE, newer_than=self._last_limits_event))
 
     def _show_usage_for_provider(self) -> None:
         """The plan limits with the subscription; the tokens of the chat (and no query of limits) with anything else."""
-        subscription = self._provider.auth == providers.SUBSCRIPTION
+        subscription = self._provider.claude_login or self._provider.chatgpt_login
         self.usage.set_subscription(subscription)
-        if subscription:
+        self.usage.set_limits({}, replace=True)
+        if self._provider.claude_login:
             self._last_limits_event = 0.0  # the cache is read again: the bars were empty while another provider ran
             self._refresh_limits_from_cache()
             self._limits_timer.start()  # the statusline of the plan updates that file; nothing to poll otherwise
@@ -1160,6 +1310,13 @@ class MainWindow(QWidget):
             self.show_error(
                 f"Esa conversación es de {chat_provider.name}. Cambia a ese proveedor en Ajustes › Proveedor "
                 "para retomarla."
+            )
+            return
+        if chat_provider is None and self._provider.engine == providers.CODEX_ENGINE:
+            self.header.show_chat()  # the list is of the transcripts of Claude: Codex cannot take one of them up
+            self.show_error(
+                f"Esa conversación es del historial de Claude: no puedo retomarla con {self._provider.name}. "
+                "Cambia de proveedor en Ajustes › Proveedor."
             )
             return
         unknown = chat_provider is None  # no record and recent: nobody can tell; it goes on with the active one
@@ -1216,7 +1373,7 @@ class MainWindow(QWidget):
         was_logged_in = self.account.logged_in if self.account else None
         self.account = status
         self.settings.show_status(status)
-        if self._provider.auth != providers.SUBSCRIPTION:  # another provider: the Claude login does not matter
+        if not self._provider.claude_login:  # another provider: the Claude login does not matter
             return
         if not status.logged_in:
             self._reconnect_after_check = False
@@ -1234,6 +1391,97 @@ class MainWindow(QWidget):
             self._reconnect_after_check = False
             self.new_chat()  # new session with the new credentials
             self.chat.add_note(f"Sesión iniciada: {status.summary}", "check")
+
+    def _chatgpt_action(self, action: str) -> None:
+        if self._provider.chatgpt_login and not (action == "logout" and self.composer.busy):
+            self._idle.start()
+            bridge = self.bridge
+            if action == "login" and bridge.chatgpt_status.phase == "signed_out":
+                self._chatgpt_browser_generation = bridge.chatgpt_generation
+            elif action == "cancel":
+                self._chatgpt_browser_generation = None
+            bridge.chatgpt_action(action)
+
+    def _current_chatgpt(self, generation: int) -> bool:
+        return (
+            not self._closed
+            and self._provider.chatgpt_login
+            and self._bridge is not None
+            and self._bridge.chatgpt_generation == generation
+        )
+
+    def _on_chatgpt_status(self, status: codex_auth.ChatGPTStatus, generation: int) -> None:
+        if not self._current_chatgpt(generation):
+            return
+        self.provider_section.chatgpt.show_status(status, chat_busy=self.composer.busy)
+        if not self.composer.busy:
+            self._set_chatgpt_header(status)
+        if status.signed_in:
+            if self._chatgpt_card is not None:
+                self._chatgpt_card.hide()
+                self._chatgpt_card.deleteLater()
+                self._chatgpt_card = None
+                if self._bridge.session_id is None:
+                    self._show_welcome()
+        elif self._chatgpt_card is not None:
+            self._chatgpt_card.show_status(status)
+        elif status.phase in ("signed_out", "signing_in", "error"):
+            self.chat.hide_welcome()
+            self._chatgpt_card = ChatGPTControls(card=True)
+            self._chatgpt_card.show_status(status)
+            self._chatgpt_card.requested.connect(self._chatgpt_action)
+            self.chat.add(self._chatgpt_card)
+
+    def _set_chatgpt_header(self, status: codex_auth.ChatGPTStatus) -> None:
+        if status.signed_in:
+            self.set_status("listo", GREEN)
+        elif status.working:
+            self.set_status("comprobando cuenta" if status.phase == "checking" else "sesión de ChatGPT", YELLOW)
+        elif status.phase == "suspended":
+            self.set_status("en reposo", MUTED)
+        else:
+            self.set_status("sin sesión", RED)
+
+    def _on_chatgpt_limits(self, gauges: dict, generation: int) -> None:
+        if self._current_chatgpt(generation):
+            self.usage.set_limits(gauges, replace=True)
+
+    def _open_chatgpt_browser(self, login_id: str, url: str, generation: int) -> None:
+        if (
+            self._chatgpt_browser_generation != generation
+            or not self._current_chatgpt(generation)
+            or not self._bridge.is_chatgpt_login_current(login_id, generation)
+        ):
+            return
+        self._chatgpt_browser_generation = None
+        try:
+            opened = QDesktopServices.openUrl(QUrl(url))
+        except RuntimeError:
+            opened = False
+        if not opened:
+            self._bridge.chatgpt_action("browser_failed", login_id)
+
+    def _restore_chatgpt_draft(self, generation: int) -> None:
+        if not self._current_chatgpt(generation):
+            return
+        messages = self._chatgpt_pending + self._queue
+        if not messages:
+            return
+        self._chatgpt_pending = []
+        self._chatgpt_pending_shown = False
+        self._cancel_queue()
+        draft = self.composer.input.toPlainText()
+        texts = [text for text, _ in messages if text]
+        images = [image for _, attachments in messages for image in attachments]
+        if draft:
+            texts.append(draft)
+        self.composer.restore("\n\n".join(texts), images + self.composer.attachments.take())
+
+    def _reset_chatgpt_chat(self, generation: int) -> None:
+        if self._current_chatgpt(generation):
+            self._restore_chatgpt_draft(generation)
+            self._resume_id = None
+            self._reset_chat(keep_page=True)
 
     # ------------------------------------------------------------ screen capture
     def start_capture(self) -> None:
@@ -1484,7 +1732,10 @@ class MainWindow(QWidget):
         """The cheapest model of the chat's provider reads what the user wrote in it (nothing if the memory is off)."""
         if chat_id and self._bridge is not None and self._memory_on():
             provider = chat_providers.provider_of(chat_id, self._modified.get(chat_id))
-            self._bridge.review_memory(chat_id, provider)
+            if provider is not None and provider.engine == providers.CODEX_ENGINE:
+                self.memory.drop_pending(chat_id)  # the chats of GPT are not reviewed yet (memory_review)
+            else:
+                self._bridge.review_memory(chat_id, provider)
 
     def _on_memory_idle(self) -> None:
         if self.composer.busy:
@@ -1495,14 +1746,16 @@ class MainWindow(QWidget):
     def _review_pending(self) -> None:
         """Chats left pending: each is read with the provider it was held with, never with the active one.
 
-        A chat of a provider whose key is gone (memory_review) or of one nobody knows is dropped, not sent anywhere.
+        A chat of a provider whose key is gone (memory_review), of one nobody knows or of GPT (not reviewed yet) is
+        dropped, not sent anywhere.
         """
         if self._bridge is None or not self._memory_on():
             return
         records = chat_providers.records()
         for chat_id in list(self.memory.pending):
             chat_provider = chat_providers.provider_of(chat_id, None, records)
-            if chat_provider is None:  # recent and with no record: it could be of any provider
+            # recent and with no record, it could be of any provider; and GPT's are not reviewed yet
+            if chat_provider is None or chat_provider.engine == providers.CODEX_ENGINE:
                 self.memory.drop_pending(chat_id)
             else:
                 self._bridge.review_memory(chat_id, chat_provider)
@@ -1510,7 +1763,8 @@ class MainWindow(QWidget):
     def _on_learned(self, text: str) -> None:
         if not self._memory_on():
             return
-        previous = getattr(self._bridge, "learned_from_previous", False)
+        # the sender: it may be a bridge that was let go, reading the chat it held
+        previous = getattr(self.sender() or self._bridge, "learned_from_previous", False)
         self._learned.append(("Aprendí del chat anterior: " if previous else "Aprendí: ") + text)
         self._refresh_memory()
         if not self.composer.busy:  # add_note closes the answer being written: it waits for it to end
@@ -1529,7 +1783,8 @@ class MainWindow(QWidget):
         self.memory_section.set_enabled(on)
 
     def _on_idle(self) -> None:
-        if self.composer.busy or self._bridge is None:
+        account_busy = self._provider.chatgpt_login and self._bridge is not None and self._bridge.chatgpt_status.working
+        if self.composer.busy or self._bridge is None or account_busy:
             self._idle.start()
             return
         self._bridge.suspend()
@@ -1563,7 +1818,8 @@ class MainWindow(QWidget):
             self._remember_position()
         if self._bridge is not None and not self._closed:
             self._closed = True
-            if self._memory_on() and (chat_id := self._current_chat_id()):
+            reviewable = self._memory_on() and self._provider.engine == providers.CLAUDE_ENGINE
+            if reviewable and (chat_id := self._current_chat_id()):
                 self.memory.add_pending(chat_id)  # not now (Haiku takes longer than the 3 s we have): next start
             self._bridge.close()
 

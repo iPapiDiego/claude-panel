@@ -43,6 +43,41 @@ servidor.
 
 ---
 
+## Versión 1.6.0 · GPT (sin publicar)
+
+### [ ] Fase 1: GPT por API key con Codex (hecha en el código; falta probarla y publicarla)
+- Motor Codex (`codex app-server`, lo instala el usuario; versión mínima 0.177.4) junto al de Claude: `core/codex_bridge.py`,
+  `codex_client.py`, `codex_config.py`, `permissions.py` (reglas comunes) y `system/codex_cli.py`.
+- Proveedor «GPT (API key)» con `CODEX_HOME` propio, configuración endurecida, key solo en el llavero y todas las aprobaciones
+  contestadas por el puente (rutas protegidas también en Bypass).
+- Detalle en `docs/arquitectura.md` («Motor Codex») y `docs/decisiones.md`. Falta `docs/notas-version/1.6.0.md` y subir la versión
+  al publicar (`docs/publicar-version.md`).
+
+### [ ] Por probar
+- Una cuenta real de OpenAI: turnos, catálogo de modelos tras la key, búsqueda web, imágenes y si una key restringida sin permiso
+  para listar modelos sale como «no es válida».
+- La app real en macOS (aspecto incluido) y `brew install --cask codex`.
+- Linux (Fedora, KDE): Codex y su sandbox (`bwrap`), el llavero desde el keyhelper (KWallet, `DBUS_SESSION_BUS_ADDRESS`), que con
+  bash lo de solo lectura pase sin tarjeta y que no queden procesos.
+
+### [ ] Fase 2: suscripción de ChatGPT (implementada; pendiente de validar)
+- `gpt` usa el ingreso de ChatGPT desde Ajustes, guardado por Codex en el llavero de Estrela. El panel muestra el plan y
+  las ventanas de 5 h y semana del bucket de Codex cuando hay datos.
+- Pasaron las pruebas automatizadas y el CI local. Se revisaron las capturas y se midió el consumo con una cuenta
+  simulada en macOS. Los resultados están en [PLAN.md](PLAN.md).
+- Falta probar en la app instalada en macOS y Fedora el acceso con una cuenta real, la persistencia en el llavero,
+  los límites, el consumo y el cierre de sesión. En Fedora hay que comprobar la integración con KWallet.
+
+### [ ] Fase 3: lo que GPT todavía no tiene
+- Las herramientas del panel por MCP (stdio): el ojo, mirar la pantalla, actuar en otras apps, `crear_skill` y la memoria; y las skills.
+- El historial (`thread/list`), con los mensajes al retomar.
+- El repaso de memoria con Codex.
+
+### [ ] Mejoras
+- Solo lectura sin tarjeta también con zsh (macOS): hoy con GPT hasta un `ls` pregunta. `core/readonly.py` lee como bash.
+
+---
+
 ## Fase 0 · macOS (prioridad alta)
 
 Un solo repo y una sola rama: lo de cada sistema va en `system/`, `scripts/` y `templates/`,
@@ -336,7 +371,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
   `Edit` ahí se deniegan en todos los modos (`_protect_session`), pero un comando de `Bash` aún puede escribirlo (en
   Preguntar el usuario lo ve). El `env` y el helper del proyecto ya pierden. *Idea:* no cargar settings de una carpeta
   escribible, o filtrar esos campos.
-- GPT (suscripción o API) después de la 1.0.
+- GPT (suscripción o API) después de la 1.0: la API key llega en la 1.6.0 (ver «Versión 1.6.0 · GPT»).
 
 ---
 
@@ -571,11 +606,11 @@ Ideas para después de la 0.8.0. Aquí solo está la descripción: nada de esto 
 - **Criterios:** las mismas reglas de permisos que en los otros dos sistemas, con las mismas pruebas.
 
 ### [ ] F2. Más proveedores de modelos
-La capa ya existe desde la 1.0.0 (`core/providers.py`: Claude, DeepSeek, Kimi, GLM y MiniMax). Faltan GPT (por ejemplo para
-generar imágenes), Gemini y OpenCode.
+La capa ya existe desde la 1.0.0 (`core/providers.py`: Claude, DeepSeek, Kimi, GLM y MiniMax) y GPT ya tiene vía (1.6.0: el CLI de Codex;
+ver «Versión 1.6.0 · GPT»). Faltan generar imágenes con GPT, Gemini y OpenCode.
 - Cada proveedor declara qué sabe hacer. Los permisos no cambian: siguen pasando por `_ask_permission`, sin importar quién
   pide la herramienta. Las claves van al llavero del sistema, nunca a `prefs.json`.
-- Los que no hablen el protocolo de Anthropic necesitan otra vía: hay que decidirla antes.
+- Los que no hablen el protocolo de Anthropic necesitan otra vía: hay que decidirla antes (para GPT, un segundo motor).
 - **Criterios:** sin un proveedor configurado, la app funciona como hoy.
 
 ### [ ] F3. Elegir el modelo por tarea

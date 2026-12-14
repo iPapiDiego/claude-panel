@@ -7,7 +7,7 @@ import pytest
 from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
 
 from claude_panel import config
-from claude_panel.core import memory_review
+from claude_panel.core import memory_review, providers
 from claude_panel.core.history import TranscriptItem
 from claude_panel.core.memory import MemoryStore
 
@@ -377,3 +377,15 @@ def test_the_prompt_forbids_orders_for_the_assistant():
 )
 def test_what_counts_as_asking_to_remember(message, asks):
     assert bool(memory_review._REMEMBER.search(message)) is asks
+
+
+def test_a_chat_of_gpt_is_dropped_without_reading_it_or_asking_anybody(setup, monkeypatch):
+    """Codex has its own transcripts and its own way of asking: until then its chats are not reviewed."""
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("a chat of GPT is not read")
+
+    monkeypatch.setattr(memory_review.history, "load_transcript", forbidden)
+    setup["store"].add_pending("s1")
+    assert run(memory_review.review("s1", setup["store"], providers.GPT_API)) == []
+    assert setup["store"].pending == [] and setup["calls"] == []

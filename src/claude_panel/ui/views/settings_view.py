@@ -45,6 +45,9 @@ class SettingsView(QWidget):
         "Sí se usan los que agregues en la terminal con «claude mcp add --scope user …», y los programas de "
         "terminal (gh, git, etc.) directamente."
     )
+    MCP_NOTE_CODEX = "Con {name} todavía no se usan conectores MCP."
+    NO_MCP = "No hay conectores."
+    MCP_IDLE = "Pulsa Actualizar para ver los conectores."
     login_requested = Signal()
     logout_requested = Signal()
     refresh_requested = Signal()
@@ -60,6 +63,7 @@ class SettingsView(QWidget):
 
     def __init__(self):
         super().__init__()
+        self._no_mcp = False  # a provider of Codex: there are no connectors to ask about
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
@@ -139,15 +143,26 @@ class SettingsView(QWidget):
         """Texts that name who answers (always Estrela) and the provider whose connectors are used.
 
         The connectors of claude.ai belong to the Claude login, so with a key they are not offered (the user's own
-        servers, added in the terminal, still are). A model that does not see images cannot look at the screen.
+        servers, added in the terminal, still are). A model that does not see images cannot look at the screen, and
+        one of Codex has neither the tools of the panel nor connectors yet.
         """
+        codex = provider.engine == providers.CODEX_ENGINE
         self._typing_note = self._typing_template.format(name=APP_NAME)
         self._screen_note.setText(self._typing_note)
-        self._screen_off.setVisible(not sees_images)
+        self._screen_off.setVisible(codex or not sees_images)
         self._screen_off.setText(
-            f"{APP_NAME} con este modelo no ve imágenes: no puede mirar la pantalla (sí puede escribir)."
+            f"{APP_NAME} con {provider.name} todavía no puede mirar la pantalla ni escribir en otras apps."
+            if codex
+            else f"{APP_NAME} con este modelo no ve imágenes: no puede mirar la pantalla (sí puede escribir)."
         )
-        if provider.auth == providers.SUBSCRIPTION:
+        if codex:
+            self._mcp.setText(self.NO_MCP)
+        elif self._no_mcp:
+            self._mcp.setText(self.MCP_IDLE)
+        self._no_mcp = codex
+        if codex:
+            self._mcp_note.setText(self.MCP_NOTE_CODEX.format(name=provider.name))
+        elif provider.claude_login:
             self._mcp_note.setText(self.MCP_NOTE_CLAUDE)
         else:
             self._mcp_note.setText(self.MCP_NOTE_OTHER.format(name=provider.name))
@@ -423,7 +438,7 @@ class SettingsView(QWidget):
         head.addWidget(heading, 1)
         head.addWidget(refresh)
         col.addLayout(head)
-        self._mcp = QLabel("Pulsa Actualizar para ver los conectores.")
+        self._mcp = QLabel(self.MCP_IDLE)
         self._mcp.setWordWrap(True)
         self._mcp.setTextFormat(Qt.RichText)
         col.addWidget(self._mcp)
@@ -438,11 +453,14 @@ class SettingsView(QWidget):
         self.mcp_refresh_requested.emit()
 
     def show_mcp(self, servers: list[tuple[str, str]] | None) -> None:
+        if self._no_mcp:  # CodexBridge answers None: there is nothing that failed
+            self._mcp.setText(self.NO_MCP)
+            return
         if servers is None:
             self._mcp.setText("No pude consultar los conectores (¿la sesión está conectada?).")
             return
         if not servers:
-            self._mcp.setText("No hay conectores.")
+            self._mcp.setText(self.NO_MCP)
             return
         rows = []
         for name, status in sorted(servers, key=lambda s: (s[1] != "connected", s[0].lower())):

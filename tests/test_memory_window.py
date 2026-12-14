@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QLabel
 
 from claude_panel import config
 from claude_panel.core import bridge as bridge_mod
+from claude_panel.core import codex_bridge
 from claude_panel.core.memory import MemoryStore
 from claude_panel.core.text import strip_soft_breaks
 from claude_panel.ui import app_updates, window
@@ -74,6 +75,7 @@ def make_window(qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(window.macos, "own_the_edges", lambda _: None)
     monkeypatch.setattr(app_updates.UpdateFlow, "check_if_due", lambda self: None)
     monkeypatch.setattr(bridge_mod, "ClaudeBridge", MemoryBridge)
+    monkeypatch.setattr(codex_bridge, "CodexBridge", MemoryBridge)  # never the Codex of whoever runs the tests
     made = []
 
     def make(prefs=None):

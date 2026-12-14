@@ -11,7 +11,10 @@ WIDTH = 380
 
 
 def privacy_text(provider: providers.Provider) -> str:
-    where = "Anthropic" if provider.native_models else provider.name
+    if provider.engine == providers.CODEX_ENGINE:
+        where = "OpenAI"
+    else:
+        where = "Anthropic" if provider.native_models else provider.name
     return (
         "Tus mensajes, las capturas de pantalla que se le muestren y las notas de memoria (lo que el panel aprende "
         f"de ti) se envían a <b>{where}</b>, con las condiciones y la privacidad de {where}."
@@ -47,7 +50,8 @@ class LimitationsDialog(QDialog):
         if self.limits:
             items = "".join(f"<li>{text}</li>" for text in self.limits)
             style = "-qt-list-indent:0; margin:6px 0 0 14px"
-            parts.insert(0, f'Con {provider.name} <b>no</b> tendrás:<ul style="{style}">{items}</ul>')
+            intro = "" if provider.engine == providers.CODEX_ENGINE else f"Con {provider.name} <b>no</b> tendrás:"
+            parts.insert(0, f'{intro}<ul style="{style}">{items}</ul>')
         for text in parts:
             label = QLabel(text)
             label.setTextFormat(Qt.RichText)

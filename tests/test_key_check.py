@@ -45,11 +45,17 @@ def test_https_on_linux_keeps_the_system_trust_store(monkeypatch):
 @pytest.fixture
 def server():
     """A server that answers what `answer` says: (status, body) or None to cut the connection."""
-    state = {"answer": (200, {}), "requests": []}
+    state = {"answer": (200, {}), "requests": [], "methods": []}
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.respond(None)
+
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            self.respond(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+
+        def respond(self, body):
+            state["methods"].append(self.command)
             state["requests"].append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
             answer = state["answer"]
             if answer is None:
@@ -190,3 +196,30 @@ def test_a_429_with_the_word_quota_is_the_rate_limit_not_an_empty_account(server
     assert not result.ok and "Límite de peticiones" in result.message
     server["answer"] = (402, error("billing", "insufficient balance"))
     assert "saldo" in key_check.check_key(local(providers.DEEPSEEK, server), KEY).message
+
+
+# ------------------------------------------------------------ OpenAI (the key of GPT): the list of models
+def test_an_openai_key_is_checked_with_the_list_of_models(server):
+    server["answer"] = (200, {"data": []})
+    result = key_check.check_key(local(providers.GPT_API, server), KEY)
+    assert result == key_check.KeyCheck(True, "La key funciona con GPT (API key).")
+    path, headers, body = server["requests"][0]
+    assert server["methods"] == ["GET"] and path == "/anthropic/models" and body is None  # under its base URL
+    assert headers["authorization"] == f"Bearer {KEY}" and "x-api-key" not in headers
+    assert "anthropic-version" not in headers
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (401, "La key no es válida"),
+        (429, "Límite de peticiones; prueba en un minuto"),
+        (500, "tiene un problema ahora (HTTP 500)"),
+        (302, "rechazó la prueba (HTTP 302)"),
+    ],
+)
+def test_each_failure_of_an_openai_key_says_what_is_wrong(server, status, message):
+    server["answer"] = (status, error("invalid_request_error", f"echo of {KEY}"))
+    result = key_check.check_key(local(providers.GPT_API, server), KEY)
+    assert not result.ok and message in result.message and KEY not in result.message
+    assert len(server["requests"]) == 1  # a redirect is not followed with the key

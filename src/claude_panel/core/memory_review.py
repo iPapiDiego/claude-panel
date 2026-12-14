@@ -140,7 +140,11 @@ async def review(session_id: str, store: MemoryStore, provider: providers.Provid
 
     Returns the texts that entered the profile (for the note «Aprendí…»). Any failure (no network, a broken
     answer) returns [] and leaves the chat unread AND pending, so it is reviewed again at the next start.
+    A chat of GPT is dropped: Codex keeps its own transcripts and is asked in its own way, which is not done yet.
     """
+    if provider is not None and provider.engine != providers.CLAUDE_ENGINE:
+        store.drop_pending(session_id)
+        return []
     try:
         items = await asyncio.to_thread(history.load_transcript, session_id, config.SESSION_DIR)
     except Exception:  # noqa: BLE001 - no transcript (deleted, never written): there will be nothing to learn

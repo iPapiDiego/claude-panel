@@ -1,9 +1,10 @@
-"""Test a provider's API key with the smallest request there is: one token, to its own model.
+"""Test a provider's API key with the smallest request there is: one token, to its own model; for OpenAI (the codex
+engine), the list of models, which costs nothing.
 
 Only the standard library (`urllib`), so the window can run it in a thread without the SDK. The result says
 what is wrong in words the user understands; the key is never in the message. The request goes where the
-CLI will send its own, with the same header (Bearer for the third parties, x-api-key for Anthropic), so a key
-that passes here is a key the chat can use.
+engine will send its own, with the same header (Bearer for OpenAI and the third parties, x-api-key for
+Anthropic), so a key that passes here is a key the chat can use.
 """
 
 import http.client
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 import certifi
 
 from claude_panel import config
-from claude_panel.core.providers import API_KEY_VAR, Provider
+from claude_panel.core.providers import API_KEY_VAR, CODEX_ENGINE, Provider
 
 TIMEOUT_S = 15
 MAX_BODY = 4096  # of the answer: it is only read to tell the cause apart
@@ -54,11 +55,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _request(provider: Provider, key: str, model: str) -> urllib.request.Request:
-    headers = {
-        "content-type": "application/json",
-        "anthropic-version": ANTHROPIC_VERSION,
-        "user-agent": f"claude-panel/{config.VERSION}",
-    }
+    headers = {"user-agent": f"claude-panel/{config.VERSION}"}
+    if provider.engine == CODEX_ENGINE:  # OpenAI: listing the models answers 401 to a bad key and costs nothing
+        headers["authorization"] = f"Bearer {key}"
+        return urllib.request.Request(provider.base_url.rstrip("/") + "/models", headers=headers, method="GET")
+    headers |= {"content-type": "application/json", "anthropic-version": ANTHROPIC_VERSION}
     if provider.key_var == API_KEY_VAR:
         headers["x-api-key"] = key
     else:
@@ -86,7 +87,10 @@ def explain(provider: Provider, model: str, status: int, body: str) -> KeyCheck:
 
 
 def check_key(provider: Provider, key: str, model: str | None = None, timeout: float = TIMEOUT_S) -> KeyCheck:
-    """Send one token to `model` (the provider's cheapest by default). Blocks up to `timeout`: not for the UI thread."""
+    """Send one token to `model` (the provider's cheapest by default), or ask OpenAI for its models.
+
+    Blocks up to `timeout`: not for the UI thread.
+    """
     key = (key or "").strip()
     model = model or provider.probe_model
     if not key:

@@ -19,13 +19,11 @@ def greeting(hour: int) -> str:
     return "Buenos días" if hour < 12 else ("Buenas tardes" if hour < 20 else "Buenas noches")
 
 
-def hint_text(sees_images: bool, no_images_reason: str = "") -> str:
-    """What the empty chat offers: images and the eye only where the model can see them."""
+def hint_text(sees_images: bool, no_images_reason: str = "", screen: bool = True) -> str:
+    """What the empty chat offers: images only where the model can see them, the eye only where it can look."""
     if sees_images:
-        return (
-            "Pregúntame lo que quieras, pídeme cambios en tu sistema o mándame una captura de pantalla. "
-            "Con el ojo de arriba encendido, la miro yo."
-        )
+        offer = "Pregúntame lo que quieras, pídeme cambios en tu sistema o mándame una captura de pantalla."
+        return f"{offer} Con el ojo de arriba encendido, la miro yo." if screen else offer
     return (
         "Pregúntame lo que quieras o pídeme cambios en tu sistema. "
         f"{no_images_reason or 'Este modelo no ve imágenes.'} Cambia de modelo si necesitas imágenes."
@@ -33,7 +31,7 @@ def hint_text(sees_images: bool, no_images_reason: str = "") -> str:
 
 
 class Welcome(QWidget):
-    def __init__(self, sees_images: bool = True, reason: str = ""):
+    def __init__(self, sees_images: bool = True, reason: str = "", screen: bool = True):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 36, 10, 10)
@@ -44,7 +42,7 @@ class Welcome(QWidget):
         hello.setAlignment(Qt.AlignCenter)
         hello.setWordWrap(True)
         hello.setStyleSheet(f"font-family:'{ui_family()}'; font-size:{pt(19)}pt; font-weight:600; color:{TEXT};")
-        self.hint = hint = QLabel(hint_text(sees_images, reason))
+        self.hint = hint = QLabel(hint_text(sees_images, reason, screen))
         hint.setAlignment(Qt.AlignCenter)
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{MUTED}; font-size:{pt(9.5)}pt;")

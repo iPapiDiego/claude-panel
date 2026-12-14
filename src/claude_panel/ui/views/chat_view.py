@@ -107,6 +107,10 @@ class ChatView(QScrollArea):
             if item.widget():
                 item.widget().deleteLater()
         self._reply = None
+        if self._welcome is not None:
+            # deleteLater waits for the event loop, and until then it is painted over the welcome of the new chat.
+            # Only this one: hiding every message that leaves made this five times slower in a long chat.
+            self._welcome.hide()
         self._welcome = None
         self._user_messages = []
         self._signature = None
@@ -129,16 +133,16 @@ class ChatView(QScrollArea):
             if widget is not None:
                 widget.set_paused(paused)
 
-    def show_welcome(self, sees_images: bool = True, reason: str = ""):
-        self._welcome = Welcome(sees_images, reason)
+    def show_welcome(self, sees_images: bool = True, reason: str = "", screen: bool = True):
+        self._welcome = Welcome(sees_images, reason, screen)
         self._welcome.orb.set_idle_motion(self._idle_motion)
         self._welcome.orb.set_paused(self._paused)
         self.add(self._welcome)
 
-    def update_welcome(self, sees_images: bool, reason: str = "") -> None:
+    def update_welcome(self, sees_images: bool, reason: str = "", screen: bool = True) -> None:
         """The model changed while the empty chat is shown: its hint follows."""
         if self._welcome is not None:
-            self._welcome.hint.setText(hint_text(sees_images, reason))
+            self._welcome.hint.setText(hint_text(sees_images, reason, screen))
 
     def hide_welcome(self) -> None:
         if self._welcome is not None:

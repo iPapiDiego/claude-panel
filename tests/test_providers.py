@@ -17,9 +17,106 @@ THIRD_PARTIES = ["deepseek", "kimi", "glm", "minimax"]
 
 
 def test_the_registry_is_in_the_order_of_the_settings():
-    assert [p.id for p in providers.PROVIDERS] == ["claude", "claude-api", "deepseek", "kimi", "glm", "minimax"]
+    ids = ["claude", "claude-api", "gpt", "gpt-api", "deepseek", "kimi", "glm", "minimax"]
+    assert [p.id for p in providers.PROVIDERS] == ids
     assert providers.get("deepseek") is providers.DEEPSEEK
     assert providers.get("nope") is providers.CLAUDE and providers.get(None) is providers.CLAUDE
+
+
+def test_gpt_by_api_key_and_chatgpt_are_both_offered():
+    assert providers.CODEX_PROVIDERS == (providers.GPT, providers.GPT_API)
+    assert [p.id for p in providers.CODEX_PROVIDERS] == ["gpt", "gpt-api"]
+    assert providers.GPT_API in providers.PROVIDERS and providers.GPT in providers.PROVIDERS
+    assert providers.get("gpt-api") is providers.GPT_API
+    assert providers.get("gpt") is providers.GPT
+    assert providers.GPT.chatgpt_login and not providers.GPT_API.chatgpt_login
+    assert providers.find("gpt") is providers.GPT and providers.find("deepseek") is providers.DEEPSEEK
+    assert providers.find("nope") is None and providers.find(None) is None
+
+
+def test_every_provider_says_which_engine_runs_it():
+    assert {p.id for p in providers.PROVIDERS if p.engine == providers.CODEX_ENGINE} == {"gpt", "gpt-api"}
+    assert {p.engine for p in providers.PROVIDERS} == {providers.CLAUDE_ENGINE, providers.CODEX_ENGINE}
+    assert {p.engine for p in providers.CODEX_PROVIDERS} == {providers.CODEX_ENGINE} == {"codex"}
+
+
+def test_only_the_subscription_of_claude_uses_the_claude_login():
+    assert providers.CLAUDE.claude_login
+    assert not providers.GPT.claude_login  # a subscription too, but of ChatGPT
+    others = [p for p in (*providers.PROVIDERS, *providers.CODEX_PROVIDERS) if p is not providers.CLAUDE]
+    assert not any(p.claude_login for p in others)
+
+
+def test_the_data_of_gpt():
+    models = [
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6.2-astra",
+        "gpt-6.1-terra",
+        "gpt-6.1-sol",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.5",
+    ]
+    for p in providers.CODEX_PROVIDERS:
+        assert p.model_ids() == models and p.vision_models == set(models)
+        assert list(p.efforts) == [("Bajo", "low"), ("Medio", "medium"), ("Alto", "high"), ("Muy alto", "xhigh")]
+        assert (p.default_model, p.small_model, p.default_effort) == ("gpt-6.3-astra", "gpt-6-luna", "medium")
+        assert p.web_search is True and p.auto_mode is False and p.native_models is False
+    assert (providers.GPT.name, providers.GPT.auth, providers.GPT.base_url) == ("GPT (ChatGPT)", "subscription", "")
+    assert (providers.GPT_API.name, providers.GPT_API.auth) == ("GPT (API key)", "api_key")
+    assert providers.GPT_API.base_url == "https://api.openai.com/v1"
+
+
+@pytest.mark.parametrize("provider", providers.CODEX_PROVIDERS)
+def test_the_claude_cli_settings_are_not_for_codex(provider):
+    with pytest.raises(ValueError, match="Codex"):
+        provider_env(provider, provider.default_model)
+    with pytest.raises(ValueError, match="Codex"):
+        providers.helper_settings(provider)
+
+
+def test_gpt_says_it_runs_on_gpt_of_openai():
+    for provider in providers.CODEX_PROVIDERS:
+        assert "funciona con GPT, de OpenAI;" in providers.identity_prompt(provider)
+    assert "funciona con DeepSeek;" in providers.identity_prompt(providers.DEEPSEEK)
+
+
+def test_the_limitations_of_gpt():
+    subscription = providers.limitations(providers.GPT)
+    api = providers.limitations(providers.GPT_API)
+    restart = "Cuando cierres la aplicación y vuelvas a abrir Estrela, empezarás un chat nuevo."
+    usage = "Verás los tokens y el contexto. Los límites de la suscripción de ChatGPT no se aplican a la API."
+    assert restart in subscription and restart not in api
+    assert usage in api and usage not in subscription
+
+
+@pytest.mark.parametrize("provider", providers.CODEX_PROVIDERS, ids=[p.id for p in providers.CODEX_PROVIDERS])
+def test_gpt_says_it_has_no_tools_of_the_panel_and_that_its_web_search_does_not_ask(provider):
+    limits = providers.limitations(provider)
+    assert "GPT todavía no puede mirar tu pantalla, escribir en otras apps ni crear skills." in limits
+    (web,) = [line for line in limits if "búsqueda web" in line]
+    assert web == "OpenAI realiza la búsqueda web sin pedir permiso en el panel."
+    assert "El modo Auto no está disponible. Puedes usar Preguntar, Aceptar ediciones, Plan y Bypass." in limits
+    assert not any("No ve imágenes" in line for line in limits)  # you can attach and paste them
+
+
+@pytest.mark.parametrize("provider", providers.CODEX_PROVIDERS, ids=[p.id for p in providers.CODEX_PROVIDERS])
+def test_gpt_sees_images_but_cannot_look_at_the_screen_yet(provider):
+    for _label, model in provider.models:
+        capabilities = providers.capabilities(provider, model)
+        assert capabilities.images and not capabilities.screen, model
+
+
+def test_the_helper_argv_is_the_command_as_a_list(monkeypatch):
+    argv = providers.helper_argv(providers.GPT_API)
+    assert argv == [sys.executable, "-P", "-E", "-m", "claude_panel.keyhelper", "gpt-api"]
+    monkeypatch.setattr(providers.config, "FROZEN", True)
+    assert providers.helper_argv(providers.GPT_API) == [sys.executable, "--key-helper", "gpt-api"]
 
 
 def test_claude_keeps_the_models_and_efforts_of_the_config():
@@ -155,7 +252,10 @@ def test_claude_by_api_key_has_its_address_and_no_key_and_its_own_models():
     assert not any(env[name] for name in providers.MODEL_VARS)  # the CLI resolves opus, sonnet… by itself
 
 
-@pytest.mark.parametrize("provider", providers.PROVIDERS)
+CLAUDE_ENGINE_PROVIDERS = [p for p in providers.PROVIDERS if p.engine == providers.CLAUDE_ENGINE]
+
+
+@pytest.mark.parametrize("provider", CLAUDE_ENGINE_PROVIDERS, ids=[p.id for p in CLAUDE_ENGINE_PROVIDERS])
 def test_no_provider_puts_a_credential_in_the_environment(provider):
     env = provider_env(provider, provider.default_model)
     assert env["ANTHROPIC_AUTH_TOKEN"] == "" and env["ANTHROPIC_API_KEY"] == ""

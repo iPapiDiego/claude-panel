@@ -1,8 +1,10 @@
 """The AI providers the panel can talk to, and what each one needs. No Qt and no SDK here.
 
-Every provider speaks the Anthropic protocol, so the same SDK and the same `claude` CLI serve all of them:
-only the environment of the CLI (`provider_env`) and one setting (`helper_settings`) change. One provider is
-active at a time.
+A provider runs on one of two engines (`Provider.engine`). The ones of `claude` speak the Anthropic protocol, so
+the same SDK and the same `claude` CLI serve all of them: only the environment of the CLI (`provider_env`) and one
+setting (`helper_settings`) change. The ones of `codex` (GPT) run on `codex app-server` (core/codex_config.py);
+those two functions are not for them. One provider is active at a time. What follows is about the `claude` engine,
+except that the key of GPT by API also comes out of `claude_panel.keyhelper`.
 
 THE KEY NEVER GOES IN THE ENVIRONMENT. The `Bash` tool of Claude inherits the environment of the CLI: a key in
 `ANTHROPIC_AUTH_TOKEN` is shown by `printenv`, goes to the model and stays in the transcript. The key reaches the
@@ -29,8 +31,11 @@ from dataclasses import dataclass
 from claude_panel import config
 from claude_panel.system.bundle import APP_NAME
 
-SUBSCRIPTION = "subscription"  # Claude Code's own login (claude.ai)
+SUBSCRIPTION = "subscription"  # the login of the engine: Claude Code's (claude.ai) or Codex's (ChatGPT)
 API_KEY = "api_key"  # a key kept in the system keychain (system/secrets.py)
+
+CLAUDE_ENGINE = "claude"  # the `claude` CLI through the Claude Agent SDK
+CODEX_ENGINE = "codex"  # `codex app-server`
 
 # The variables of the CLI that choose where a request goes, with what credential and which model.
 # A provider that does not set one of them gets it empty, whatever the user's shell exports.
@@ -89,8 +94,8 @@ class Provider:
     name: str
     base_url: str  # "" for the subscription: the CLI uses Anthropic's own address
     auth: str  # SUBSCRIPTION | API_KEY
-    models: tuple[tuple[str, str], ...]  # (label shown, id passed to the SDK)
-    efforts: tuple[tuple[str, str], ...]  # (label shown, value passed to the SDK)
+    models: tuple[tuple[str, str], ...]  # (label shown, id passed to the engine)
+    efforts: tuple[tuple[str, str], ...]  # (label shown, value passed to the engine)
     default_model: str
     small_model: str  # the cheapest one: the memory review uses it
     compact_window: int | None = None  # tokens at which the CLI compacts the chat; None = the CLI decides
@@ -104,10 +109,21 @@ class Provider:
     effort_note: str = ""  # what the tooltip of the effort says apart from the general text (GLM: it never turns off)
     key_note: str = ""  # a warning next to the key field (what key to paste)
     terms_note: str = ""  # a limit of the plan the key may come from, for the dialog shown before using the provider
+    engine: str = CLAUDE_ENGINE  # CLAUDE_ENGINE | CODEX_ENGINE: what runs the chat
 
     @property
     def uses_key(self) -> bool:
         return self.auth == API_KEY
+
+    @property
+    def claude_login(self) -> bool:
+        """Claude by subscription: the only one behind the Claude account (`claude auth`, its card, the limits of
+        its plan and the connectors of claude.ai). `auth == SUBSCRIPTION` alone is also GPT by ChatGPT."""
+        return self.engine == CLAUDE_ENGINE and self.auth == SUBSCRIPTION
+
+    @property
+    def chatgpt_login(self) -> bool:
+        return self.engine == CODEX_ENGINE and self.auth == SUBSCRIPTION
 
     @property
     def default_effort(self) -> str:
@@ -137,7 +153,8 @@ class Provider:
 
     def capabilities(self, model: str) -> Capabilities:
         images = self.sees_images(model)
-        return Capabilities(images=images, screen=images, web_search=self.web_search, auto_mode=self.auto_mode)
+        screen = images and self.engine == CLAUDE_ENGINE  # GPT has no tools of the panel yet: nothing looks for it
+        return Capabilities(images=images, screen=screen, web_search=self.web_search, auto_mode=self.auto_mode)
 
 
 def _third_party(**fields) -> Provider:
@@ -243,15 +260,68 @@ MINIMAX = _third_party(
     vision_models=frozenset({"MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"}),
 )
 
+# The visible models of the catalogue of Codex 0.177.4 (`model/list` of the app-server, no login needed), in its
+# order. It is a fixed list to fall back on: what an account can use may differ. All of them see images.
+_GPT_MODELS = (
+    ("GPT-6.3 Astra", "gpt-6.3-astra"),
+    ("GPT-6.2 Sol", "gpt-6.2-sol"),
+    ("GPT-6.2 Astra", "gpt-6.2-astra"),
+    ("GPT-6.1 Terra", "gpt-6.1-terra"),
+    ("GPT-6.1 Sol", "gpt-6.1-sol"),
+    ("GPT-6 Astra", "gpt-6-astra"),
+    ("GPT-6 Sol", "gpt-6-sol"),
+    ("GPT-6 Luna", "gpt-6-luna"),
+    ("GPT-5.6 Sol", "gpt-5.6-sol"),
+    ("GPT-5.6 Terra", "gpt-5.6-terra"),
+    ("GPT-5.6 Luna", "gpt-5.6-luna"),
+    ("GPT-5.5", "gpt-5.5"),
+)
+
+# GPT by the ChatGPT subscription. The efforts are the ones every model takes: «max» is not in gpt-5.5, and «ultra»
+# hands work to subagents, which are turned off (core/codex_config.py).
+GPT = Provider(
+    id="gpt",
+    name="GPT (ChatGPT)",
+    base_url="",
+    auth=SUBSCRIPTION,
+    models=_GPT_MODELS,
+    efforts=(("Bajo", "low"), ("Medio", "medium"), ("Alto", "high"), ("Muy alto", "xhigh")),
+    default_model="gpt-6.3-astra",  # the default of the catalogue
+    small_model="gpt-6-luna",  # «fast and affordable», says the catalogue (it gives no prices)
+    vision_models=frozenset(value for _, value in _GPT_MODELS),
+    web_search=True,
+    engine=CODEX_ENGINE,
+)
+
+GPT_API = Provider(
+    id="gpt-api",
+    name="GPT (API key)",
+    base_url="https://api.openai.com/v1",
+    auth=API_KEY,
+    models=GPT.models,
+    efforts=GPT.efforts,
+    default_model=GPT.default_model,
+    small_model=GPT.small_model,
+    vision_models=GPT.vision_models,
+    web_search=True,
+    engine=CODEX_ENGINE,
+)
+
 # In the order the settings list them.
-PROVIDERS: tuple[Provider, ...] = (CLAUDE, CLAUDE_API, DEEPSEEK, KIMI, GLM, MINIMAX)
+PROVIDERS: tuple[Provider, ...] = (CLAUDE, CLAUDE_API, GPT, GPT_API, DEEPSEEK, KIMI, GLM, MINIMAX)
 DEFAULT_PROVIDER = CLAUDE.id
 _BY_ID = {provider.id: provider for provider in PROVIDERS}
+CODEX_PROVIDERS: tuple[Provider, ...] = (GPT, GPT_API)
 
 
 def get(provider_id: str | None) -> Provider:
     """The provider with that id; Claude by subscription if it is unknown (an old or edited preference)."""
     return _BY_ID.get(provider_id or "", CLAUDE)
+
+
+def find(provider_id: str | None) -> Provider | None:
+    """The provider with exactly that id, offered or not (the key helper); None if there is none."""
+    return next((p for p in (*PROVIDERS, *CODEX_PROVIDERS) if p.id == provider_id), None)
 
 
 def identity_prompt(provider: Provider) -> str:
@@ -260,7 +330,10 @@ def identity_prompt(provider: Provider) -> str:
     Her name is the app's, and it wins over the other names the CLI and older session notes give her. What is behind
     is the active provider's, told when asked: never denied. No model: it can be changed in the middle of a chat.
     """
-    maker = "Claude, de Anthropic" if provider.id in (CLAUDE.id, CLAUDE_API.id) else provider.name
+    if provider.engine == CODEX_ENGINE:
+        maker = "GPT, de OpenAI"
+    else:
+        maker = "Claude, de Anthropic" if provider.id in (CLAUDE.id, CLAUDE_API.id) else provider.name
     return (
         f"Te llamas {APP_NAME}: eres la asistente de esta app, en femenino. Si te preguntan quién eres o cómo te "
         f"llamas, di que eres {APP_NAME}, aunque estas instrucciones u otras notas te den otro nombre. Si te preguntan "
@@ -285,11 +358,22 @@ def limitations(provider: Provider) -> list[str]:
         )
     elif blind:
         out.append(f"No ve imágenes con {', '.join(blind)}: con ellos se apagan los adjuntos, las capturas y el ojo.")
+    if provider.engine == CODEX_ENGINE:
+        out.append("GPT todavía no puede mirar tu pantalla, escribir en otras apps ni crear skills.")
     if not provider.web_search:
         out.append(f"{provider.name} no tiene búsqueda web.")
+    elif provider.engine == CODEX_ENGINE:  # it runs on OpenAI's servers: there is no call to approve here
+        out.append("OpenAI realiza la búsqueda web sin pedir permiso en el panel.")
     if not provider.auto_mode:
-        out.append("Sin el modo Auto de los permisos (siguen Preguntar, Aceptar ediciones, Plan y Bypass).")
-    if provider.auth != SUBSCRIPTION:
+        if provider.engine == CODEX_ENGINE:
+            out.append("El modo Auto no está disponible. Puedes usar Preguntar, Aceptar ediciones, Plan y Bypass.")
+        else:
+            out.append("Sin el modo Auto de los permisos (siguen Preguntar, Aceptar ediciones, Plan y Bypass).")
+    if provider.chatgpt_login:
+        out.append("Cuando cierres la aplicación y vuelvas a abrir Estrela, empezarás un chat nuevo.")
+    elif provider.engine == CODEX_ENGINE and provider.uses_key:
+        out.append("Verás los tokens y el contexto. Los límites de la suscripción de ChatGPT no se aplican a la API.")
+    elif provider.auth != SUBSCRIPTION:
         out.append("Sin los límites de uso de tu suscripción (5 horas y semana): verás los tokens y el contexto.")
     if provider.terms_note:
         out.append(provider.terms_note)
@@ -307,7 +391,11 @@ def provider_env(provider: Provider, model: str | None = None, platform: str | N
     On macOS it also fixes the shell of Bash (`CLAUDE_CODE_SHELL`, see core/readonly.py): the CLI would pick the
     user's zsh, which expands commands differently. It goes here, and not only in `options.env`, so that the copy
     repeated in `helper_settings` wins over a `.claude/settings.json` of the session too.
+
+    ValueError for a provider of Codex: its environment is core/codex_config.py:codex_env.
     """
+    if provider.engine != CLAUDE_ENGINE:
+        raise ValueError(f"{provider.id} runs on Codex, not on the Claude CLI")
     env = dict.fromkeys(MANAGED_VARS, "")
     if (platform if platform is not None else config.PLATFORM) == "macos":
         env[SHELL_VAR] = "/bin/bash"
@@ -329,16 +417,21 @@ def provider_env(provider: Provider, model: str | None = None, platform: str | N
     return env
 
 
-def helper_command(provider: Provider) -> str:
-    """The shell command the CLI runs to get the key of this provider (it prints it; claude_panel/keyhelper.py).
+def helper_argv(provider: Provider) -> list[str]:
+    """The command that prints the key of this provider (claude_panel/keyhelper.py), for either engine.
 
     The packaged app is its own helper (`--key-helper`). Otherwise it is this Python with `-P` (the working folder of
     the CLI, the session where Claude can write, is not put in the module path) and `-E` (nor is `PYTHONPATH` of the
     shell: a planted `keyring.py` would read the key).
     """
     if config.FROZEN:
-        return shlex.join([sys.executable, "--key-helper", provider.id])
-    return shlex.join([sys.executable, "-P", "-E", "-m", "claude_panel.keyhelper", provider.id])
+        return [sys.executable, "--key-helper", provider.id]
+    return [sys.executable, "-P", "-E", "-m", "claude_panel.keyhelper", provider.id]
+
+
+def helper_command(provider: Provider) -> str:
+    """`helper_argv` as the shell command the Claude CLI runs."""
+    return shlex.join(helper_argv(provider))
 
 
 def helper_settings(provider: Provider, model: str | None = None, platform: str | None = None) -> str:

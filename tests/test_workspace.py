@@ -431,3 +431,43 @@ def test_a_plain_file_in_skills_is_not_protected_even_if_it_exists(tmp_path):
     skill.write_text("---\nname: mia\n---\n")
     assert not is_protected_session_path(str(skill), session)
     assert not is_protected_session_path(str(session / ".claude/skills/nueva/SKILL.md"), session)  # does not exist yet
+
+
+def test_extra_folders_and_names_are_protected_too(tmp_path):
+    """The GPT engine: its CODEX_HOME and any «.codex» folder, besides what the Claude CLI loads."""
+    session = session_folder(tmp_path)
+    codex_home = tmp_path / "codex"
+    codex_home.mkdir()
+    (tmp_path / "enlace").symlink_to(codex_home, target_is_directory=True)
+
+    def protected(path, cwd=None):
+        return is_protected_session_path(str(path), session, cwd, extra_roots=(codex_home,), extra_names=(".codex",))
+
+    for path in (
+        codex_home,
+        codex_home / "config.toml",
+        codex_home / "rules/a.rules",
+        tmp_path / "enlace/config.toml",
+        "../codex/config.toml",
+        str(codex_home).upper() + "/CONFIG.TOML",
+        session / ".codex",
+        session / ".codex/rules/x.rules",
+        tmp_path / "proyecto/.Codex/config.toml",
+        "~/.codex/config.toml",
+    ):
+        assert protected(path), path
+    assert protected("config.toml", cwd=str(codex_home))
+    assert protected(session / ".claude/settings.json")  # what was protected still is
+    for path in (
+        session / "notas.md",
+        session / ".claude/skills/mia/SKILL.md",
+        tmp_path / "codex-notas.md",
+        tmp_path / "proyecto/.codexrc",
+    ):
+        assert not protected(path), path
+
+
+def test_without_the_extras_nothing_changes_for_claude(tmp_path):
+    session = session_folder(tmp_path)
+    assert not is_protected_session_path(str(session / ".codex/config.toml"), session)
+    assert not is_protected_session_path(str(tmp_path / "codex/config.toml"), session)

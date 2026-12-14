@@ -40,6 +40,64 @@
    `scripts/uninstall/<sistema>.sh` lo quita. `install.sh`, `uninstall.sh` y `dispatch.sh` solo detectan el
    sistema y deben seguir funcionando con bash 3.2.
 
+## Añadir un proveedor
+
+Primero decide el motor (`Provider.engine`). En los dos casos la key va al llavero, nunca al entorno ni a un archivo.
+
+### Motor `claude` (API compatible con la de Anthropic)
+
+1. Un `Provider` en `core/providers.py` (`base_url`, `auth`, modelos y esfuerzos, modelo por defecto y pequeño, visión,
+   `web_search`, `auto_mode`, avisos) y añadirlo a `PROVIDERS`.
+2. Su logo en `assets/providers/<id>.svg` (y su origen en `assets/providers/README.md`); sin archivo sale el de Claude.
+3. Mira `limitations` e `identity_prompt` (lo que dice que hay detrás) y el texto de privacidad (`limitations_dialog.py`).
+4. Pruebas: `tests/test_providers.py`, `tests/test_bridge_providers.py` (cada proveedor tiene su caso de identidad),
+   `tests/test_bridge_permissions.py` (recorre solo todos los del motor), `tests/test_key_check.py`, `tests/test_keyhelper.py` y
+   `tests/test_provider_section.py`.
+5. Pruébalo con una key real o di en la documentación que no se ha hecho.
+
+### Motor `codex` (CLI de Codex)
+
+1. Un `Provider` con `engine=CODEX_ENGINE`, en `CODEX_PROVIDERS` y, para ofrecerlo, en `PROVIDERS`.
+2. Hoy el motor da por hecho que es OpenAI. Si no lo es, revisa `core/codex_config.py` (la entrada de `model_providers`),
+   `identity_prompt`, el texto de privacidad, `key_check` (`GET /models` con Bearer) y los mensajes de `core/codex_bridge.py`.
+3. No ablandes `config_toml`, `codex_env` ni `thread_params`. Al subir de versión de Codex, repite las pruebas reales antes de
+   cambiar `MIN_VERSION` (`system/codex_cli.py`).
+4. Pruebas: `tests/test_providers.py`, `tests/test_codex_config.py`, `tests/test_codex_bridge.py`,
+   `tests/test_codex_permissions.py`, `tests/test_codex_auth.py`, `tests/test_window_engines.py` y `tests/test_codex_real.py`
+   (lenta, se salta sin Codex).
+   Esta última tiene que apuntar al servidor local en todo lo que busque el proveedor (`PROVIDERS`, `CODEX_PROVIDERS` y
+   `_BY_ID`): si no, sale a la API real.
+5. Si el proveedor cambia el flujo de cuenta, revisa los esquemas v2 de la CLI. Los RPC de ChatGPT viven en
+   `system/codex_auth.py` y comparten cliente con el chat. Conserva la separación de `chatgpt_login` y `claude_login`,
+   el seguimiento del `loginId`, el almacén `keyring` y la selección por duración de las ventanas de Codex.
+
+### Simular vistas de ChatGPT
+
+Con una `QApplication` y el tema de Estrela, se puede montar Ajustes, la tarjeta del chat y los medidores sin puente:
+
+```python
+from claude_panel.core.usage import FIVE_HOUR, SEVEN_DAY, Gauge, reset_text
+from claude_panel.system.codex_auth import BROWSER, SIGN_IN, ChatGPTAccount, ChatGPTStatus
+from claude_panel.ui.components.chatgpt_account import ChatGPTControls
+from claude_panel.ui.components.provider_section import ProviderSection
+from claude_panel.ui.components.usage import UsageStrip
+
+section = ProviderSection("gpt")
+section.chatgpt.show_status(ChatGPTStatus("signed_in", ChatGPTAccount("ana@example.test", "Plus")))
+card = ChatGPTControls(card=True)
+card.show_status(ChatGPTStatus("signed_out", message=SIGN_IN))
+usage = UsageStrip()
+usage.set_limits(
+    {FIVE_HOUR: Gauge(42, reset_text(1900000000)), SEVEN_DAY: Gauge(16, reset_text(1900300000))},
+    replace=True,
+)
+```
+
+`card.show_status(ChatGPTStatus("signed_out", message=BROWSER))` muestra el error de navegador. `usage.set_limits({}, replace=True)`
+deja ambas ventanas sin datos. `section.set_active("gpt-api")` y `usage.set_subscription(False)` muestran el cambio a API.
+Para montar la ventana completa usa la configuración de `tests/test_window_engines.py` con `tests/fake_codex.py` y reemplaza
+`QDesktopServices.openUrl` como en la prueba de ingreso.
+
 ## Ejemplo: botón «Regenerar»
 
 1. `ClaudeBridge.regenerate()` reenvía el último texto. Guárdalo en `send()`.

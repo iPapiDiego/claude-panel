@@ -130,7 +130,8 @@ MAKERS = [
 
 
 def test_every_provider_has_its_identity_case():
-    assert [provider_id for provider_id, _ in MAKERS] == [p.id for p in providers.PROVIDERS]
+    served = [p.id for p in providers.PROVIDERS if p.engine == providers.CLAUDE_ENGINE]  # GPT: test_providers.py
+    assert [provider_id for provider_id, _ in MAKERS] == served
 
 
 @pytest.mark.parametrize(("provider_id", "maker"), MAKERS)

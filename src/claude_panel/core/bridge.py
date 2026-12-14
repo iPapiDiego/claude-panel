@@ -61,21 +61,13 @@ from claude_panel.config import (
     USER_NAME,
     USER_SKILLS_DIR,
 )
-from claude_panel.core import key_check, memory_review, providers, tools_server
+from claude_panel.core import key_check, memory_review, permissions, providers, tools_server
 from claude_panel.core.images import image_message
 from claude_panel.core.memory import MemoryStore
-from claude_panel.core.readonly import is_read_only
 from claude_panel.core.tools import (
-    ACTION_TOOLS,
-    ACTIVE_CONTEXT,
-    LOOK_AT_SCREEN,
-    MEMORY_TOOLS,
     PANEL_SERVER,
-    SKILL_TOOLS,
     clean_context,
-    describe_tool,
     is_internal,
-    permission_title,
     summarize_tool,
     verb,
     with_context,
@@ -99,6 +91,7 @@ _API_ERRORS = {
 HIDE_TIMEOUT_S = 2.0  # most that a capture waits for the panel to get out of the way
 STOP_DRAIN_S = 10.0  # most that the rest of a stopped turn is waited for: then the CLI is dropped (see _read_turn)
 STOP_POLL_S = 0.25  # how often a turn waiting for the CLI looks at «Detener» and at a chat that was left behind
+RETIRE_WAIT_S = memory_review.REVIEW_TIMEOUT_S + 10  # most that a retired bridge waits for what is left on its loop
 
 
 class ClaudeBridge(QObject):
@@ -158,10 +151,11 @@ class ClaudeBridge(QObject):
         self._connections = asyncio.Lock()  # one connect, reconnect or suspend at a time (see _connect_alone)
         self._interrupt_failed = -1  # the value of `_stops` whose `interrupt()` failed: nothing to wait for then
         self._stops = 0  # +1 on «Detener»: a message still preparing (desktop context, connecting) is dropped
+        self._closed = False  # retired (another engine took over): no CLI starts again
         self._hidden: asyncio.Future | None = None  # the window's answer to capture_privacy(True, …)
         self.suspended = False
         self._loop = asyncio.new_event_loop()
-        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
         self._connection: Future = self._submit(self._connect_alone())
         tools_server.set_cover(self)
@@ -290,6 +284,29 @@ class ClaudeBridge(QObject):
             except Exception:  # noqa: BLE001 - shutting down anyway
                 pass
 
+    def retire(self) -> None:
+        """Another engine takes over (GPT): stop for good without making the window wait.
+
+        The CLI is disconnected, one still connecting included. The loop and its thread end when what is left on them
+        does: the chat the user was in may still be being read for the memory.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        self._conversation += 1  # what a turn under way still says is of a chat that was left
+        self.session_id = None
+        for fut in list(self._pending.values()):
+            self._loop.call_soon_threadsafe(lambda fut=fut: fut.done() or fut.set_result(False))
+        tools_server.set_host(None)  # its tools are this bridge's: nobody else runs them
+        tools_server.set_cover(None)
+        tools_server.set_vision(None)
+        self._submit(self._retire())
+
+    @property
+    def stopped(self) -> bool:
+        """Whether a retired bridge has nothing left running."""
+        return not self._thread.is_alive()
+
     def panel_hidden(self, hidden: bool) -> None:
         """The window's answer to `capture_privacy(True, …)`: whether it got out of the way."""
         fut = self._hidden
@@ -299,6 +316,18 @@ class ClaudeBridge(QObject):
     # ------------------------------------------------------------ connection
     def _submit(self, coro) -> Future:
         return asyncio.run_coroutine_threadsafe(coro, self._loop)
+
+    def _run_loop(self) -> None:
+        self._loop.run_forever()
+        if self._closed:  # retired: nobody will use it again
+            self._loop.close()
+
+    async def _retire(self) -> None:
+        await self._suspend()
+        end = self._loop.time() + RETIRE_WAIT_S
+        while (left := asyncio.all_tasks() - {asyncio.current_task()}) and self._loop.time() < end:
+            await asyncio.wait(left, timeout=end - self._loop.time())
+        self._loop.call_soon(self._loop.stop)
 
     def relink_skills(self) -> None:
         """The session's skills: the built-in ones and the user's own that are on (and for this system)."""
@@ -414,11 +443,13 @@ class ClaudeBridge(QObject):
         generation = self._conversation  # the chat this connection is for
         self.suspended = False
         client: ClaudeSDKClient | None = None
+        if self._closed:
+            return
         try:
             await asyncio.to_thread(self._require_key)
             client = ClaudeSDKClient(options=self._options())
             await client.connect()
-            if self._client is not None or generation != self._conversation:
+            if self._closed or self._client is not None or generation != self._conversation:
                 await self._disconnect(client)  # one is already there, or the chat/provider was left behind
                 return
             self._client = client  # only after a successful connect
@@ -511,21 +542,17 @@ class ClaudeBridge(QObject):
             self._pending.pop(request_id, None)
 
     async def _ask_permission(self, tool_name, tool_input, ctx):
-        if self.auto_read_only and (
-            tool_name == ACTIVE_CONTEXT
-            or tool_name in MEMORY_TOOLS
-            or (tool_name == "Bash" and is_read_only(tool_input.get("command", "")))
-        ):
-            return PermissionResultAllow()  # only reads information (see core/readonly.py)
-        if self.companion and tool_name == LOOK_AT_SCREEN:
-            return PermissionResultAllow()  # the user turned the companion mode on
-        if tool_name in ACTION_TOOLS and self.permission_mode in ("auto", BYPASS_MODE):
-            return PermissionResultAllow()  # the user chose not to be asked; the eye does not count
-        if tool_name in SKILL_TOOLS:
-            return PermissionResultAllow()  # its handler asks (confirm), in every mode: no second card here
+        decision = permissions.decide(
+            tool_name,
+            tool_input,
+            mode=self.permission_mode,
+            auto_read_only=self.auto_read_only,
+            companion=self.companion,
+        )
+        if not decision.ask:
+            return PermissionResultAllow()  # the shared rules (core/permissions.py) need no card
         request_id = ctx.tool_use_id or str(uuid.uuid4())
-        title = permission_title(tool_name, APP_NAME)  # the CLI's own sentence (ctx.title) is in English
-        allowed = await self._ask_user(request_id, title, describe_tool(tool_name, tool_input))
+        allowed = await self._ask_user(request_id, decision.title, decision.detail)
         if allowed and tool_name == "ExitPlanMode":
             back = self._mode_before_plan  # leave plan mode: back to what the user had
             self.permission_mode = back

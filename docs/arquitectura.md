@@ -15,14 +15,23 @@ flowchart TB
         window --> comps[ui/components]
         views --> comps
         window --> bridge[core/bridge.py]
+        window --> codex_bridge[core/codex_bridge.py]
         window --> system[system/]
         comps --> core[core/*]
         comps --> theme[theme/]
         bridge --> core
+        codex_bridge --> core
     end
     bridge <-->|stdin/stdout| cli[claude CLI]
-    cli <--> api[(API de Anthropic)]
+    cli <--> api[(API de Anthropic o del proveedor)]
+    codex_bridge <-->|"JSON-RPC (stdin/stdout)"| codex["codex app-server"]
+    codex <--> openai[(API de OpenAI)]
 ```
+
+Hay **dos motores**, cada uno con su puente: `core/bridge.py` (Claude Agent SDK y CLI de Claude: Claude, DeepSeek, Kimi, GLM y
+MiniMax) y `core/codex_bridge.py` (CLI de Codex: GPT; ver [Motor Codex](#motor-codex-gpt)). La parte de GPT vive en
+`core/codex_client.py` (el protocolo), `core/codex_config.py` (su configuración) y `system/codex_cli.py` (encontrar el programa).
+Lo que se decide igual en los dos está en `core/permissions.py`.
 
 | Capa | Puede importar | No puede importar |
 |---|---|---|
@@ -39,6 +48,8 @@ flowchart TB
 Qt corre en el hilo principal. El SDK es asyncio. `ClaudeBridge` arranca un bucle
 asyncio en un hilo *daemon* y le envía corrutinas con `run_coroutine_threadsafe`.
 Las respuestas vuelven a la UI por **señales Qt**, que se encolan solas entre hilos.
+`CodexBridge` funciona igual, con su propio hilo y su propio bucle; lo que sigue sobre chats que se dejan y «Detener» está
+contado con `ClaudeBridge` y en GPT cambia como dice [Motor Codex](#motor-codex-gpt).
 
 Las herramientas propias (`core/tools_server.py`) son un servidor MCP **dentro de la app**: sus funciones se
 ejecutan en ese mismo hilo de asyncio, no en el de Qt. Por eso no tocan widgets, usan `QImage` (reentrante) y
@@ -139,11 +150,13 @@ No confundir con «Memoria: reposo y carga diferida» (la RAM de la app): esto e
 
 ## Proveedores
 
-Claude (suscripción o API key), DeepSeek, Kimi, GLM y MiniMax. Todos hablan el protocolo de Anthropic: el panel no tiene un bucle de
-agente propio, usa **el mismo SDK y la misma CLI** y solo cambia el entorno de la CLI. Un proveedor es un `Provider` de
+Claude (suscripción o API key), GPT (API key), DeepSeek, Kimi, GLM y MiniMax. El panel no tiene un bucle de agente propio:
+`Provider.engine` dice qué programa lleva el chat. Con `claude` (todos menos GPT) hablan el protocolo de Anthropic y usan **el mismo
+SDK y la misma CLI**, cambiando solo el entorno; GPT es `codex` y va aparte ([Motor Codex](#motor-codex-gpt)). Lo que sigue en esta
+sección, salvo que diga otra cosa, es del motor `claude`. Un proveedor es un `Provider` de
 `core/providers.py` (sin Qt ni SDK): `base_url`, `auth` (`subscription` | `api_key`), modelos y esfuerzos que muestra el
 compositor, modelo por defecto y modelo pequeño (el del repaso de memoria), ventana de compactación, modelos que ven imágenes,
-`web_search` y `auto_mode`. Los datos de Kimi, GLM y MiniMax están sin probar con una key real.
+`web_search`, `auto_mode` y `engine`. Los datos de Kimi, GLM y MiniMax están sin probar con una key real.
 
 ```mermaid
 flowchart LR
@@ -201,7 +214,7 @@ flowchart LR
   Claude y lo mandaría al servidor del tercero. El proceso de la app **no la persiste**: la leen un instante el puente al
   comprobarla, el repaso al comprobar la del chat y el flujo al probarla o guardarla; nunca va a un archivo, a `os.environ` ni a una
   opción de la CLI.
-- **Cambiar de proveedor** (`ClaudeBridge.set_provider`): se detiene la CLI del anterior (se libera su RAM), `session_id = None`
+- **Cambiar de proveedor** (`ClaudeBridge.set_provider`; entre motores cambia el puente, ver [Motor Codex](#motor-codex-gpt)): se detiene la CLI del anterior (se libera su RAM), `session_id = None`
   (chat nuevo; su historial es de otro proveedor) y se conecta la nueva con el entorno nuevo. Nunca `claude auth logout` ni se
   borra una key. Si el modo era Auto y el proveedor no lo admite, pasa a Preguntar. El modelo de un tercero va en el entorno
   (los subagentes también): cambiarlo reconecta y sigue el mismo chat, no usa `set_model`.
@@ -230,9 +243,10 @@ flowchart LR
   diálogo lista lo que ese proveedor no admite (`providers.limitations`: imágenes, ver la pantalla, búsqueda web, Auto, límites de
   uso de la suscripción) y avisa de que los mensajes, las capturas y las notas de memoria van a ese proveedor. «Usar <proveedor>» o
   «Cancelar» (por defecto: Enter no activa); al cancelar, la key queda guardada y el proveedor sin activar.
-- **Ajustes › Proveedor** (`ui/components/provider_section.py`): la lista con el activo marcado; para Claude, el selector
-  Suscripción / API key; para los demás, el campo de key (con eco oculto) y «Guardar y probar». Si la prueba va bien, la key
-  entra al llavero y el proveedor se activa con una nota «Proveedor: X · chat nuevo»; si falla, se muestra el mensaje y no se
+- **Ajustes › Proveedor** (`ui/components/provider_section.py`): la lista con el grupo activo marcado y un selector Suscripción / API key
+  para Claude y OpenAI. La selección muestra los controles del modo elegido. Los modos por API tienen un campo de key con
+  eco oculto y el botón «Guardar y probar». Si la prueba va bien, la key entra al llavero. Tras aceptar el aviso, el proveedor
+  se activa con una nota «Proveedor: X · chat nuevo»; si falla, se muestra el mensaje y no se
   guarda nada. «Borrar key» saca la key del llavero; si era la del proveedor activo, vuelve a Claude por suscripción. «Cuenta de
   Claude» solo se ve con la suscripción y el bloqueo de envío pasa a «sin credencial del proveedor activo».
 - **Kimi, GLM y MiniMax** (datos de las docs oficiales, 2026-12-10; **por probar con key real**: Kimi, GLM y MiniMax solo están
@@ -342,11 +356,12 @@ flowchart LR
   forma de caer el tamaño en los píxeles (1,25: hasta 16), y una ventana más baja o estrecha que dos esquinas se dibuja entera. Medido
   (offscreen, ratio 2): de ~20 ms a ~0,2 ms por tamaño nuevo.
 - **Iconos por proveedor** (`theme/icons.provider_icon`): los **logos originales** de DeepSeek, Kimi, GLM (Z.ai) y MiniMax, SVG de
-  `assets/providers/<id>.svg` (de lobe-icons, licencia MIT; son marcas de sus dueños, el panel solo los usa para decir con quién
-  hablas; origen en `assets/providers/README.md`). Se cargan desde `config.ROOT`, así que valen en la app empaquetada (el spec ya
+  `assets/providers/<id>.svg` (lobe-icons, licencia MIT). Los dos modos de OpenAI comparten su Blossom blanco oficial
+  (`assets/providers/openai.svg`). Los logos identifican al proveedor. Su origen está en `assets/providers/README.md`. Se cargan desde `config.ROOT`, así que valen en la app empaquetada (el spec ya
   copia `assets/`). Conservan sus colores: solo lo que sigue el color del texto (`currentColor`, la Z de GLM) toma `palette.TEXT`;
   nunca se tiñen con el acento. Se dibujan con `QSvgRenderer` con tantos píxeles como la pantalla (`devicePixelRatio`, mínimo 2). Sin el
-  archivo se usa el logo de Claude (`config.CLAUDE_LOGO`, `assets/claude-chat.svg`). Las dos formas de usar Claude comparten ese logo.
+  archivo, OpenAI usa una marca neutra y los demás usan el logo de Claude (`config.CLAUDE_LOGO`, `assets/claude-chat.svg`).
+  Las dos formas de usar Claude comparten ese logo.
   **Solo se ven en Ajustes › Proveedor y en cada chat del historial** (un chat de proveedor desconocido lleva una marca neutra): la
   cabecera, la bienvenida, el indicador de actividad y la bandeja llevan el orbe de Estrela. El icono de la ventana y el de las
   notificaciones es `config.APP_ICON` (`assets/estrela-icon.svg`).
@@ -371,7 +386,114 @@ flowchart LR
   ese proveedor si su key sigue en el llavero; si no está, se descarta (nunca va al proveedor activo), y con el llavero bloqueado
   queda pendiente. Un chat pendiente sin anotación de proveedor se descarta.
 
+## Motor Codex (GPT)
+
+GPT usa el CLI de Codex (`codex app-server`), que **instala el usuario**. La fase de API se comprobó con **Codex 0.177.4**
+en macOS contra una API local. El flujo de cuenta usa los esquemas v2 de esa versión y tiene cobertura prevista con el
+servidor falso. Queda pendiente validarlo con una cuenta real y en Linux (Fedora, KDE).
+
+«GPT (ChatGPT)» (`gpt`) y «GPT (API key)» (`gpt-api`) son proveedores distintos del mismo motor. El cambio entre ellos
+reinicia el cliente con su configuración y abre un chat nuevo.
+
+```mermaid
+flowchart LR
+    win[ui/window.py] -->|"Provider.engine == codex"| bridge[core/codex_bridge.py]
+    bridge -->|"config.toml en CODEX_HOME, entorno sin keys"| codex["codex app-server"]
+    bridge <-->|"core/codex_client.py (JSON-RPC)"| codex
+    codex -->|"auth.command"| helper[keyhelper.py]
+    helper -->|get_key| sec[(llavero del sistema)]
+    codex -->|"keyring OAuth"| sec
+    codex --> api[(OpenAI)]
+```
+
+- **Encontrar Codex** (`system/codex_cli.py`): el del `PATH` o, si no, el de las carpetas habituales (Homebrew, `~/.local/bin`,
+  `~/.npm-global/bin`, nvm). Con una versión menor que `MIN_VERSION` (0.177.4), o que no la dice, no se activa el proveedor ni
+  arranca el chat, y el mensaje dice cómo instalarlo o actualizarlo. `codex --version` corre en un hilo y con un `CODEX_HOME`
+  temporal (si no, escribe en `~/.codex`).
+- **Elegir y retirar el puente** (`MainWindow._ensure_bridge`): importa `CodexBridge` o `ClaudeBridge` según el motor del proveedor,
+  así que con Claude no se carga nada de Codex. `CodexBridge` tiene las mismas señales y métodos públicos (los que no aplican no
+  hacen nada). Se crea suspendido. La ventana conecta las señales antes de llamar a `wake()` para que le llegue incluso un
+  error inmediato, como que falte Codex. Al cambiar de motor, `_retire_bridge` desconecta sus señales y llama a `retire()`.
+  El proceso se detiene en segundo plano y la ventana conserva el puente hasta que `stopped` es verdadero.
+  Como `disconnect()` deja en cola las señales que ya se emitieron,
+  cada manejador comprueba que la señal venga del puente actual (las de uso miran quién las manda; `memory_learned` sigue
+  conectada para no perder lo aprendido del chat que se deja).
+- **`CODEX_HOME` propio** (`config.CODEX_HOME`, `~/.local/state/claude-panel/codex`, permisos 0700): nunca `~/.codex`. En cada
+  conexión el puente reescribe `config.toml` y borra `rules/` (una regla deja correr un comando sin preguntar).
+- **`config.toml` endurecido** (`core/codex_config.py:config_toml`). Con lo de fábrica Codex hace cosas sin preguntar:
+
+  | Ajuste | Por qué |
+  |---|---|
+  | `[projects."<sesión>"] trust_level = "untrusted"` (con los dos nombres si hay un enlace) | Sin la entrada, Codex la anota como `trusted` por su cuenta, y un proyecto de confianza carga sus reglas de `.codex/`. |
+  | `features.unified_exec_tty = false` | Tras aprobar un shell interactivo, lo que se le escribe después corre sin preguntar. |
+  | `features.view_image = false` | Lee cualquier imagen del disco sin preguntar. |
+  | `agents.enabled = false`, `multi_agent`, `multi_agent_v2` | Sin subagentes. |
+  | `apps`, `plugins`, `hooks`, `image_generation`, `tool_suggest`, `goals`, `sleep_tool`, `skill_mcp_dependency_install` apagados | Funciones que el panel no muestra ni puede aprobar. |
+  | `features.shell_snapshot = false` | Escribe en `CODEX_HOME` lo que exporta el shell del usuario, keys incluidas. |
+  | `shell_environment_policy.ignore_default_excludes = false` | De fábrica, el shell del agente recibe las variables con `KEY`, `TOKEN` o `SECRET`. |
+  | `cli_auth_credentials_store = "ephemeral"` (API key) o `"keyring"` (suscripción) | De fábrica, la credencial queda en claro en `auth.json`. |
+  | `web_search = "live"` | Decisión de Diego: la búsqueda la hace OpenAI en sus servidores y **no pasa por la tarjeta**. |
+  | `default_tools_approval_mode = "prompt"` en cada servidor MCP | De fábrica, las herramientas que se dicen de solo lectura corren solas. Hoy no hay servidores. |
+
+- **Preguntar siempre.** `thread/start` y `thread/resume` mandan `approvalPolicy: "untrusted"`, `approvalsReviewer: "user"` y
+  `sandbox: "danger-full-access"` (la tarjeta es la barrera, como con Claude), **también en Bypass**: es el puente quien contesta
+  cada petición según el modo, y así puede seguir denegando las rutas protegidas. Si la respuesta no dice `untrusted` y `user`, el
+  puente cierra Codex y no sigue. Codex no admite ya `untrusted` en `config.toml` y lo trata como una política interna: al subir de
+  versión hay que repetir las pruebas.
+- **Cómo contesta el puente** (`CodexBridge._on_request`), en este orden:
+  1. Lo que no sea del turno en curso (otro chat, otro Codex, tras «Detener») se deniega.
+  2. **Rutas protegidas**, solo en los parches: `SESSION/.claude/` (salvo `skills/`), `SESSION/.mcp.json`, `CODEX_HOME` y cualquier
+     `.codex`. Se deniegan en todos los modos, con aviso en el chat, y se vuelven a mirar después de la tarjeta. Un parche que no dice
+     qué archivos cambia se deniega. Los comandos de shell no pasan por aquí: decide la tarjeta (en Bypass, nadie).
+  3. **Modo:** en Bypass, `accept`.
+  4. Las reglas comunes de `core/permissions.py:decide` (las mismas que usa `ClaudeBridge`).
+  5. Si hay que preguntar: en Plan se deniega, en Aceptar ediciones los parches pasan y el resto muestra la tarjeta.
+
+  Nunca responde `acceptForSession` ni `acceptWithExecpolicyAmendment`. Escribir en un comando abierto, pedir permisos de red o de
+  disco, las preguntas al usuario, las herramientas dinámicas y cualquier petición desconocida se deniegan y se avisa. No hay modo
+  Auto. La tarjeta de un comando enseña el guion (sin el `bash -lc` que lo envuelve) y la carpeta si no es la de la sesión.
+- **La shell es la de la cuenta.** Codex no deja elegirla: en macOS es zsh, y `core/readonly.py` lee como bash, así que solo se
+  aprueba solo lo de solo lectura si Codex usa `bash` o `sh`. **Con GPT en macOS hasta un `ls` muestra tarjeta.**
+- **La key** (GPT por API): un proveedor propio de Codex con `auth.command` = el keyhelper (`providers.helper_argv`, con
+  `timeout_ms` de 60 s por si el llavero está bloqueado). La credencial no se guarda (`ephemeral`) y el entorno de Codex
+  (`codex_config.codex_env`) no lleva `OPENAI_API_KEY`, `CODEX_API_KEY`, `OPENAI_BASE_URL`, las variables del motor `claude` ni
+  ninguna terminada en `_KEY`, `_TOKEN` o `_SECRET`. Sin key en el llavero el puente no arranca. Codex ejecuta el helper con un
+  entorno mínimo: en Linux `keyhelper.py` rellena `DBUS_SESSION_BUS_ADDRESS` para llegar al llavero (sin probar en Fedora). El mismo
+  límite que con Claude: un comando aprobado podría ejecutar el helper. La key se prueba con `GET /v1/models`, que no gasta saldo.
+- **Cuenta de ChatGPT.** `system/codex_auth.py` usa el cliente de `CodexBridge`. `account/read` pide una actualización del
+  token y solo habilita el chat si devuelve una cuenta de tipo `chatgpt`. El botón de inicio pide
+  `account/login/start` con `type: chatgpt`. La ventana abre la URL HTTPS de OpenAI en el navegador predeterminado si ese
+  `loginId` sigue activo. El éxito de `account/login/completed` se confirma con una nueva lectura de cuenta. Cancelar usa
+  `account/login/cancel` y cerrar sesión usa `account/logout`, mediante el botón explícito de Ajustes. Codex guarda el
+  ingreso en `keyring` bajo el `CODEX_HOME` de Estrela. La app detiene ese arranque si allí existe un `auth.json`.
+- **Vigencia.** El puente comprueba cliente y generación antes de aceptar eventos de cuenta. La ventana vuelve a
+  comprobar puente y generación antes de mostrar estados o abrir el navegador. Cada intento coteja su `loginId`.
+  Un cambio de proveedor o el cierre del puente cancelan el ingreso pendiente y detienen el proceso. La caducidad o
+  un cambio de usuario o espacio descartan el hilo y revocan sus permisos pendientes. El borrador se conserva y se
+  puede volver a enviar tras el ingreso. Los fallos de cuenta y del navegador usan textos fijos.
+  La ventana muestra los mensajes del usuario una vez por lote al comenzar el turno y conserva el texto y los adjuntos
+  hasta que termina. Cada bloque de respuesta de Codex puede señalizar su propio inicio.
+- **Chats.** El id de Codex es el `session_id`. GPT por API retoma el último con `thread/resume` al abrir la app.
+  GPT con ChatGPT valida al titular en memoria cuando se reanuda tras una suspensión y conserva el hilo si coincide.
+  Al abrir Estrela empieza un chat nuevo con ChatGPT, porque el titular del hilo anterior no se guarda en disco.
+  Los mensajes anteriores aún no se muestran y los chats de GPT todavía no aparecen en el historial.
+- **Detener** pide `turn/interrupt`; si falla o el turno no acaba en `STOP_DRAIN_S` (10 s), cierra Codex y el siguiente turno
+  retoma el hilo.
+- **Uso por API.** Los tokens llegan por `thread/tokenUsage/updated`: los del chat son la diferencia entre totales y el
+  contexto es la entrada de la última petición sobre `modelContextWindow`.
+- **Uso de ChatGPT.** `account/rateLimits/read` consulta el bucket `codex` cuando se confirma la cuenta.
+  `account/rateLimits/updated` lo actualiza sin sondeo. `core/usage.py` reconoce 300 y 10 080 minutos, muestra el
+  `usedPercent` directamente y usa `resetsAt` para el texto de cada ventana. Una ventana ausente queda sin datos.
+  El chat funciona aunque falle la lectura de límites. Las barras se limpian al cambiar de cuenta, proveedor o cliente.
+- **Instrucciones:** van como `developerInstructions`: quién es (GPT, de OpenAI), las de la app, el perfil de la memoria, las
+  carpetas de nube y que en esta versión no hay herramientas del panel.
+- **Lo que falta:** el ojo y mirar la pantalla, las herramientas del panel (`mcp__panel__*`), las skills, los conectores
+  MCP, el historial y el repaso de memoria. Adjuntar, pegar y capturar está disponible en todos los modelos ofrecidos.
+
 ## Permisos
+
+Lo que sigue es del motor `claude`; el de GPT está en [Motor Codex](#motor-codex-gpt). Las reglas que comparten los dos (solo lectura,
+ojo, acciones, `crear_skill`) están en `core/permissions.py:decide`, sin SDK ni Qt.
 
 El usuario elige el modo con el candado del compositor (`config.PERMISSION_MODES`):
 
@@ -785,6 +907,7 @@ nombrar el modelo, que puede cambiar a mitad del chat.
 | Código | repo (`~/.local/share/claude-panel`) |
 | Directorio de la sesión y su `CLAUDE.md` | `~/.local/state/claude-panel/session/` |
 | Historial (lo guarda Claude Code) | `~/.claude/projects/-home-<usuario>--local-state-claude-panel-session/` (macOS: `-Users-<usuario>-…`) |
+| `CODEX_HOME` de GPT (`config.toml` e hilos de Codex) | `~/.local/state/claude-panel/codex/` (`config.CODEX_HOME`; nunca `~/.codex`) |
 | Preferencias | `~/.config/claude-panel/prefs.json` (`skills_disabled`, `memory_enabled`, `provider`, `provider_model:<id>`…; nunca una key) |
 | Keys de los proveedores | el llavero del sistema (servicio `claude-panel`, una entrada por proveedor); nunca un archivo |
 | Último chat de la app (se reabre al arrancar) | `~/.local/state/claude-panel/last_session` (`config.LAST_SESSION_FILE`) |

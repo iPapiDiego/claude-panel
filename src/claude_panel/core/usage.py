@@ -51,6 +51,33 @@ def rate_limit_gauges(
     return out
 
 
+def codex_rate_limit_gauges(payload: dict, *, read: bool = False) -> dict[str, Gauge] | None:
+    """A full snapshot of the Codex bucket. None means the notification belongs to a different bucket."""
+    buckets = payload.get("rateLimitsByLimitId") if read else None
+    snapshot = payload.get("rateLimits")
+    if isinstance(buckets, dict):
+        if "codex" in buckets:
+            snapshot = buckets["codex"]
+        elif not isinstance(snapshot, dict) or snapshot.get("limitId") != "codex":
+            return {}
+    if not isinstance(snapshot, dict):
+        return {}
+    if snapshot.get("limitId") not in (None, "codex"):
+        return {} if read else None
+    keys = {300: FIVE_HOUR, 10080: SEVEN_DAY}
+    gauges = {}
+    for name in ("primary", "secondary"):
+        window = snapshot.get(name)
+        if not isinstance(window, dict):
+            continue
+        duration, percent = window.get("windowDurationMins"), window.get("usedPercent")
+        valid_duration = isinstance(duration, int) and duration in keys
+        valid_percent = isinstance(percent, int) and not isinstance(percent, bool) and 0 <= percent <= 100
+        if valid_duration and valid_percent:
+            gauges[keys[duration]] = Gauge(percent, reset_text(window.get("resetsAt")))
+    return gauges
+
+
 def read_cache(path: Path, newer_than: float = 0.0) -> dict[str, Gauge]:
     """Read the statusline cache file; {} if missing, old or broken."""
     try:

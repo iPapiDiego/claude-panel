@@ -97,13 +97,14 @@ def write_file_assets(directory: Path) -> dict[str, Path]:
     return {"chevron": chevron}
 
 
-LOGOS = "providers"  # assets/providers/<id>.svg: the original logos (lobe-icons, MIT; the marks are their owners')
+LOGOS = "providers"  # assets/providers/<id>.svg: the original logos (see assets/providers/README.md)
 
 
 def logo_path(provider_id: str | None) -> Path | None:
     """The SVG of this provider's logo, or None for Claude (its logo is `CLAUDE_LOGO`) or if the file is missing."""
     provider = providers.get(provider_id)
-    path = ROOT / "assets" / LOGOS / f"{provider.id}.svg"
+    name = "openai" if provider.engine == providers.CODEX_ENGINE else provider.id
+    path = ROOT / "assets" / LOGOS / f"{name}.svg"
     return path if not provider.native_models and path.is_file() else None
 
 
@@ -133,11 +134,15 @@ def _logo_icon(path: Path, size: int, ratio: int, text: str) -> QIcon:
 
 def provider_icon(provider_id: str | None, size: int = 18, text: str = TEXT) -> QIcon:
     """The icon of a provider (the picker of Ajustes and the history): the logo of Claude for both ways of using it; for
-    the rest, its original logo. The app itself shows the orb of Estrela, never one of these.
+    OpenAI, its Blossom for both ways of using it, and for the rest, its original logo. The app itself shows the orb
+    of Estrela.
 
     `text` is the colour for the parts of the logo that follow the text (the Z of GLM): the one of this app by default;
     the system tray passes the one of the system, which may be a light panel."""
     path = logo_path(provider_id)
     if path is None:
+        found = providers.find(provider_id)
+        if found is not None and found.engine == providers.CODEX_ENGINE:
+            return icon("info", MUTED, size)
         return QIcon(str(CLAUDE_LOGO))
     return _logo_icon(path, size, _ratio(), text)

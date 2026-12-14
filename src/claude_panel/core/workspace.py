@@ -151,7 +151,13 @@ def link_skills(
     return sorted(linked)
 
 
-def is_protected_session_path(path: str, session_dir: Path, cwd: str | None = None) -> bool:
+def is_protected_session_path(
+    path: str,
+    session_dir: Path,
+    cwd: str | None = None,
+    extra_roots: Iterable[str | Path] = (),
+    extra_names: Iterable[str] = (),
+) -> bool:
     """Whether writing this file would change what the CLI loads from the session as configuration.
 
     That is `SESSION/.claude/` (settings with hooks, agents, commands…) except `skills/`, and `SESSION/.mcp.json`
@@ -159,20 +165,32 @@ def is_protected_session_path(path: str, session_dir: Path, cwd: str | None = No
     session and from `cwd` (where the CLI's shell is); links are followed, and the case is ignored (macOS). A file in
     `skills/` with more than one hard link could be `settings.json` under another name (`realpath` cannot see it): it
     counts as protected. A path that cannot be read (a NUL, `~nobody`) is denied: the safe answer.
+
+    The GPT engine protects more (core/codex_bridge.py): `extra_roots`, folders whose whole content counts (its
+    CODEX_HOME), and `extra_names`, folder or file names protected wherever they are (`.codex`).
     """
     if not isinstance(path, str) or not path.strip():
         return False
     try:
-        return _is_protected(path, session_dir, cwd)
+        return _is_protected(path, session_dir, cwd, extra_roots, extra_names)
     except (ValueError, RuntimeError, OSError):
         return True
 
 
-def _is_protected(path: str, session_dir: Path, cwd: str | None) -> bool:
+def _is_protected(
+    path: str, session_dir: Path, cwd: str | None, extra_roots: Iterable[str | Path], extra_names: Iterable[str]
+) -> bool:
     raw = Path(path).expanduser()
     joined = [raw] if raw.is_absolute() else [Path(base) / raw for base in (session_dir, cwd) if base]
     found = [Path(f(p)) for p in joined for f in (os.path.abspath, os.path.realpath)]
     candidates = {str(c).lower(): c for c in found}
+    names = {name.lower() for name in extra_names}
+    if any(names.intersection(lowered.split(os.sep)) for lowered in candidates):
+        return True
+    for extra in extra_roots:
+        for folder in {os.path.abspath(extra).lower(), os.path.realpath(extra).lower()}:
+            if any(lowered == folder or lowered.startswith(folder + os.sep) for lowered in candidates):
+                return True
     for root in {Path(os.path.abspath(session_dir)), Path(os.path.realpath(session_dir))}:
         config_dir = str(root / ".claude").lower()
         skills_dir = str(root / ".claude" / "skills").lower()

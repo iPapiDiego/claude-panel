@@ -4,7 +4,7 @@ from pathlib import Path
 
 from claude_panel.theme import palette
 from claude_panel.theme.fonts import pt, ui_family
-from claude_panel.theme.palette import BG, BORDER, DISABLED, FIELD, RADIUS, TEXT
+from claude_panel.theme.palette import BG, BORDER, DISABLED, FIELD, MUTED, RADIUS, TEXT
 
 
 def stylesheet(chevron: Path) -> str:
@@ -62,6 +62,8 @@ QPushButton#deny {{ background: #3a3a37; color: {TEXT}; border: none; border-rad
     padding: 6px 16px; font-weight: 600; }}
 QPushButton#deny:hover {{ background: #47463f; }}
 QFrame#section {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 14px; }}
+QFrame#section QRadioButton {{ color: {TEXT}; }}
+QFrame#section QRadioButton:disabled {{ color: {MUTED}; }}
 QLabel#sectionTitle {{ font-size: {pt(12)}pt; font-weight: 600; }}
 QLabel#muted {{ color: #a3a199; font-size: {pt(9)}pt; }}
 QPushButton#secondary {{ background: #3a3a37; color: {TEXT}; border: none; border-radius: 9px;

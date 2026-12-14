@@ -4,20 +4,22 @@ import json
 import os
 import threading
 import time
+from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtGui import QColor, QFont, QPalette
+from PySide6.QtWidgets import QApplication, QFrame, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from claude_panel import config
 from claude_panel.core import chat_providers, providers
 from claude_panel.core.history import SessionEntry
 from claude_panel.core.key_check import KeyCheck
-from claude_panel.system import secrets
-from claude_panel.theme import fonts, style
+from claude_panel.system import codex_cli, secrets
+from claude_panel.system.codex_auth import ChatGPTAccount, ChatGPTStatus
+from claude_panel.theme import fonts, icons, palette, style
 from claude_panel.ui import window
 from claude_panel.ui.components import provider_section
 from claude_panel.ui.components.provider_section import ProviderSection
@@ -35,12 +37,19 @@ def section(qapp):
 
 
 def pick(section, provider_id):
-    section.radios[provider_id].click()
+    if provider_id in ("gpt", "gpt-api"):
+        combo = section.openai_access
+        combo.setCurrentIndex(combo.findData(provider_id))
+        section.radios["gpt"].click()
+    else:
+        section.radios[provider_id].click()
 
 
 # ------------------------------------------------------------ the section
 def test_the_list_shows_one_entry_per_provider_with_the_active_one_marked(section):
-    assert list(section.radios) == ["claude", "deepseek", "kimi", "glm", "minimax"]  # Claude's two ways: a selector
+    ids = ["claude", "gpt", "deepseek", "kimi", "glm", "minimax"]
+    assert section.radios["gpt"].text() == "OpenAI"
+    assert list(section.radios) == ids
     assert section.radios["claude"].text().endswith("activo") and not section.radios["deepseek"].text().endswith(
         "activo"
     )
@@ -57,6 +66,28 @@ def test_claude_is_used_by_subscription_or_by_key(section):
     assert section.selected() == "claude-api" and section.key_field.isVisibleTo(section)
     section.set_active("claude-api")
     assert section.radios["claude"].text().endswith("activo") and section.access.currentData() == "claude-api"
+
+
+def test_openai_keeps_its_exact_mode_and_only_changes_active_on_request(section):
+    selected = []
+    section.selected_changed.connect(selected.append)
+    pick(section, "gpt-api")
+    assert selected == ["gpt-api"] and section.active == "claude"
+    section.key_field.setText(KEY)
+    pick(section, "deepseek")
+    section.radios["gpt"].click()
+    assert selected == ["gpt-api", "deepseek", "gpt-api"] and section.key_field.text() == ""
+
+    section.set_active("gpt")
+    assert selected[-1] == "gpt-api" and len(selected) == 3
+    assert section.active == section.selected() == section.openai_access.currentData() == "gpt"
+    assert section.radios["gpt"].text() == "OpenAI  ·  activo"
+    assert section.chatgpt.isVisibleTo(section) and not section.key_field.isVisibleTo(section)
+
+    pick(section, "gpt-api")
+    assert selected[-1] == "gpt-api" and section.active == "gpt"
+    assert section.radios["gpt"].text() == "OpenAI  ·  activo"
+    assert not section.chatgpt.isVisibleTo(section) and section.key_field.isVisibleTo(section)
 
 
 @pytest.fixture
@@ -87,9 +118,118 @@ def where(section, widget):
     return widget.mapTo(section, widget.rect().topLeft()), widget.size()
 
 
-def test_the_claude_selector_is_on_the_row_of_its_radio_and_whole(styled):
+def scrollable_section(width, viewport_height):
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    body = QWidget()
+    scroll.setWidget(body)
+    layout = QVBoxLayout(body)
+    layout.setContentsMargins(0, 0, 0, 0)
+    section = ProviderSection("claude")
+    layout.addWidget(section)
+    layout.addStretch()
+
+    scroll.resize(width, viewport_height)
+    scroll.show()
+    QApplication.processEvents()
+    # Keep the content width when the vertical scrollbar takes space beside the viewport.
+    scrollbar_width = scroll.width() - scroll.viewport().width()
+    scroll.resize(width + scrollbar_width, viewport_height)
+    return scroll, section
+
+
+def assert_button_row(parent, *expected):
+    for _ in range(6):
+        QApplication.processEvents()
+    shown = [button for button in parent.findChildren(QPushButton) if button.isVisible()]
+    assert set(shown) == set(expected)
+    for button in shown:
+        # Offscreen styles may have no native layout margins, so also check the Qt setting that bypasses them.
+        assert button.testAttribute(Qt.WA_LayoutUsesWidgetRect), button.text()
+        assert parent.rect().contains(button.geometry()), button.text()
+    for first, second in combinations(shown, 2):
+        assert not first.geometry().intersects(second.geometry()), (first.text(), second.text())
+
+
+@pytest.mark.parametrize("provider_id", ["gpt-api", "deepseek"])
+@pytest.mark.parametrize(("viewport_height", "must_scroll"), [(180, True), (730, False)])
+def test_key_buttons_fit_when_wrapping_and_changing_state(styled, provider_id, viewport_height, must_scroll):
+    scroll, section = scrollable_section(250, viewport_height)
+    pick(section, provider_id)
+    assert_button_row(section.buttons_row, section.save)
+    assert section.width() == 250
+
+    section.set_key_state(provider_id, True)
+    assert_button_row(section.buttons_row, section.delete, section.use, section.save)
+    assert section.width() == 250
+    assert section.save.y() > section.delete.geometry().bottom()
+    if must_scroll:
+        assert section.height() > scroll.viewport().height()
+        assert scroll.verticalScrollBar().maximum() > 0
+        assert scroll.widget().rect().contains(section.geometry())
+
+    section.set_busy(True)
+    assert_button_row(section.buttons_row, section.delete, section.use, section.save)
+    section.set_busy(False)
+    section.set_active(provider_id)
+    assert_button_row(section.buttons_row, section.delete, section.save)
+
+    pick(section, "claude")
+    assert_button_row(section.buttons_row, section.use)
+    scroll.close()
+
+
+def test_chatgpt_buttons_fit_when_changing_account_state(styled):
+    scroll, section = scrollable_section(398, 730)
+    pick(section, "gpt")
+    assert_button_row(section.buttons_row, section.use)
+
+    section.set_active("gpt")
+    assert_button_row(section.buttons_row)
+    controls = section.chatgpt
+    row = controls.buttons["login"].parentWidget()
+    for phase, action, account in (
+        ("signed_out", "login", None),
+        ("signing_in", "cancel", None),
+        ("signed_in", "logout", ChatGPTAccount(email="test@example.invalid", plan="Plus")),
+        ("signed_out", "login", None),
+    ):
+        controls.show_status(ChatGPTStatus(phase, account))
+        assert_button_row(row, controls.buttons[action])
+    scroll.close()
+
+
+def test_the_provider_radios_stay_readable_with_a_light_system_palette(qapp, styled):
+    original = qapp.palette()
+    light = QPalette(QColor("white"))
+    for role in (QPalette.WindowText, QPalette.ButtonText):
+        light.setColor(role, QColor("black"))
+    qapp.setPalette(light)
+    section = shown_section(380)
+    try:
+        assert section.radios["claude"].isChecked() and section.radios["claude"].text().endswith("activo")
+        for radio in section.radios.values():
+            color = radio.palette().color(QPalette.Active, radio.foregroundRole())
+            assert color == QColor(palette.TEXT)
+        section.set_busy(True)
+        for radio in section.radios.values():
+            color = radio.palette().color(QPalette.Disabled, radio.foregroundRole()).name()
+            assert color == palette.MUTED
+            assert palette.contrast(color, palette.FIELD) >= 4.5
+        assert section.radios["claude"].isChecked()
+    finally:
+        section.close()
+        qapp.setPalette(original)
+
+
+@pytest.mark.parametrize(("provider_id", "attribute"), [("claude", "access"), ("gpt", "openai_access")])
+def test_the_access_selector_is_on_the_row_of_its_radio_and_whole(styled, provider_id, attribute):
     section = shown_section(380)  # the width of the section in the window (420 px)
-    radio, access = section.radios["claude"], section.access
+    section.set_active(provider_id)
+    QApplication.processEvents()
+    radio, access = section.radios[provider_id], getattr(section, attribute)
     (radio_pos, radio_size), (access_pos, access_size) = where(section, radio), where(section, access)
     assert access_pos.x() >= radio_pos.x() + radio_size.width()  # to its right...
     radio_middle, access_middle = radio_pos.y() + radio_size.height() / 2, access_pos.y() + access_size.height() / 2
@@ -120,9 +260,12 @@ def test_the_claude_selector_paints_its_text_whole_whatever_the_fraction_of_a_pi
     section.close()
 
 
-def test_the_claude_selector_goes_under_the_text_of_its_radio_when_it_does_not_fit(styled):
-    section = shown_section(300)  # too narrow for «Claude · activo» and the selector side by side
-    radio, access = section.radios["claude"], section.access
+@pytest.mark.parametrize(("provider_id", "attribute"), [("claude", "access"), ("gpt", "openai_access")])
+def test_the_access_selector_goes_under_the_text_of_its_radio_when_it_does_not_fit(styled, provider_id, attribute):
+    section = shown_section(300)
+    section.set_active(provider_id)
+    QApplication.processEvents()
+    radio, access = section.radios[provider_id], getattr(section, attribute)
     (radio_pos, radio_size), (access_pos, access_size) = where(section, radio), where(section, access)
     assert access_pos.y() >= radio_pos.y() + radio_size.height()  # the next line
     assert access_pos.x() == radio_pos.x() + section._text_indent(radio)  # at the level of the text of the radio
@@ -257,6 +400,7 @@ class FakeStore:
 @pytest.fixture
 def flow(section):
     store, activated, checks, asked = FakeStore(), [], [], []
+    looks = []  # the thread of each look for Codex
 
     def check(provider, key):
         checks.append((provider.id, key))
@@ -266,9 +410,16 @@ def flow(section):
         asked.append(provider.id)
         return f.accept
 
-    f = ProviderFlow(section, activated.append, check=check, store=store, confirm=confirm)
+    def codex_problem():
+        looks.append(threading.current_thread())
+        if f.codex_gate is not None:
+            f.codex_gate.wait(5)
+        return f.codex
+
+    f = ProviderFlow(section, activated.append, check=check, store=store, confirm=confirm, codex_problem=codex_problem)
     f.result, f.accept = KeyCheck(True, "La key funciona con DeepSeek."), True
     f.store, f.activated, f.checks, f.asked = store, activated, checks, asked
+    f.codex, f.codex_gate, f.looks = "", None, looks  # «»: Codex is there and it is new enough
     return f
 
 
@@ -382,7 +533,7 @@ def test_any_failure_of_the_keychain_is_a_message_not_a_crash(flow):
         raise RuntimeError("D-Bus is gone " + KEY)
 
     flow.store.get_key = broken
-    flow.refresh("deepseek")
+    pick(flow.section, "deepseek")
     assert wait_for(lambda: "llavero" in flow.section.message.text())
     assert KEY not in flow.section.message.text()
 
@@ -432,9 +583,11 @@ def test_a_result_never_activates_a_provider_other_than_the_selected_one(flow):
 
 def test_the_providers_cannot_be_picked_while_a_key_is_tested(section):
     section.set_busy(True)
-    assert not any(radio.isEnabled() for radio in section.radios.values()) and not section.access.isEnabled()
+    assert not any(radio.isEnabled() for radio in section.radios.values())
+    assert not section.access.isEnabled() and not section.openai_access.isEnabled()
     section.set_busy(False)
-    assert all(radio.isEnabled() for radio in section.radios.values()) and section.access.isEnabled()
+    assert all(radio.isEnabled() for radio in section.radios.values())
+    assert section.access.isEnabled() and section.openai_access.isEnabled()
 
 
 def test_using_a_provider_without_a_key_says_so(flow):
@@ -466,6 +619,159 @@ def test_the_key_state_is_asked_to_the_keychain_for_the_shown_provider(flow):
 def test_the_subscription_does_not_touch_the_keychain(flow):
     flow.refresh("claude")
     assert flow.store.threads == []  # no KWallet/Keychain call for a subscription
+
+
+# ------------------------------------------------------------ GPT needs Codex
+MISSING = codex_cli.MISSING_MESSAGE
+OLD = codex_cli.outdated_message("0.100.0", Path("/usr/local/bin/codex"))
+
+
+def recheck_shown(flow):
+    return flow.section.recheck.isVisibleTo(flow.section)
+
+
+@pytest.mark.parametrize("problem", [MISSING, OLD])
+def test_chatgpt_checks_codex_before_activation_without_accessing_the_api_key(flow, problem):
+    flow.codex = problem
+    pick(flow.section, "gpt")
+    assert "ChatGPT" in flow.section.info.text()
+    assert not flow.section.key_field.isVisibleTo(flow.section)
+    assert not flow.section.chatgpt.isVisibleTo(flow.section)
+    flow.section.use.click()
+    assert wait_for(lambda: recheck_shown(flow))
+    assert problem in flow.section.message.text() and not flow.activated
+    flow.codex = ""
+    flow.section.recheck.click()
+    assert wait_for(lambda: flow.activated == ["gpt"])
+    assert flow.asked == ["gpt"] and not flow.store.threads
+    assert flow.looks and all(thread is not threading.main_thread() for thread in flow.looks)
+
+
+@pytest.mark.parametrize("problem", [MISSING, OLD])
+def test_without_a_good_codex_the_key_is_kept_but_gpt_is_not_activated(flow, problem):
+    flow.codex = problem
+    type_key(flow, "gpt-api")
+    assert wait_for(lambda: recheck_shown(flow))
+    assert flow.store.keys == {"gpt-api": KEY}  # it worked: it is not typed again
+    assert flow.activated == [] and flow.asked == []  # not even the dialog
+    assert problem in flow.section.message.text() and "npm install -g @openai/codex" in flow.section.message.text()
+    assert flow.section.recheck.text() == "Volver a comprobar"
+    assert not flow.section.use.isVisibleTo(flow.section)  # one button for one thing
+    assert not flow.section.busy and flow.section.key_field.text() == ""
+
+
+@pytest.mark.parametrize("problem", [MISSING, OLD])
+def test_using_a_saved_key_of_gpt_looks_for_codex_first(flow, problem):
+    flow.store.keys["gpt-api"] = KEY
+    flow.codex = problem
+    pick(flow.section, "gpt-api")
+    flow.section.activate_requested.emit("gpt-api")
+    assert wait_for(lambda: recheck_shown(flow))
+    assert flow.activated == [] and flow.asked == [] and problem in flow.section.message.text()
+
+
+def test_after_installing_codex_checking_again_activates_gpt(flow):
+    flow.store.keys["gpt-api"] = KEY
+    flow.codex = MISSING
+    pick(flow.section, "gpt-api")
+    flow.section.activate_requested.emit("gpt-api")
+    assert wait_for(lambda: recheck_shown(flow))
+    flow.codex = ""  # installed
+    flow.section.recheck.click()
+    assert wait_for(lambda: flow.activated == ["gpt-api"])
+    assert flow.asked == ["gpt-api"] and not recheck_shown(flow) and flow.section.message.text() == ""
+
+
+def test_a_good_codex_lets_a_new_key_of_gpt_activate(flow):
+    type_key(flow, "gpt-api")
+    assert wait_for(lambda: flow.activated == ["gpt-api"])
+    assert not recheck_shown(flow)
+
+
+def test_codex_is_looked_for_off_the_ui_thread_and_only_for_gpt(flow):
+    flow.store.keys.update({"gpt-api": KEY, "deepseek": KEY})
+    pick(flow.section, "deepseek")
+    flow.section.activate_requested.emit("deepseek")
+    assert wait_for(lambda: flow.activated == ["deepseek"])
+    type_key(flow, "kimi")
+    assert wait_for(lambda: flow.activated == ["deepseek", "kimi"])
+    assert flow.looks == []
+    pick(flow.section, "gpt-api")
+    flow.section.activate_requested.emit("gpt-api")
+    assert wait_for(lambda: "gpt-api" in flow.activated)
+    assert flow.looks and all(thread is not threading.main_thread() for thread in flow.looks)
+
+
+def test_a_slow_look_for_codex_blocks_nothing_and_cannot_be_started_twice(flow):
+    flow.store.keys["gpt-api"] = KEY
+    flow.codex_gate = threading.Event()
+    pick(flow.section, "gpt-api")
+    flow.section.activate_requested.emit("gpt-api")
+    assert flow.section.busy and "Comprobando" in flow.section.message.text()
+    assert not flow.section.use.isEnabled() and not flow.section.radios["kimi"].isEnabled()
+    assert flow.activated == []
+    flow.codex_gate.set()
+    assert wait_for(lambda: flow.activated == ["gpt-api"]) and not flow.section.busy
+
+
+@pytest.mark.parametrize(("asked_id", "next_id"), [("gpt", "gpt-api"), ("gpt-api", "gpt")])
+def test_a_late_codex_error_stays_out_of_the_other_openai_mode(flow, asked_id, next_id):
+    section = flow.section
+    flow.codex = MISSING
+    flow.store.keys["gpt-api"] = KEY
+    flow.codex_gate = threading.Event()
+    pick(section, asked_id)
+    section.activate_requested.emit(asked_id)
+    try:
+        assert section.busy and not section.openai_access.isEnabled()
+        section.set_active(next_id)
+        assert section.selected() == next_id
+    finally:
+        flow.codex_gate.set()
+    assert wait_for(lambda: not section.busy)
+    assert section.openai_access.isEnabled()
+    assert not recheck_shown(flow) and section.message.text() == ""
+    assert flow.activated == [] and flow.asked == []
+
+
+def test_a_look_for_codex_that_blows_up_does_not_leave_the_section_waiting(flow, monkeypatch):
+    flow.store.keys["gpt-api"] = KEY
+
+    def broken():
+        raise OSError("disco")
+
+    monkeypatch.setattr(flow, "_codex_problem", broken)
+    pick(flow.section, "gpt-api")
+    flow.section.activate_requested.emit("gpt-api")
+    assert wait_for(lambda: "No pude comprobar Codex" in flow.section.message.text())
+    assert not flow.section.busy and flow.activated == []
+
+
+def test_picking_another_provider_hides_checking_again(flow):
+    flow.store.keys["gpt-api"] = KEY
+    flow.codex = MISSING
+    pick(flow.section, "gpt-api")
+    flow.section.activate_requested.emit("gpt-api")
+    assert wait_for(lambda: recheck_shown(flow))
+    pick(flow.section, "deepseek")
+    assert not recheck_shown(flow) and flow.section.message.text() == ""
+
+
+def test_both_openai_modes_share_the_blossom_logo_and_keep_the_fallback(section, monkeypatch, tmp_path):
+    def picture(icon):
+        return icon.pixmap(16, 16).toImage()
+
+    path = icons.logo_path("gpt")
+    assert path is not None and path.name == "openai.svg"
+    assert icons.logo_path("gpt-api") == path
+    assert icons.logo_svg(path, "#000000") == path.read_bytes()
+    assert picture(section.radios["gpt"].icon()) == picture(icons.provider_icon("gpt-api", 16))
+    assert picture(section.radios["gpt"].icon()) != picture(section.radios["claude"].icon())
+
+    monkeypatch.setattr(icons, "ROOT", tmp_path)
+    for provider_id in ("gpt", "gpt-api"):
+        assert icons.logo_path(provider_id) is None
+        assert picture(icons.provider_icon(provider_id, 16)) == picture(icons.icon("info", palette.MUTED, 16))
 
 
 # ------------------------------------------------------------ the window

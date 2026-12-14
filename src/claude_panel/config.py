@@ -45,6 +45,8 @@ CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")
 # Working directory of the Claude session. Lives outside the repo so the
 # assistant does not load the developer CLAUDE.md of this project.
 SESSION_DIR = STATE_DIR / "session"
+# CODEX_HOME of the GPT engine (config.toml, chats): the app's own, never the user's ~/.codex.
+CODEX_HOME = STATE_DIR / "codex"
 LAST_SESSION_FILE = STATE_DIR / "last_session"  # last chat of this app, reopened on start
 CHAT_PROVIDERS_FILE = STATE_DIR / "chat_providers.json"  # which provider each chat of this app was with
 PREFS_FILE = CONFIG_DIR / "prefs.json"

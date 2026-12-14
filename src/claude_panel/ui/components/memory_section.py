@@ -102,12 +102,20 @@ class MemorySection(QFrame):
         self.texts: dict[str, str] = {}
         self.set_facts([])
 
-    def set_provider_name(self, name: str) -> None:
-        """Whoever reads the chats is the provider in use: its name, and the data goes to it."""
-        self._intro.setText(
-            f"Al terminar un chat, {name} lee solo lo que tú escribiste y apunta a qué te dedicas, qué "
-            "programas usas y tu rutina. Nunca guarda contraseñas ni claves. Apágala y deja de aprender."
-        )
+    def set_provider_name(self, name: str, reviews: bool = True) -> None:
+        """Whoever reads the chats is the provider in use: its name, and the data goes to it. `reviews`: False for
+        one whose chats are not read yet (GPT), which still gets what is already known."""
+        if reviews:
+            text = (
+                f"Al terminar un chat, {name} lee solo lo que tú escribiste y apunta a qué te dedicas, qué "
+                "programas usas y tu rutina. Nunca guarda contraseñas ni claves. Apágala y deja de aprender."
+            )
+        else:
+            text = (
+                f"Los chats de {name} todavía no se revisan: no se aprende nada de ellos. Lo que ya se sabe de ti "
+                "sí se le envía. Apágala y no se envía."
+            )
+        self._intro.setText(text)
 
     @staticmethod
     def _muted(text: str) -> QLabel:

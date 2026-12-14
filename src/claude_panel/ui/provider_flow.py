@@ -7,6 +7,8 @@ The window owns the chat and does the switch (`activate`); this only walks the u
   «Usar este proveedor»: the keychain is asked whether the key is there, the same dialog is shown again (a provider with
   a key is never activated without it) and, if the user accepts, the provider is activated.
   «Borrar key»: it leaves the keychain; if that provider was the active one the window goes back to Claude.
+GPT also needs the Codex CLI the user installs (system/codex_cli.py): without it, or with an old one, it is not
+activated and «Volver a comprobar» looks again.
 EVERY call to the keychain runs in a thread: a locked KWallet can wait for the user for as long as it wants and the
 window must not freeze. The key typed travels no further than the thread that tests and saves it; the chat never
 gets it (the CLI asks the keychain itself through the key helper: claude_panel/keyhelper.py).
@@ -21,6 +23,13 @@ from claude_panel.core import providers
 from claude_panel.system import secrets
 from claude_panel.ui.components import limitations_dialog
 from claude_panel.ui.components.provider_section import ProviderSection
+
+
+def _codex_problem() -> str:
+    """system/codex_cli.py is only imported when GPT is going to be used: not at the start of the app."""
+    from claude_panel.system import codex_cli
+
+    return codex_cli.problem()
 
 
 def _check_key(provider: providers.Provider, key: str):
@@ -41,6 +50,7 @@ class ProviderFlow(QObject):
         check: Callable = _check_key,
         store=secrets,
         confirm: Callable = limitations_dialog.confirm,
+        codex_problem: Callable[[], str] = _codex_problem,
         parent: QObject | None = None,
     ):
         super().__init__(parent)
@@ -49,6 +59,7 @@ class ProviderFlow(QObject):
         self._check = check
         self._store = store
         self._confirm = confirm  # (provider, parent widget) -> True if the user accepts
+        self._codex_problem = codex_problem  # () -> why GPT cannot run here, or «»; it blocks
         self._attempt = 0  # the result of an older attempt is ignored
         self._looking = False  # one look at the keychain at a time (a locked one must not pile threads)
         self._next_look: providers.Provider | None = None  # the last provider asked while that one was running
@@ -103,13 +114,23 @@ class ProviderFlow(QObject):
         self.section.set_keychain(available)
         if has_key is not None:
             self.section.set_key_state(provider_id, has_key)
-        if problem:
+        if problem and provider_id == self.section.selected():
             self.section.show_message(problem, ok=False)
         uses_key = providers.get(provider_id).uses_key
         self.key_known.emit(provider_id, has_key if uses_key else True, problem)
         pending, self._next_look = self._next_look, None
         if pending is not None and pending.id != provider_id:  # the user moved on while it was answering
             self._start_look(pending)
+
+    def _engine_problem(self, provider: providers.Provider) -> str:
+        """Why the program that runs this provider is not usable, or «»; in a thread (asking Codex its version
+        starts Node)."""
+        if provider.engine != providers.CODEX_ENGINE:
+            return ""
+        try:
+            return self._codex_problem()
+        except Exception:  # noqa: BLE001 - whatever happens, the section must stop waiting
+            return "No pude comprobar Codex."
 
     # ------------------------------------------------------------ the steps
     def _save(self, provider_id: str, key: str) -> None:
@@ -134,27 +155,37 @@ class ProviderFlow(QObject):
                     error = str(problem)
                 except Exception:  # noqa: BLE001
                     error = secrets.NO_KEYCHAIN
-            return attempt, provider_id, result, error
+            missing = self._engine_problem(provider) if result.ok and not error else ""
+            return attempt, provider_id, result, error, missing
 
         self._background(work, self._saved)
 
     def _saved(self, outcome: tuple) -> None:
-        attempt, provider_id, result, error = outcome
+        attempt, provider_id, result, error, missing = outcome
         if attempt != self._attempt:
             return
         self.section.set_busy(False)
+        provider = providers.get(provider_id)
+        selected = provider_id == self.section.selected()
+        if provider.engine == providers.CODEX_ENGINE and not selected:
+            if result.ok and not error:
+                self.section.set_key_state(provider_id, True)
+                self.key_known.emit(provider_id, True, "")
+            return
         if not result.ok:
             self.section.show_message(result.message, ok=False)
             return
         if error:  # no keychain: the key is NOT kept anywhere
             self.section.show_message(error, ok=False)
             return
-        provider = providers.get(provider_id)
         self.section.clear_key_field()
         self.section.set_key_state(provider_id, True)
         self.key_known.emit(provider_id, True, "")
-        if provider_id != self.section.selected():  # the user moved on: a result never switches to another provider
+        if not selected:  # the user moved on: a result never switches to another provider
             self.section.show_message(f"Key de {provider.name} guardada en el llavero. No se activó.", ok=None)
+            return
+        if missing:
+            self.section.show_message(f"Key guardada en el llavero. {missing}", ok=False, retry=True)
             return
         if not self._confirm(provider, self.section.window()):
             # The key stays in the keychain (nothing is deleted); «Usar» shows these limits again before activating.
@@ -166,13 +197,40 @@ class ProviderFlow(QObject):
     def _use(self, provider_id: str) -> None:
         provider = providers.get(provider_id)
         if not provider.uses_key:
-            self._activate(provider_id)
+            if not provider.chatgpt_login:
+                self._activate(provider_id)
+            elif not self.section.busy:
+                self.section.set_busy(True)
+                self.section.show_message("Comprobando Codex…")
+                self._background(lambda: self._engine_problem(provider), self._used_chatgpt)
             return
-        self._background(lambda: self._look(provider), self._used)
+        if provider.engine == providers.CODEX_ENGINE:
+            if self.section.busy:
+                return
+            self.section.set_busy(True)
+            self.section.show_message("Comprobando Codex…")
+        self._background(lambda: (self._look(provider), self._engine_problem(provider)), self._used)
 
-    def _used(self, result: tuple) -> None:
-        provider_id, available, has_key, problem = result
+    def _used_chatgpt(self, missing: str) -> None:
+        self.section.set_busy(False)
+        if self.section.selected() != providers.GPT.id:
+            return
+        self.section.show_message("")
+        if missing:
+            self.section.show_message(missing, ok=False, retry=True)
+        elif self._confirm(providers.GPT, self.section.window()):
+            self._activate(providers.GPT.id)
+        else:
+            self.section.show_message("GPT (ChatGPT) no se activó.")
+
+    def _used(self, outcome: tuple) -> None:
+        (provider_id, available, has_key, problem), missing = outcome
         provider = providers.get(provider_id)
+        if provider.engine == providers.CODEX_ENGINE:
+            self.section.set_busy(False)
+            if provider_id != self.section.selected():
+                return
+            self.section.show_message("")
         if problem or not available:
             self.section.set_keychain(available)
             self.section.show_message(problem or secrets.NO_KEYCHAIN, ok=False)
@@ -181,6 +239,8 @@ class ProviderFlow(QObject):
             self.section.show_message(f"Falta la key de {provider.name}.", ok=False)
         elif provider_id != self.section.selected():  # the user picked another one while the keychain answered
             return
+        elif missing:
+            self.section.show_message(missing, ok=False, retry=True)
         elif self._confirm(provider, self.section.window()):  # never activated without seeing what it does not do
             self._activate(provider_id)
         else:
@@ -200,11 +260,14 @@ class ProviderFlow(QObject):
 
     def _deleted(self, outcome: tuple) -> None:
         provider_id, error = outcome
+        show_result = provider_id != providers.GPT_API.id or provider_id == self.section.selected()
         if error:
-            self.section.show_message(error, ok=False)
+            if show_result:
+                self.section.show_message(error, ok=False)
             return
         self.section.set_key_state(provider_id, False)
-        self.section.show_message("Key borrada del llavero.", ok=True)
+        if show_result:
+            self.section.show_message("Key borrada del llavero.", ok=True)
         self.key_known.emit(provider_id, False, "")
         if self.section.active == provider_id:  # nothing to talk with: back to the subscription
             self._activate(providers.CLAUDE.id)
