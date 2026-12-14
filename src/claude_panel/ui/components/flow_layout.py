@@ -1,7 +1,7 @@
 """A layout that puts its widgets in rows and wraps to the next row when they do not fit (the buttons of a card)."""
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
-from PySide6.QtWidgets import QLayout
+from PySide6.QtWidgets import QLayout, QPushButton
 
 
 class FlowLayout(QLayout):
@@ -20,6 +20,10 @@ class FlowLayout(QLayout):
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item) -> None:
+        widget = item.widget()
+        if isinstance(widget, QPushButton):
+            # Native style margins can make the layout item shorter than the button it places.
+            widget.setAttribute(Qt.WA_LayoutUsesWidgetRect)
         self._items.append(item)
 
     def count(self) -> int:
