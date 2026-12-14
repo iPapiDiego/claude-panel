@@ -26,7 +26,10 @@
    - Parchea las llamadas a `system/macos.py`: en Linux no existe Objective-C.
    - Lo que necesite el sistema de verdad: `@pytest.mark.skipif(sys.platform != "darwin", …)`.
 4. Sin esperas fijas: `wait_for` (espera una condición) y `settle` (para comprobar que algo *no* pasa),
-   con los plazos como constantes del módulo que la prueba acorta. Lo que ejecute instaladores de
+   con los plazos como constantes del módulo que la prueba acorta. Si mira que un temporizador corto
+   **aún no** ha disparado, que controle ella cuándo corre (`setInterval(60_000)` y `start(0)`): en el CI
+   de macOS una pasada de eventos puede tardar más que el temporizador. `CLAUDE_PANEL_SLOW_TESTS=1`
+   lo reproduce aquí (`scripts/ci-local.sh` lo corre). Lo que ejecute instaladores de
    verdad lleva `@pytest.mark.slow`.
 5. **Pruébalo en los dos sistemas.** CI corre las pruebas en Linux y en macOS, pero no ve la ventana: en
    macOS vuelve a correr `scripts/install.sh`; en Fedora reinicia la app. Si solo pudiste probar uno,

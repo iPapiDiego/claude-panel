@@ -16,8 +16,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # ------------------------------------------------------------ nothing of whoever runs the tests
 # Set here, before anything imports claude_panel: config computes its folders and CLAUDE_BIN at import time, so a
 # fixture is too late (`pytest -m ""` was starting the real CLI in the real session). tests/test_sandbox.py watches it.
-REAL_HOME = os.environ.get("HOME", "")
-REAL_CLAUDE = shutil.which("claude")  # only for the tests of the `real_cli` fixture
+# With pytest-xdist each worker starts with the environment of the process that already ran this file (the sandbox
+# HOME, the fake CLI first in the PATH): the first one leaves the real ones in variables for the rest.
+REAL_HOME = os.environ.setdefault("CLAUDE_PANEL_TEST_REAL_HOME", os.environ.get("HOME", ""))
+# only for the tests of the `real_cli` fixture
+REAL_CLAUDE = os.environ.setdefault("CLAUDE_PANEL_TEST_REAL_CLAUDE", shutil.which("claude") or "") or None
+if "PYTEST_XDIST_WORKER" in os.environ:
+    # A worker ends on its own once it has handed its results back; this leaves before Python tears Qt down (see
+    # «a clean exit», below). Registered before any other exit function so it runs after all of them.
+    atexit.register(os._exit, 0)
 SANDBOX = Path(tempfile.mkdtemp(prefix="claude-panel-tests-"))
 atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
 for _variable, _folder in (
@@ -244,14 +251,24 @@ def stop_bridge(b) -> None:
     tools_server.set_vision(None)
 
 
+# What an event posted by another one (a queued signal of a thread, a 0 ms timer) needs to arrive.
+MIN_PASSES = 5
+
+
 def wait_for(condition, seconds=5.0):
-    """Run Qt's events until `condition` holds (or the time runs out); returns its last value."""
+    """Run Qt's events until `condition` holds (or the time runs out); returns its last value.
+
+    Never fewer than MIN_PASSES passes of the events, even with the time gone: on a loaded machine one pass can
+    take longer than a short wait, and the caller would look before anything had a chance to happen.
+    """
     from PySide6.QtCore import QCoreApplication
 
     end = time.monotonic() + seconds
-    while not condition() and time.monotonic() < end:
+    passes = 0
+    while not condition() and (passes < MIN_PASSES or time.monotonic() < end):
         QCoreApplication.processEvents()
         time.sleep(0.002)
+        passes += 1
     return condition()
 
 
@@ -260,10 +277,43 @@ def settle(seconds=0.05):
     wait_for(lambda: False, seconds)
 
 
+# ------------------------------------------------------------ a slow machine, here
+# CLAUDE_PANEL_SLOW_TESTS=1: every pass of the events takes longer than the short timers and waits of the tests, as
+# on GitHub's macOS runners. A test that counts on looking before a timer fires fails here too. scripts/ci-local.sh
+# runs the UI tests (the «ui» marker: those that use the application) once more like this.
+SLOW_PAUSE_S = 0.03  # before and after: a pass takes longer than a 20 ms timer and than the 50 ms of settle()
+
+
+def slow_machine() -> None:
+    from PySide6.QtCore import QCoreApplication
+
+    real = QCoreApplication.processEvents
+
+    def slow(*args):
+        time.sleep(SLOW_PAUSE_S)
+        real(*args)
+        time.sleep(SLOW_PAUSE_S)
+
+    QCoreApplication.processEvents = staticmethod(slow)
+
+
+def pytest_configure(config):
+    if os.environ.get("CLAUDE_PANEL_SLOW_TESTS") == "1":
+        slow_machine()
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if "qapp" in getattr(item, "fixturenames", ()):
+            item.add_marker("ui")
+
+
 # ------------------------------------------------------------ a clean exit
 # PySide6 can crash while the interpreter tears Qt down at exit (a segfault after all tests passed: exit code 139 on
 # macOS and Ubuntu CI, a core dump with Python 3.15 that KDE reports as a crash). So the run ends here: close what is
 # open, delete the QApplication before the garbage collector does it in any order, and leave with pytest's exit code.
+# A pytest-xdist worker closes Qt the same way, but still has to hand its results back before it leaves (the exit
+# function registered at the top of this file).
 _exit_status = [0]
 
 
@@ -296,9 +346,11 @@ def _close_qt() -> None:
 @pytest.hookimpl(trylast=True)
 def pytest_unconfigure(config):
     """The very last hook, after the summary: close Qt cleanly and leave with the real exit code (1 on a failure)."""
-    if os.environ.get("PYTEST_KEEP_PYTHON_EXIT") or hasattr(config, "workerinput"):  # opt out; xdist workers
+    if os.environ.get("PYTEST_KEEP_PYTHON_EXIT"):  # opt out
         return
     _close_qt()
+    if hasattr(config, "workerinput"):  # an xdist worker
+        return
     atexit._run_exitfuncs()  # os._exit skips them (the folder of fake programs is deleted by one)
     sys.stdout.flush()
     sys.stderr.flush()

@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to the branch (or to the pull request) cancels the run of the one before.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -45,11 +50,12 @@ jobs:
         # On macOS PySide6 is a dependency in pyproject.toml.
         run: |
           uv venv --managed-python  # as the installer: a framework Python is another app
-          uv pip install -e . pytest pytest-timeout
+          uv pip install -e . pytest pytest-timeout pytest-xdist
       - name: PySide6 (from the system on Fedora, from PyPI here)
         if: runner.os == 'Linux'
         run: uv pip install pyside6
       # -m "": also the slow tests, which the everyday run skips
-      # -v names each test before it runs; if one hangs (macOS did) the log says which, and pytest-timeout
-      # (120 s per test, pyproject.toml) fails it with the stacks of every thread instead of holding the job.
-      - run: uv run --no-sync pytest -m "" -v
+      # -n auto: one process per core (pytest-xdist). -v names each test as it ends; if one hangs (macOS did), its
+      # stacks are printed at 90 s and pytest-timeout kills its worker at 120 s (pyproject.toml): the report says
+      # which test it was, instead of holding the job.
+      - run: uv run --no-sync pytest -m "" -v -n auto

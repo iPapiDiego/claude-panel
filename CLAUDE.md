@@ -23,7 +23,9 @@ venv/bin/ruff check src tests scripts  # lint
 venv/bin/ruff format src tests scripts # formato
 venv/bin/pytest -q                     # pruebas rápidas (sin interfaz, offscreen)
 venv/bin/pytest -q -m ""               # todas, también las lentas (instaladores, hooks, self-test); es lo que corre CI
-scripts/ci-local.sh                    # como CI aquí: venv temporal (Python 3.13 + PySide6 de PyPI) y pytest -m "" con el DejaVu de tests/fonts; se corre antes de pedir un commit que toque la UI
+venv/bin/pytest -q -m "" -n auto       # lo mismo repartido entre los núcleos (pytest-xdist), mucho más rápido
+CLAUDE_PANEL_SLOW_TESTS=1 venv/bin/pytest -q -m ui -n auto   # las de interfaz como en una máquina lenta (el CI de macOS)
+scripts/ci-local.sh                    # como CI aquí: venv temporal (Python 3.13 + PySide6 de PyPI), pytest -m "" -n auto con el DejaVu de tests/fonts y las de interfaz otra vez en modo lento; se corre antes de pedir un commit que toque la UI
 scripts/build-dmg.sh                   # solo macOS (arm64): dist/claude-panel-X.Y.Z-arm64.dmg y .sha256
 scripts/make-signing-cert.sh           # solo macOS, una vez: certificado de firma para que los permisos sobrevivan a las actualizaciones
 
@@ -34,14 +36,19 @@ kill "$(cat "$XDG_RUNTIME_DIR/claude-panel.pid")"; scripts/toggle.sh   # reinici
 cat "$XDG_RUNTIME_DIR/claude-panel.log"            # salida y errores de la app
 ```
 
-Venv: `uv venv --system-site-packages venv`, luego `uv pip install -e . ruff pytest pytest-timeout`.
+Venv: `uv venv --system-site-packages venv`, luego `uv pip install -e . ruff pytest pytest-timeout pytest-xdist`.
 PySide6 viene de Fedora (`python3-pyside6`), no del venv.
+
+**Pruebas y tiempo:** ninguna prueba puede depender de lo rápida que sea la máquina. Si comprueba que un temporizador corto
+**aún no** ha disparado, que controle ella cuándo corre (`timer.setInterval(60_000)` y `timer.start(0)`); para esperar, `wait_for`
+o `settle` de `tests/conftest.py` (dan al menos `MIN_PASSES` pasadas de eventos aunque el plazo haya vencido).
+`CLAUDE_PANEL_SLOW_TESTS=1` mete una pausa en cada pasada de eventos y enseña aquí lo que fallaría en el CI.
 
 En macOS:
 
 ```bash
 scripts/install.sh                     # crea el venv (PySide6 de pip) y el .app; repetirlo actualiza
-uv pip install --python venv/bin/python ruff pytest pytest-timeout
+uv pip install --python venv/bin/python ruff pytest pytest-timeout pytest-xdist
 pkill -f 'Estrela.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Estrela.app"   # reiniciar
 cat ~/Library/Logs/claude-panel.log    # solo si la abrió el arranque automático; si no, ciérrala
 venv/bin/python -m claude_panel        # y lánzala desde la terminal para ver los errores

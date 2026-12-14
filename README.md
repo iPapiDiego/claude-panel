@@ -348,9 +348,9 @@ Más detalle en [`docs/`](docs/); cómo sacar una versión: [`docs/publicar-vers
 ## Desarrollo
 
 ```bash
-uv pip install --python venv/bin/python -e . ruff pytest pytest-timeout
+uv pip install --python venv/bin/python -e . ruff pytest pytest-timeout pytest-xdist
 venv/bin/ruff check src tests scripts && venv/bin/pytest -q    # rápidas
-venv/bin/pytest -q -m ""                                       # todas, como en CI (Linux y macOS)
+venv/bin/pytest -q -m "" -n auto                               # todas, como en CI (Linux y macOS), en paralelo
 scripts/build-dmg.sh                                           # solo macOS: dist/claude-panel-X.Y.Z-arm64.dmg
 venv/bin/python scripts/make-screenshots.py                    # solo macOS (pantalla Retina): rehace docs/img/
 ```
