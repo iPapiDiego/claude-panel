@@ -169,6 +169,14 @@ grep y leer archivos enteros quedan como respaldo.
 
 ## Reglas
 
+- **Linux y macOS, siempre los dos:** todo cambio tiene que funcionar en Linux (Fedora, KDE Plasma, Wayland) y en macOS, y
+  probarse en los dos sistemas con la app real. Las pruebas y el CI no bastan: simulan la plataforma y no ven ni el aspecto ni lo
+  que hace KWin o AppKit. Si desde aquí no se puede probar en uno, dilo claramente, explica qué hay que mirar allí y no des el
+  cambio por terminado hasta que esté probado.
+- **El rendimiento es prioridad:** ningún cambio puede empeorar la RAM, la CPU ni la GPU, en reposo, trabajando u oculta.
+  Antes de elegir una solución, piensa en su coste; si toca pintado, animación, maquetado, timers, hilos, procesos o algo que
+  crezca con el chat, mide antes y después (también con un chat largo) y da los números. Si algo cuesta más, dilo antes de
+  aplicarlo y decide Diego.
 - **Permisos:** el modo lo elige el usuario en el botón del candado (`config.PERMISSION_MODES`).
   La app arranca en `default` (pregunta todo), salvo que haya un Bypass recordado: Bypass solo se
   recuerda si el usuario lo acepta en la advertencia (`ui/components/bypass_dialog.py`) con «Recordarlo
