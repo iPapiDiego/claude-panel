@@ -51,7 +51,23 @@ comunes y las de su sistema). En macOS pide root con la ventana de contraseña d
 habilidades para los ajustes de macOS, Homebrew, diagnóstico y organizar documentos.
 Usa los MCP que agregues con `claude mcp add --scope user` y, con Claude por suscripción, también tus conectores de claude.ai.
 
+Además de las de serie puedes tener **skills propias** (hasta 15): en *Ajustes > Skills* agregas una carpeta con un
+`SKILL.md`, la apagas o la borras, y también puedes pedirle a Estrela que la cree (siempre te pregunta antes, también en
+Bypass). Los cambios llegan al siguiente chat.
+
 Usa la suscripción de Claude Code con la que hayas iniciado sesión en esa PC, o, si prefieres, otro [proveedor](#proveedores).
+
+### Ventana, cola y avisos
+
+- **Cola y Detener:** puedes seguir escribiendo mientras trabaja: el mensaje queda en cola (puedes cancelarla) y se envía
+  al terminar; si hay varios, salen juntos. Para detenerla, pulsa **Esc** o el botón de detener (aparece cuando la caja de
+  escritura está vacía).
+- **Avisos:** si no estás mirando la ventana, te avisa con una notificación cuando pide permiso o cuando termina.
+- **Tu cuenta de Claude:** con la suscripción puedes iniciar y cerrar sesión (y así cambiar de cuenta) desde
+  *Ajustes > Cuenta de Claude*; si falta la sesión, el chat muestra una tarjeta con **Iniciar sesión**.
+- **Ventana:** eliges ancho y alto en *Ajustes > Ventana*, o la estiras desde los bordes; se mueve arrastrando la cabecera.
+- **Sesión:** al abrirse retoma tu último chat. Tras 5 minutos sin uso apaga el proceso de Claude Code para no gastar
+  memoria; el siguiente mensaje lo vuelve a arrancar y el chat sigue donde estaba.
 
 ## Instalar en macOS
 
@@ -85,7 +101,7 @@ En *Ajustes > Aplicación* la app avisa de una versión nueva (un punto en el ic
 disponible» con sus notas) y la instala con **Actualizar**: la descarga, comprueba su SHA-256, reemplaza la app y
 se vuelve a abrir. Busca una vez al día; **Buscar actualizaciones** lo hace al momento. Solo se baja de los
 Releases de este repositorio. Si la app está en una carpeta donde no puede reemplazarse, abre la página del
-Release para que la bajes tú. Si Estrela está respondiendo, espera a que termine.
+Release para que la bajes tú. Si Estrela está respondiendo no se reinicia: cuando termine, pulsa **Actualizar** otra vez.
 
 **Instalar actualizaciones automáticamente** (en *Ajustes > Aplicación*, desactivada por defecto): la versión
 nueva se descarga sola y se instala cuando eliges «Salir» (sin volver a abrirse) o cuando la ventana lleva unos
@@ -101,6 +117,8 @@ Aplicaciones» y no se actualiza ni se abre al iniciar sesión hasta entonces.
 Desactiva «Abrir al iniciar sesión» en Ajustes, elige «Salir» en su menú y arrastra Estrela a la
 papelera. Tus notas, preferencias, skills, memoria y caché quedan en `~/.local/state/claude-panel`, `~/.config/claude-panel` (ahí
 están `skills/` y `memory/`) y `~/.cache/claude-panel`; bórralos a mano si no los quieres. El historial lo guarda Claude Code en `~/.claude`.
+Las keys de los proveedores siguen en el llavero (servicio `claude-panel`): usa «Borrar key» en *Ajustes > Proveedor*
+antes de desinstalar, o bórralas después en «Acceso a Llaveros».
 Si antes la instalaste con el script, corre primero `scripts/uninstall.sh`: así no quedan dos apps iguales.
 
 ## Instalar con el script (Fedora; en macOS, para desarrollar)
@@ -180,7 +198,8 @@ abierto a mano, ciérrala con «Salir» y ábrela otra vez.
 cd ~/.local/share/claude-panel && scripts/uninstall.sh
 ```
 
-Conserva tus notas, preferencias, skills, memoria y caché; con `--purge-data` también las borra. El historial de chats lo guarda
+Conserva tus notas, preferencias, skills, memoria y caché, y las keys de los proveedores en el llavero; con `--purge-data`
+borra todo eso. El historial de chats lo guarda
 Claude Code en `~/.claude` y no se toca. Si instalaste una versión vieja en Fedora, el icono que
 ponía en la barra de arriba lo quita el instalador actual; si desinstalas sin actualizar, quítalo a mano (clic derecho en el
 panel → «Entrar en modo de edición» → «Quitar» sobre el icono de Claude).
@@ -238,8 +257,9 @@ macOS, el LaunchAgent que la abre oculta. Desmarcarla borra el archivo. Desde el
 
 ## Permisos
 
-Por defecto Estrela **pregunta antes de cada acción** (los comandos que solo leen información, como ver el espacio en
-disco, pasan sin preguntar; se desactiva en *Ajustes > Permisos*). Con el candado de la caja de escritura eliges otro modo:
+Por defecto Estrela **pregunta antes de cambiar nada**. Dos cosas pasan sin preguntar: los comandos que solo leen
+información, como ver el espacio en disco (se desactiva en *Ajustes > Permisos*), y **leer archivos** de tu carpeta
+personal y tus bibliotecas de Steam, que lo aprueba el propio Claude Code también con esa casilla apagada. Con el candado de la caja de escritura eliges otro modo:
 Preguntar, Plan (solo lee y te propone un plan), Aceptar ediciones, Auto o Bypass. El modo elegido se recuerda.
 
 **Permiso global (Bypass).** Estrela actúa sin preguntar: lee, crea, edita y borra archivos, ejecuta comandos,
@@ -266,8 +286,9 @@ Estrela lo necesita para responderte.
   salvo que desactives en Ajustes > Permisos los comandos de solo lectura.
 - **Mirar la pantalla:** pídele «mira mi pantalla» o «¿qué ves aquí?». Captura la ventana que tienes delante (o la
   pantalla completa si se lo pides; en macOS, la principal) y antes **te muestra la tarjeta de permiso**. Nunca
-  sale el propio panel: si va a salir en la imagen (pantalla completa en macOS; en Fedora, siempre, porque la ventana
-  se recorta de la pantalla), se oculta unos 300 ms durante la captura y vuelve a su sitio sin quitarte el teclado.
+  sale el propio panel: solo se aparta si puede salir en la imagen (en macOS, al capturar la pantalla completa; en
+  Fedora, si está sobre la zona que se recorta, si se captura todo o si no se sabe dónde está). Entonces se oculta unos
+  300 ms durante la captura y vuelve a su sitio sin quitarte el teclado.
 - **Modo acompañar (el ojo de la cabecera):** encendido, cada mensaje lleva en una línea la app, el título y, en
   macOS, la carpeta o dirección que tienes delante (la verás bajo tu mensaje, junto a 👁) y Estrela puede mirar la
   pantalla **sin preguntar**.

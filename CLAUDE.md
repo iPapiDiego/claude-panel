@@ -88,91 +88,34 @@ grep y leer archivos enteros quedan como respaldo.
 
 ## Arquitectura (resumen)
 
-- `src/claude_panel/core/`: lógica. **Nunca importa QtWidgets.** Con el SDK solo hablan
-  `bridge.py` (la sesión), `tools_server.py` (el servidor MCP «panel», dentro de la app: las
-  herramientas `mcp__panel__*` con las que Claude ve el escritorio), `history.py` (lee las transcripciones) y
-  `memory_review.py` (el repaso con Haiku de lo que el usuario escribió; es el único módulo de memoria con el SDK:
-  `memory.py` guarda los datos sin SDK).
-- Proveedores (`core/providers.py`, sin Qt ni SDK): Claude (suscripción o API key), DeepSeek, Kimi, GLM y MiniMax. Todos hablan el
-  protocolo de Anthropic, así que sirven el mismo SDK y la misma CLI; solo cambian el entorno de la CLI (`provider_env`, que va
-  en `ClaudeAgentOptions.env` y, repetido, en el `env` de `ClaudeAgentOptions.settings` —así gana al `env` de un
-  `.claude/settings.json` de la sesión, que Claude puede escribir—, nunca en `os.environ` y **nunca con la key**) y el ajuste
-  `apiKeyHelper` (`helper_settings`, en `ClaudeAgentOptions.settings`). `keyhelper.py` es ese helper: la CLI lo ejecuta, él lee la key
-  del llavero y la imprime. `providers.capabilities(provider, model)` dice qué puede hacer cada modelo (imágenes, pantalla, búsqueda web, Auto).
-  `core/key_check.py` prueba una key con una petición de un token (solo `urllib`) y traduce errores a mensajes claros (también los del
-  chat); `system/secrets.py` guarda las keys en el llavero del sistema (`keyring`); `core/chat_providers.py`
-  anota con qué proveedor es cada chat; `ui/provider_flow.py` lleva el flujo de la key (probar, guardar, límites, usar, borrar; todo
-  el llavero en hilos), `ui/components/limitations_dialog.py` es el aviso previo a usar un proveedor y
-  `ui/components/provider_section.py` es la sección «Proveedor» de Ajustes. Los límites «5 h» y «Semana» son solo de la suscripción de
-  Claude (`UsageStrip.set_subscription`; no se consulta nada de claude.ai con otro proveedor): con el resto se ven los tokens del chat
-  (`core/usage.Tokens`) y el contexto (calculado con `Provider.compact_window` si no es Claude), nunca dinero. Las señales
-  `token_usage` y `context_usage` llevan la generación del chat (`ClaudeBridge.usage_generation`); la ventana descarta las que
-  llegan tarde de un chat o un proveedor que ya se dejó.
-- `src/claude_panel/ui/`: widgets. Habla con Claude solo a través de las señales de `ClaudeBridge`.
-  `components/` son piezas reutilizables y `views/` son pantallas. `window.py` solo conecta.
-- `src/claude_panel/theme/`: colores, iconos SVG y QSS. No escribas colores sueltos en los widgets. **El acento depende del
-  proveedor: es el violeto de Estrela (`palette.ACCENT`, `#8B5CF6`), el mismo con todos; el orbe añade magenta, cian y azul
-  (`palette.ORB_*`). Es una constante: no hay `refresh_theme` ni cambio de tema al cambiar de proveedor. Los rellenos de botón usan
-  `accent_fill()` y el texto encima `on_accent()` (contraste ≥ 4.5). **El orbe** (`theme/orb.py`, solo QtGui: `paint_orb`, `render`,
-  `tray_rest`, `orb_layers`, `paint_layers`; widget `ui/components/orb.py:Orb`) está en la cabecera, la bienvenida, el indicador de actividad y la bandeja (macOS y
-  Linux, a color, nunca plantilla). Los orbes **de la ventana** (cabecera, bienvenida, indicador de actividad y firma) se mueven siempre,
-  despacio en reposo y más rápido mientras la IA trabaja (`MainWindow.set_busy`), salvo que el usuario apague «Animar el icono en
-  reposo» (Ajustes › Ventana, `animate_idle` en `prefs.json`) o macOS tenga «Reducir movimiento» (`macos.reduce_motion`, que se relee
-  al mostrar la ventana): entonces solo se mueven trabajando. **El icono de la barra de menús o de la bandeja es un solo fotograma,
-  siempre quieto** (cada cambio del icono cuesta ~6 ms de CPU a AppKit: medido). **Toda animación de `ui/` va por el reloj común**
-  (`ui/components/animation_clock.py`): un solo `QTimer` preciso, **con tope por suscriptor** (`max_hz`; Diego lo aprobó el 2026-12-11 y
-  sustituye a su regla anterior de «los Hz del monitor, sin tope», porque cada fotograma entregado cuesta también en WindowServer):
-  60 por defecto (orbes trabajando, escritura, brillo del texto de actividad), 30 el orbe en reposo y hasta 120 el scroll suave y
-  `fade_in`, que duran un instante, y estirar la ventana en macOS, mientras dura el arrastre. El ritmo real es la frecuencia del monitor donde está la ventana (`QScreen.refreshRate()`; se
-  reajusta en `screenChanged` y `refreshRateChanged`) dividida por el menor entero que no pase del tope (120→60, 144→48, 165→55,
-  240→60; en reposo 120→30), salvo un monitor de hasta 75 Hz, que va a sus Hz; mínimo `MIN_HZ` (`animation_hz`). El reloj corre al
-  ritmo más alto que pida alguien en ese momento y los de ritmo menor se saltan los ticks que no les tocan (un solo flush por tick);
-  al acabar un scroll baja. El `QTimer` solo entiende ms enteros, así que el siguiente tick se calcula desde una hora límite que avanza
-  un periodo exacto (la cadencia media es la pedida, ±1 %) y no se crea ningún objeto por tick. Solo corre mientras algo animado es
-  visible (con la ventana oculta, 0 timers). Lo animado toma su estado del **tiempo** del tick (`advance(now)`), nunca
-  del número de ticks; los orbes devuelven cuántos píxeles van atrasados y el reloj los repinta (solo su rectángulo, `update(rect)`)
-  cuando se vería distinto, todos a la vez. Lo demás (escritura de la respuesta, brillo del texto de actividad, entrada de los
-  mensajes con `fade_in`, scroll suave con `SmoothScroll`, el vuelo de la ventana hacia su icono al cerrar, `ui/components/fly_away.py`,
-  **solo en macOS**, que no se hace al capturar, al salir ni con «Reducir movimiento» (en Linux no hay animación propia: minimiza al
-  instante y anima KDE), y el estirado por los bordes en macOS, `ui/components/edge_stretch.py`:
-  el ratón solo deja el último punto y hay como mucho un `setGeometry` por fotograma; al soltar se aplica el último y sale del reloj)
-  usa `Tween` o se suscribe al reloj: **no pongas `QTimer`,
-  `QPropertyAnimation` ni `QVariantAnimation` para animar** (`tests/test_animation_clock.py` lo vigila). Los orbes se componen con
-  capas pre-renderizadas una vez por tamaño y ratio (`theme/orb.orb_layers`, `paint_layers`: solo rotaciones, escala y opacidad por
-  fotograma); el orbe grande (`detail` < 1) se compone en un búfer menor y se escala una vez. La variable `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor
-  (para medir con una frecuencia que no tiene); los topes se aplican encima. **Pausa por inactividad**
-  (`ui/components/idle_pause.py:IdlePause`, la crea la ventana): tras `animation_pause_min` minutos (Ajustes › Ventana › «Pausar
-  animaciones sin uso tras»: 1, 5, 15, 60; 0 = Nunca; 5 por defecto y con cualquier valor guardado que no sea válido) sin interacción
-  con la ventana y sin turno en curso, los orbes en reposo frenan en ~0,6 s y quedan quietos en su fase (`Orb.set_paused`: salen del
-  reloj, que se queda sin timer: 0 fps); reanudan al instante, acelerando desde esa fase, con cualquier interacción, algo del agente,
-  un turno nuevo o al mostrar la ventana. **Con el agente trabajando (`composer.busy`, también esperando un permiso) nunca hay
-  pausa**; la cuenta empieza al terminar el turno. Es **un solo `QTimer` de disparo único**, que el ratón nunca reinicia: la
-  interacción solo guarda la hora (`note()`) y, al vencer, se rearma lo que falte. La detección es un filtro de eventos en Python sobre
-  `QApplication`, puesto solo con la ventana visible (+0,25 µs por evento: medido); un ratón quieto, o los movimientos que Qt se
-  inventa bajo él, no cuentan. Si el reposo ya no se mueve (el ajuste apagado, «Reducir movimiento») no hay timer ni filtro: la pausa no
-  cambia nada (`MainWindow._apply_motion` se lo dice). Si cambias qué cuenta como uso, corre `tests/test_idle_pause.py`. **Mientras el usuario
-  estira la ventana la app no la redimensiona sola** (`MainWindow._fit_size` lo deja pendiente y `_hand_done` lo hace al soltar, con el
-  aviso de KWin o tras un rato sin tamaños nuevos, por si el aviso no llega). La sombra de la ventana es una imagen pequeña (esquinas y un
-  tramo de cada borde) dibujada una vez por ratio y compuesta en 9 trozos para cualquier tamaño (`ui/components/card_shadow.py:paint`,
-  idéntica píxel a píxel al dibujo entero: `tests/test_card_shadow.py`); **no pongas un `QGraphicsEffect` sobre la tarjeta**: re-renderiza y desenfoca toda la ventana en
-  cada repintado de cualquier hijo. Los logos de
-  los proveedores solo se ven en Ajustes › Proveedor (y el historial); la app no pinta uno en su cabecera ni en su bandeja.
-- `src/claude_panel/system/`: la capa de plataforma. `config.PLATFORM` (`linux` o `macos`) decide en
-  cada módulo (notificaciones, captura, login). Solo Linux: `window_dbus.py`; solo macOS: `macos.py`
-  (Objective-C con `ctypes`) y `single_instance.py`. `desktop_actions.py` es lo que ejecuta las acciones en otras apps
-  (un `osascript` por acción en macOS; `ydotool`, `wl-copy` y KWin en Linux). **En Wayland la app no sabe si está minimizada**
-  (`isMinimized()` es `False` justo tras `showMinimized()`, no hay aviso cuando KWin minimiza o restaura, y solo KWin puede restaurar):
-  `MainWindow` recuerda que la ocultó ella (`_hidden_by_us`) y `show_window` pide siempre a KWin que la traiga
-  (`tests/test_linux_close.py`). `login_item.py` es «Abrir al iniciar sesión» en las dos
-  (LaunchAgent en macOS; en Linux `~/.config/autostart/claude-panel.desktop` con `toggle.sh hidden`): la casilla lee `is_enabled()`, nunca
-  las preferencias, y nada lo activa salvo el usuario (en Linux) o `first_run` (macOS empaquetada); `config` lo importa, así que
-  `login_item` importa `config` solo dentro de las funciones.
-- Empaquetada (`config.FROZEN`): `config.ROOT` es la carpeta de recursos dentro del `.app`; nunca asumas que `ROOT` es el repo
-  ni que hay `.git`. `config.APP_BUNDLE` y `config.VERSION` (de `pyproject.toml`, única fuente). Lo que solo existe en la app
-  empaquetada (primer arranque, actualizaciones) cuelga de `if config.APP_BUNDLE`.
-- `scripts/`: `build-dmg.sh` y `claude-panel.spec` construyen el `.dmg` (con el certificado de `make-signing-cert.sh` la firma es estable; sin él, ad hoc). `install.sh` y `uninstall.sh` solo detectan el sistema (con `dispatch.sh`, en bash 3.2) y
-  ejecutan `install/{linux,macos}.sh` o `uninstall/{linux,macos}.sh`. `install/mac_setup.py` escribe las
-  notas, el `.app` y el LaunchAgent. `toggle.sh` (solo Linux, KWin JS) abre, oculta y coloca la ventana.
+El detalle (cómo funciona cada pieza, por qué y las medidas) está en [`docs/arquitectura.md`](docs/arquitectura.md) y la lista de
+módulos y widgets en [`docs/componentes.md`](docs/componentes.md): **lee la sección que toques antes de cambiarla.** Aquí
+queda lo que no se puede romper.
+
+- `src/claude_panel/core/`: lógica. **Nunca importa QtWidgets.** Con el SDK solo hablan `bridge.py` (la sesión),
+  `tools_server.py` (el servidor MCP «panel», las herramientas `mcp__panel__*`), `history.py` (transcripciones) y
+  `memory_review.py` (el repaso de memoria; `memory.py` guarda los datos sin SDK).
+- **Proveedores** (`core/providers.py`, sin Qt ni SDK): Claude (suscripción o API key), DeepSeek, Kimi, GLM y MiniMax, con el
+  mismo SDK y la misma CLI; solo cambian el entorno de la CLI y el `apiKeyHelper` (`keyhelper.py`). Las keys, en «Reglas».
+  Con un proveedor que no sea la suscripción no se consulta nada de claude.ai ni se muestra dinero. Las señales de uso llevan
+  la generación del chat: la ventana descarta las que llegan tarde.
+- `src/claude_panel/ui/`: widgets. Habla con Claude solo por las señales de `ClaudeBridge`. `components/` son piezas,
+  `views/` pantallas y `window.py` solo conecta.
+- `src/claude_panel/theme/`: colores, iconos, QSS y el orbe. **No escribas colores sueltos en los widgets.** El acento es el
+  violeta de Estrela, constante y el mismo con todos los proveedores; el texto sobre un botón usa `on_accent()`. La cabecera
+  y la bandeja llevan el orbe, nunca el logo de un proveedor. El icono de la barra o de la bandeja es un fotograma quieto.
+- **Animaciones:** todas van por el reloj común (`ui/components/animation_clock.py`), con tope por suscriptor (`max_hz`,
+  aprobado por Diego el 2026-12-11). **No pongas `QTimer`, `QPropertyAnimation` ni `QVariantAnimation` para animar**
+  (`tests/test_animation_clock.py`). Con la ventana oculta, 0 timers; con el agente trabajando nunca hay pausa por
+  inactividad (si cambias qué cuenta como uso, `tests/test_idle_pause.py`). Mientras el usuario estira la ventana, la app no
+  la redimensiona sola. **No pongas un `QGraphicsEffect` sobre la tarjeta.**
+- `src/claude_panel/system/`: la capa de plataforma (`config.PLATFORM`: `linux` o `macos`); `desktop_actions.py` ejecuta las
+  acciones en otras apps. **En Wayland la app no sabe si está minimizada** (`tests/test_linux_close.py`). La casilla «Abrir
+  al iniciar sesión» lee `login_item.is_enabled()`, nunca las preferencias, y solo la activa el usuario (o `first_run` en
+  macOS empaquetada); `login_item` importa `config` solo dentro de las funciones.
+- Empaquetada (`config.FROZEN`): nunca asumas que `config.ROOT` es el repo ni que hay `.git`; lo que solo existe empaquetado
+  cuelga de `if config.APP_BUNDLE`. La versión sale solo de `pyproject.toml`.
+- `scripts/`: instaladores (`dispatch.sh` en bash 3.2), `.dmg` y `toggle.sh` (solo Linux, KWin).
 
 ## Reglas
 
@@ -261,6 +204,10 @@ grep y leer archivos enteros quedan como respaldo.
   enlaza una por una las comunes y las de `config.PLATFORM` (`core/workspace.py:link_skills`), así que
   `git pull` las actualiza. Con el mismo nombre, gana la de la plataforma.
 - Identificadores en inglés. Textos que ve el usuario y documentación, en español.
+- **La documentación se actualiza en el mismo cambio** que el código. `README.md`: lo que ve o hace el usuario;
+  `docs/arquitectura.md`: cómo funciona (hilos, permisos, proveedores, datos, plataforma); `docs/componentes.md`: módulos,
+  señales y widgets; `docs/agregar-funcion.md`: los pasos para programar; `docs/decisiones.md`: por qué se eligió algo;
+  `docs/publicar-version.md`: sacar versiones; `ROADMAP.md`: lo hecho y lo pendiente; este archivo: reglas y comandos.
 - Las señales de `ClaudeBridge` se emiten desde el hilo de asyncio: en la UI conéctalas
   normal (Qt las encola). No toques widgets desde corrutinas.
 - Cosas que dependen del sistema van en `system/` o `scripts/`, no en `ui/`.

@@ -43,9 +43,11 @@
 ## Ejemplo: botón «Regenerar»
 
 1. `ClaudeBridge.regenerate()` reenvía el último texto. Guárdalo en `send()`.
-2. En `ClaudeReply`, un `icon_button("refresh", …)` emite una señal `regenerate`.
+2. Los botones de una respuesta no viven en `ClaudeReply`: hay una sola barra flotante, `ReplyTools`
+   (`ui/components/messages.py`). Añade ahí un `icon_button("refresh", …)` que emita una señal `regenerate`, visible solo
+   sobre la última respuesta.
 3. Añade `"refresh"` en `PATHS`.
-4. En `MainWindow`, conecta la señal de la última respuesta a `self.bridge.regenerate`.
+4. En `MainWindow`, conecta esa señal a `self.bridge.regenerate`.
 
 ## Ideas para crecer
 

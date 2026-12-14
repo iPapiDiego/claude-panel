@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claude-panel 0.9.5 · Skills y memoria</title>
+<style>
+.viz-root{color-scheme:light;--surface-0:#f6f6f4;--surface-1:#ffffff;--border:#e4e4e0;--text-primary:#191919;--text-secondary:#666666;--grid:#ececec;--series-1:#257de0;--series-2:#f47230;--accent-soft:#e8f1fc;--good:#0aac23}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-0:#111111;--surface-1:#191919;--border:#2e2e2e;--text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#2a2a2a;--series-1:#338ced;--series-2:#e76624;--accent-soft:#16263a;--good:#0aac23}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif}
+.viz-root{background:var(--surface-0);color:var(--text-primary);min-height:100vh;padding:32px 20px 48px}
+main{max-width:920px;margin:0 auto;display:grid;gap:20px}
+header h1{margin:0;font-size:26px;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:var(--text-secondary)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--series-1);font-weight:600;margin-bottom:8px}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:20px}
+.card h2{margin:0 0 4px;font-size:17px}
+.card .sub{margin:0 0 14px;color:var(--text-secondary);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.tile{background:var(--surface-1);border:1px solid var(--border);border-radius:14px;padding:16px}
+.tile .n{font-size:30px;font-weight:700;letter-spacing:-.02em}
+.tile .l{color:var(--text-secondary);font-size:13px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.dec{border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.dec b{display:block;margin-bottom:2px}
+.dec span{color:var(--text-secondary);font-size:13.5px}
+.ok{color:var(--good);font-weight:700;margin-right:6px}
+svg text{fill:var(--text-secondary);font-size:12px}
+svg .val{fill:var(--text-primary);font-weight:600}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.step{flex:1 1 150px;border:1px solid var(--border);border-radius:12px;padding:12px;font-size:13.5px}
+.step b{display:block;font-size:14px;margin-bottom:2px}
+.step.hi{background:var(--accent-soft);border-color:transparent}
+.arrow{align-self:center;color:var(--text-secondary);font-size:18px}
+.phases{display:grid;gap:8px}
+.ph{display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start}
+.ph .num{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--series-1);font-weight:700}
+.ph.later .num{background:transparent;border:1px dashed var(--border);color:var(--text-secondary)}
+.ph b{display:block}
+.ph span{color:var(--text-secondary);font-size:13.5px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td,th{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--text-secondary);font-weight:600}
+details{margin-top:10px;font-size:13px;color:var(--text-secondary)}
+ul.q{margin:0;padding-left:18px}ul.q li{margin:4px 0}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--text-secondary);margin-bottom:6px}
+.sw{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+#tip{position:fixed;pointer-events:none;background:var(--text-primary);color:var(--surface-1);font-size:12.5px;padding:6px 9px;border-radius:8px;opacity:0;transition:opacity .1s;white-space:nowrap;z-index:9}
+</style>
+</head>
+<body class="viz-root">
+<div id="tip"></div>
+<main>
+<header>
+  <span class="tag">Plan acordado · 9 dic 2026</span>
+  <h1>claude-panel 0.9.5: skills y memoria propias</h1>
+  <p>Linux y macOS · la 0.9.5 sigue con Claude; la 1.0 abre la puerta a la API que ponga cada usuario.</p>
+</header>
+
+<div class="tiles">
+  <div class="tile"><div class="n">≈ 1 650</div><div class="l">tokens fijos por mensaje como máximo (20 skills + perfil)</div></div>
+  <div class="tile"><div class="n">300</div><div class="l">palabras máximo en el perfil que siempre se carga</div></div>
+  <div class="tile"><div class="n">1</div><div class="l">repaso con Haiku al terminar cada chat</div></div>
+  <div class="tile"><div class="n">15</div><div class="l">skills propias máximo por usuario</div></div>
+</div>
+
+<section class="card">
+  <h2>Lo que ya decidimos</h2>
+  <p class="sub">Acordado en la conversación.</p>
+  <div class="grid2">
+    <div class="dec"><b><span class="ok">✓</span>Skills y memoria viven en la app</b><span>Las guarda la app y las sirve el servidor «panel» (MCP). No dependen de Claude Code: sirven también con GPT o DeepSeek.</span></div>
+    <div class="dec"><b><span class="ok">✓</span>Cada skill declara su sistema</b><span>En su cabecera: <code>sistemas: [linux]</code>. En Linux solo se ven las de Linux; en Mac, solo las de Mac.</span></div>
+    <div class="dec"><b><span class="ok">✓</span>Tres formas de sumar skills</b><span>Las de la app se quedan (solo lectura). El usuario agrega a mano desde Ajustes o le pide al panel que cree una (con tarjeta de permiso).</span></div>
+    <div class="dec"><b><span class="ok">✓</span>Memoria automática por repaso</b><span>Al terminar cada chat, Haiku lee solo los mensajes del usuario y actualiza la memoria. Ligera, con tope.</span></div>
+    <div class="dec"><b><span class="ok">✓</span>Encendida de fábrica</b><span>La memoria automática viene activada; el usuario la puede apagar en Ajustes cuando quiera.</span></div>
+    <div class="dec"><b><span class="ok">✓</span>10 minutos = chat terminado</b><span>El repaso se lanza tras 10 minutos sin uso, al empezar un chat nuevo o al cerrar la app.</span></div>
+    <div class="dec"><b><span class="ok">✓</span>Versiones</b><span><b style="display:inline">0.9.5</b>: skills y memoria. <b style="display:inline">1.0</b>: varios proveedores (Claude, GPT, DeepSeek…).</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Cuánto pesa cada mensaje</h2>
+  <p class="sub">Tokens que viajan siempre, antes de que el usuario escriba nada. Solo se mandan los nombres y las descripciones; el contenido de una skill se carga al usarla. Estimado: unos 4 caracteres por token.</p>
+  <svg id="bars" width="100%" viewBox="0 0 860 170" role="img" aria-label="Tokens fijos por mensaje"></svg>
+  <details><summary>Ver tabla</summary>
+    <table><tr><th>Escenario</th><th>Tokens fijos</th><th>Cómo se calcula</th></tr>
+    <tr><td>Hoy (5 skills de Mac)</td><td>≈ 305</td><td>1 221 caracteres de descripciones</td></tr>
+    <tr><td>0.9.5 al tope (20 skills + perfil)</td><td>≈ 1 650</td><td>20 descripciones de 250 caracteres + perfil de unos 400 tokens</td></tr>
+    <tr><td>Si se cargaran enteras (5 skills de hoy)</td><td>≈ 4 450</td><td>17 797 caracteres de SKILL.md</td></tr></table>
+  </details>
+</section>
+
+<section class="card">
+  <h2>Cómo aprende la memoria</h2>
+  <p class="sub">Lo repetido sube al perfil; lo suelto espera. Nunca lee webs, WhatsApp ni capturas: solo lo que escribe el usuario.</p>
+  <div class="flow">
+    <div class="step"><b>1 · Chat termina</b>Nuevo chat, 10 minutos sin uso o se cierra la app.</div>
+    <div class="arrow">→</div>
+    <div class="step hi"><b>2 · Repaso con Haiku</b>Lee tus mensajes nuevos y saca datos: trabajo, programas, rutina, personas.</div>
+    <div class="arrow">→</div>
+    <div class="step"><b>3 · Observaciones</b>Cada dato con un contador y su fecha. Si se repite en varios chats, sube.</div>
+    <div class="arrow">→</div>
+    <div class="step hi"><b>4 · Perfil (tope)</b>Se reescribe: junta duplicados, corrige lo viejo y nunca pasa de 300 palabras.</div>
+  </div>
+  <div class="grid2" style="margin-top:12px">
+    <div class="dec"><b>Siempre cargado</b><span>Perfil: nombre, a qué se dedica, programas, rutina y cómo le gusta que le respondan.</span></div>
+    <div class="dec"><b>Solo si hace falta</b><span>Personas, proyectos y preferencias, que Claude lee con una herramienta de solo lectura.</span></div>
+    <div class="dec"><b>Nunca se guarda</b><span>Contraseñas, claves ni el contenido de las conversaciones con otras personas.</span></div>
+    <div class="dec"><b>En Ajustes</b><span>«Lo que el panel sabe de ti»: ver, corregir y borrar, más el interruptor «Memoria automática» (encendido de fábrica). Aviso discreto: «Aprendí: …».</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Tamaño de la memoria con el uso</h2>
+  <p class="sub">Ilustrativo, no medido: supone unos 60 tokens de datos nuevos por chat.</p>
+  <div class="legend"><span><i class="sw" style="background:var(--series-2)"></i>Guardar todo, sin control</span><span><i class="sw" style="background:var(--series-1)"></i>Repaso + tope (0.9.5)</span></div>
+  <svg id="line" width="100%" viewBox="0 0 860 260" role="img" aria-label="Tamaño de la memoria según el número de chats"></svg>
+  <details><summary>Ver tabla</summary><table id="lineTable"></table></details>
+</section>
+
+<section class="card">
+  <h2>Plan por fases</h2>
+  <p class="sub">Fases 1 a 4 = versión 0.9.5. Fase 5 = versión 1.0. Cada fase se prueba en Linux y en macOS antes de pasar a la siguiente.</p>
+  <div class="phases">
+    <div class="ph"><div class="num">1</div><div><b>Registro de skills</b><span>Módulo <code>core/skills.py</code>: lee las de la app y las del usuario (<code>~/.config/claude-panel/skills/</code>), filtra por sistema, valida cabecera y aplica el tope. <code>link_skills</code> las enlaza para Claude.</span></div></div>
+    <div class="ph"><div class="num">2</div><div><b>Skills en Ajustes + crear desde el chat</b><span>Lista con interruptores y botones «Agregar» y «Borrar». Herramienta <code>crear_skill</code> que siempre pasa por la tarjeta de permiso. Los scripts del usuario nunca se aprueban solos.</span></div></div>
+    <div class="ph"><div class="num">3</div><div><b>Memoria y repaso</b><span>Archivos locales del usuario (perfil, observaciones, notas por tema), repaso con Haiku al cerrar el chat, perfil añadido al prompt y herramienta de solo lectura para las notas.</span></div></div>
+    <div class="ph"><div class="num">4</div><div><b>«Lo que el panel sabe de ti»</b><span>Pantalla en Ajustes para ver, corregir y borrar, con el interruptor «Memoria automática» (encendido de fábrica), más el aviso «Aprendí: …» en el chat.</span></div></div>
+    <div class="ph later"><div class="num">5</div><div><b>Varios proveedores: versión 1.0</b><span>Claude, GPT, DeepSeek… con la clave del usuario. Gracias a las fases 1 a 4, skills y memoria ya no dependen de Claude. El repaso usará el modelo barato de cada proveedor.</span></div></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Riesgos y cómo se controlan</h2>
+  <table>
+    <tr><th>Riesgo</th><th>Control</th></tr>
+    <tr><td>Demasiadas skills o descripciones que se pisan</td><td>Tope de 15 propias, descripción de 250 caracteres como máximo y aviso si dos se parecen.</td></tr>
+    <tr><td>Skill descargada con órdenes escondidas</td><td>Se muestra antes de activarla; sus scripts siempre preguntan.</td></tr>
+    <tr><td>Memoria falsa plantada por una web o un mensaje</td><td>El repaso solo lee lo que escribe el usuario; la memoria es dato, nunca orden.</td></tr>
+    <tr><td>Memoria que crece sin parar</td><td>Perfil con tope y reescrito en cada repaso; las observaciones viejas sin repetir caducan.</td></tr>
+    <tr><td>Privacidad</td><td>Todo local, por usuario; se ve, se borra y se apaga desde Ajustes.</td></tr>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Queda para la 1.0</h2>
+  <ul class="q">
+    <li>Verificar las APIs de cada proveedor (GPT, DeepSeek…): herramientas, permisos y si alguna es compatible con la de Claude.</li>
+    <li>Elegir el modelo barato del repaso en cada proveedor (el equivalente a Haiku).</li>
+    <li>Dónde guarda el usuario su clave sin que quede en texto plano (llavero de macOS, KWallet o Secret Service en Linux).</li>
+  </ul>
+</section>
+</main>
+
+<script>
+const tip=document.getElementById('tip');
+function show(e,t){tip.textContent=t;tip.style.opacity=1;tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY-30)+'px'}
+function hide(){tip.style.opacity=0}
+const NS='http://www.w3.org/2000/svg';
+function el(n,a,p){const x=document.createElementNS(NS,n);for(const k in a)x.setAttribute(k,a[k]);p&&p.appendChild(x);return x}
+const fmt=n=>n.toLocaleString('es-ES');
+
+// Bars
+(function(){
+  const svg=document.getElementById('bars');
+  const data=[['Hoy (5 skills de Mac)',305],['0.9.5 al tope (20 skills + perfil)',1650],['Si se cargaran enteras',4450]];
+  const L=250,W=860-L-70,max=4500,bh=26,gap=22,top=14;
+  [0,1000,2000,3000,4000].forEach(v=>{const x=L+v/max*W;el('line',{x1:x,x2:x,y1:6,y2:top+3*(bh+gap)-gap+6,stroke:'var(--grid)'},svg);const t=el('text',{x:x,y:top+3*(bh+gap)+8,'text-anchor':'middle'},svg);t.textContent=fmt(v)});
+  data.forEach(([k,v],i)=>{
+    const y=top+i*(bh+gap),w=v/max*W;
+    const lab=el('text',{x:L-12,y:y+bh/2+4,'text-anchor':'end'},svg);lab.textContent=k;
+    el('path',{d:`M${L},${y} h${w-4} a4,4 0 0 1 4,4 v${bh-8} a4,4 0 0 1 -4,4 h-${w-4} z`,fill:'var(--series-1)','fill-opacity':i===1?1:.45},svg);
+    const vt=el('text',{x:L+w+8,y:y+bh/2+4,class:'val'},svg);vt.textContent='≈ '+fmt(v);
+    const hit=el('rect',{x:0,y:y-6,width:860,height:bh+12,fill:'transparent'},svg);
+    hit.addEventListener('mousemove',e=>show(e,k+': ≈ '+fmt(v)+' tokens'));hit.addEventListener('mouseleave',hide);
+  });
+})();
+
+// Line
+(function(){
+  const svg=document.getElementById('line'),tbl=document.getElementById('lineTable');
+  const N=30,L=56,R=150,T=14,B=36,W=860-L-R,H=260-T-B,max=1900;
+  const raw=i=>60*i, cap=i=>Math.round(400*(1-Math.exp(-i/6)));
+  const X=i=>L+i/N*W,Y=v=>T+H-v/max*H;
+  [0,500,1000,1500].forEach(v=>{el('line',{x1:L,x2:L+W,y1:Y(v),y2:Y(v),stroke:'var(--grid)'},svg);const t=el('text',{x:L-8,y:Y(v)+4,'text-anchor':'end'},svg);t.textContent=fmt(v)});
+  [0,10,20,30].forEach(i=>{const t=el('text',{x:X(i),y:T+H+18,'text-anchor':'middle'},svg);t.textContent=i});
+  const xl=el('text',{x:L+W/2,y:T+H+33,'text-anchor':'middle'},svg);xl.textContent='chats';
+  const yl=el('text',{x:L,y:T-2},svg);yl.textContent='tokens';
+  const pts=f=>Array.from({length:N+1},(_,i)=>X(i)+','+Y(f(i))).join(' ');
+  el('polyline',{points:pts(raw),fill:'none',stroke:'var(--series-2)','stroke-width':2,'stroke-linejoin':'round'},svg);
+  el('polyline',{points:pts(cap),fill:'none',stroke:'var(--series-1)','stroke-width':2,'stroke-linejoin':'round'},svg);
+  const a=el('text',{x:X(N)+8,y:Y(raw(N))+4,class:'val'},svg);a.textContent='Sin control: '+fmt(raw(N));
+  const b=el('text',{x:X(N)+8,y:Y(cap(N))+4,class:'val'},svg);b.textContent='Con tope: '+fmt(cap(N));
+  const cross=el('line',{y1:T,y2:T+H,stroke:'var(--text-secondary)','stroke-dasharray':'3 3',opacity:0},svg);
+  const d1=el('circle',{r:4,fill:'var(--series-2)',stroke:'var(--surface-1)','stroke-width':2,opacity:0},svg);
+  const d2=el('circle',{r:4,fill:'var(--series-1)',stroke:'var(--surface-1)','stroke-width':2,opacity:0},svg);
+  const hit=el('rect',{x:L,y:T,width:W,height:H,fill:'transparent'},svg);
+  hit.addEventListener('mousemove',e=>{const r=svg.getBoundingClientRect(),sx=(e.clientX-r.left)*860/r.width;const i=Math.max(0,Math.min(N,Math.round((sx-L)/W*N)));
+    cross.setAttribute('x1',X(i));cross.setAttribute('x2',X(i));cross.setAttribute('opacity',.6);
+    d1.setAttribute('cx',X(i));d1.setAttribute('cy',Y(raw(i)));d1.setAttribute('opacity',1);
+    d2.setAttribute('cx',X(i));d2.setAttribute('cy',Y(cap(i)));d2.setAttribute('opacity',1);
+    show(e,'Chat '+i+' · sin control '+fmt(raw(i))+' · con tope '+fmt(cap(i)))});
+  hit.addEventListener('mouseleave',()=>{hide();[cross,d1,d2].forEach(x=>x.setAttribute('opacity',0))});
+  tbl.innerHTML='<tr><th>Chats</th><th>Sin control</th><th>Con tope</th></tr>'+[0,5,10,15,20,25,30].map(i=>'<tr><td>'+i+'</td><td>'+fmt(raw(i))+'</td><td>'+fmt(cap(i))+'</td></tr>').join('');
+})();
+</script>
+</body>
+</html>

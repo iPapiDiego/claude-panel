@@ -55,6 +55,14 @@ dos puntos (tras el contexto y tras conectar). A diferencia del cambio de chat, 
 y espera el final del turno, así que el mensaje descartado emite `finished("")`. Un mensaje que sale después (la cola
 espera a que acabe el turno) lleva el valor nuevo y no se ve afectado.
 
+Con el turno ya en marcha, Detener pide `interrupt()` y no abandona el flujo: `ClaudeBridge._read_turn` lee y descarta lo que
+queda hasta el `ResultMessage` y emite `finished("")` una sola vez (si se dejara en el flujo, el turno siguiente empezaría con
+ello). La espera tiene límite, `STOP_DRAIN_S` (10 s; de inmediato si `interrupt()` falla): al vencer desconecta la CLI, deja
+`_client = None` (el siguiente turno reconecta) y termina el turno.
+
+Conectar, reconectar y suspender (`_connect_alone`, `_reconnect`, `_suspend`) van de uno en uno
+(`ClaudeBridge._connections`); un cliente que termina de conectar para un chat o un proveedor que ya se dejó se desconecta.
+
 **Capturas sin el panel.** `tools_server._picture` rodea la captura con `PanelCover.hide(region)` y `show()` (el bridge
 es el `PanelCover`) cuando `capture.panel_may_cover` lo pide: Linux siempre (Spectacle toma toda la pantalla) y macOS
 con `scope=screen`; `screencapture -l` toma una ventana sola. `hide` emite `capture_privacy(True, region)` (en cola hacia la
@@ -99,9 +107,10 @@ sequenceDiagram
 - **Reposo de la memoria:** `MainWindow._memory_idle` (10 min, de un solo disparo; se reinicia al enviar, al terminar una
   respuesta y al activar la ventana) repasa el chat abierto con `ClaudeBridge.review_memory`, si la memoria está encendida
   y Claude no está respondiendo (si lo está, espera otros 10 min). Al **cerrar** la app el chat solo queda pendiente en
-  `memoria.json` (no se llama a Haiku mientras se apaga); el siguiente arranque repasa los pendientes a los 5 s.
-- La parte de Python (Qt + SDK, ~130 MB) sigue viva mientras la app existe. En Linux la ✕ lo
-  libera todo; en macOS solo oculta (ver «Barra de menús»).
+  `memoria.json` (no se llama al modelo mientras se apaga); el siguiente arranque repasa los pendientes a los 5 s.
+- La parte de Python (Qt + SDK, ~130 MB) sigue viva mientras la app existe. Con icono en la bandeja o en la barra de
+  menús, la ✕ solo oculta (macOS) o minimiza (Linux); solo «Salir» lo libera todo (ver «Barra de menús»). Sin icono, la ✕
+  cierra la app.
 
 ## Memoria automática del usuario
 
@@ -109,17 +118,22 @@ No confundir con «Memoria: reposo y carga diferida» (la RAM de la app): esto e
 
 - `core/memory.py` (`MemoryStore`, sin SDK) guarda los datos en `memoria.json`: cada uno con `key`, categoría, texto (120
   caracteres), contador y fechas. Las categorías del **perfil** son identidad, trabajo, programas, rutina y estilo; las de las
-  **notas**, personas, proyectos y preferencias. Un dato entra al perfil al verse en 2 repasos distintos o si el usuario lo pidió
-  («recuérdame…») o lo corrigió; hasta entonces está «en observación». El perfil se recorta a 300 palabras. Caduca a los 60
+  **notas**, personas, proyectos y preferencias. Un dato entra al perfil al verse en 2 repasos distintos, si el usuario pidió recordarlo
+  («recuérdame…») o si lo corrigió en Ajustes › «Memoria automática» (`MemoryStore.edit` lo fija); hasta entonces está «en observación». El perfil se recorta a 300 palabras. Caduca a los 60
   días sin verse (salvo los fijados) y hay como máximo 200. No guarda secretos, correos ni teléfonos (`looks_secret`).
-- `core/memory_review.py` es el único módulo de memoria que habla con el SDK: una consulta a Haiku (`tools=[]`,
+- `core/memory_review.py` es el único módulo de memoria que habla con el SDK: una consulta al modelo pequeño del proveedor
+  del chat (`Provider.small_model`; con Claude, Haiku) (`tools=[]`,
   `max_turns=1`, sin guardar sesión, en `~/.cache/claude-panel/memory-review`) que lee **solo los mensajes del usuario** aún
   no leídos del chat y devuelve un JSON. Si falla (red, SDK, JSON inválido) el chat queda sin leer y **pendiente** para el
   siguiente arranque.
+- **Defensas** (el perfil va al prompt de sistema de todos los chats): el repaso no lee el resumen de una compactación ni los
+  mensajes de más de `MAX_MESSAGE_CHARS` (1500, un texto pegado); un dato solo se fija (`explicit`) si algún mensaje pidió
+  recordarlo («recuerda que…»); y `MemoryStore.apply` descarta lo que parece una orden o nombra herramientas, permisos o
+  comandos (`core/memory.py:looks_like_instruction`).
 - `ClaudeBridge` añade el perfil al prompt del sistema como datos, no órdenes, y expone `consultar_memoria` (ver
   «Herramientas propias»). Emite `memory_learned(texto)` y la ventana muestra la nota «Aprendí: …» (o «Aprendí del chat
   anterior: …»), esperando a que termine la respuesta en curso.
-- `MainWindow` repasa el chat anterior en «Nuevo chat», al abrir otro chat y al cambiar de cuenta, a los 10 min de reposo
+- `MainWindow` repasa el chat anterior en «Nuevo chat», al abrir otro chat, al cambiar de cuenta o de proveedor, a los 10 min de reposo
   y los pendientes al arrancar. Con la memoria apagada (Ajustes › «Memoria automática», preferencia `memory_enabled`, por
   defecto encendida) no se repasa ni se inyecta nada.
 
@@ -230,7 +244,7 @@ flowchart LR
   Claude y DeepSeek. `key_check` prueba cada key con el modelo pequeño del proveedor y en su URL. Si `capabilities(...).web_search`
   es False, `ClaudeBridge._options` pone `WebSearch` en `disallowed_tools` (nunca en `allowed_tools`); el resto de permisos no cambia.
 - **Uso fuera de la suscripción** (`UsageStrip`): «5 h» y «Semana» son los límites del plan de Claude y solo se muestran, se leen
-  (`MainWindow._refresh_limits_from_cache`, `_on_rate_limits`) y se consultan con la suscripción; con `claude-api` y el resto se
+  (`MainWindow._refresh_limits_from_cache`, `_on_rate_limits`) y se consultan con la suscripción (`UsageStrip.set_subscription`); con `claude-api` y el resto se
   ocultan y no se llama a nada de claude.ai. En su lugar: los tokens del chat («Tokens 12,3 k ↑ · 1,4 k ↓», sin dinero; la suma de
   `ResultMessage.usage`: entrada nueva + caché leída + caché escrita, y salida; `core/usage.Tokens`, señal `ClaudeBridge.token_usage`)
   y el contexto. Las señales de uso llevan la generación del chat (`usage_generation`): la ventana descarta las que llegan tarde de
@@ -262,10 +276,11 @@ flowchart LR
   mientras se ve: 36 s por vuelta y capas a `detail` 0,35, ver «Rendimiento»), en el indicador de actividad (reemplaza la estrella de caracteres; `show_activity` lo mueve y `stop` lo para) y en la
   bandeja. La ventana lo conecta al estado que ya existía: `MainWindow.set_busy(True/False)` acelera o calma el orbe de la cabecera (la
   bandeja no cambia: es un solo fotograma, siempre quieto), y `MainWindow._apply_motion` reparte «movimiento en reposo sí/no» (ajuste
-  `animate_idle` y `macos.reduce_motion()`) a la cabecera y el chat (bienvenida y firma).
+  `animate_idle` y `macos.reduce_motion()`, que se relee al mostrar la ventana) a la cabecera y el chat (bienvenida y firma).
   **Reloj común** (`ui/components/animation_clock.py`): **toda** animación propia de `ui/` va por un solo `QTimer` preciso, **con tope por
   suscriptor** (`max_hz`): 60 por defecto (orbes trabajando, escritura de la respuesta, brillo del texto de actividad), 30 el `Orb` en
-  reposo (`Orb.max_hz`: solo `idle_motion`, sin `set_active`) y hasta 120 el scroll suave y `fade_in` (`Tween(max_hz=BRIEF_HZ)`), que duran
+  reposo (el tope existe porque cada fotograma entregado cuesta también en WindowServer; Diego lo aprobó el 2026-12-11 y
+  sustituye a su regla anterior de «los Hz del monitor, sin tope») (`Orb.max_hz`: solo `idle_motion`, sin `set_active`) y hasta 120 el scroll suave y `fade_in` (`Tween(max_hz=BRIEF_HZ)`), que duran
   un instante; también 120 el estirado de la ventana en macOS (`ui/components/edge_stretch.py:EdgeStretch`), mientras dura el arrastre. El ritmo de un suscriptor es la frecuencia del monitor de la ventana (`QScreen.refreshRate()`; se reajusta en `screenChanged`
   y `refreshRateChanged`) dividida por el menor entero que no pase de su tope (`animation_hz`: 120→60, 240→60, 144→48, 165→55; en reposo
   60→30 y 120→30), con una excepción: un monitor de hasta 75 Hz (1,25 veces el tope) va a sus Hz, porque 75 / 2 = 37,5 se vería peor; nunca
@@ -279,7 +294,8 @@ flowchart LR
   devuelven cuántos píxeles van atrasados y el reloj repinta, todos a la vez y solo su rectángulo, cuando se vería distinto; la escritura
   de la respuesta (`ClaudeReply`, un paso por cada 30 ms que debe el tiempo; el Markdown se parte en unidades con `core/streaming.py`: las ya asentadas se renderizan una vez y solo la abierta en cada paso, sin marcas sueltas y con el código en línea y los enlaces ya cerrados, y el cursor «▍» no ocupa ancho, para que lo escrito no se mueva ni la altura baje; las respuestas no se deslizan al entrar, solo aparecen), el brillo del texto de actividad (se redibuja cada medio
   carácter), la entrada de los mensajes (`animations.fade_in`) y el scroll suave (`SmoothScroll`) usan `Tween` o se suscriben igual. Con
-  la ventana oculta, no hay timers. `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor para medir (los topes se aplican encima).
+  la ventana oculta, no hay timers. Nada de `ui/` anima con su propio `QTimer`, `QPropertyAnimation` ni
+  `QVariantAnimation`: lo vigila `tests/test_animation_clock.py`. `CLAUDE_PANEL_FORCE_HZ` simula los Hz del monitor para medir (los topes se aplican encima).
   **Vuelo al cerrar, solo en macOS** (`ui/components/fly_away.py:FlyAway`): `MainWindow._put_away` (✕, `Cmd+W`, clic en el icono, atajo)
   no oculta en el acto. Toma **una** foto de la ventana (`grab`) y un hijo que la cubre entera la pinta encogiéndose y desvaneciéndose hacia
   un punto del borde de la propia ventana (`anchor_point`: el centro de `QSystemTrayIcon.geometry()` recortado al borde que lo mira; sin
@@ -296,7 +312,7 @@ flowchart LR
   `False` tras `showMinimized()`, la app no se entera cuando KWin minimiza o restaura (Meta+C) y no puede restaurarse sola. Por eso
   `_hide_now` apunta `_hidden_by_us` (lo quitan `show_window` y la activación de la ventana) y, con esa marca, `toggle_window` nunca la da
   por «delante»; y `show_window` pide **siempre** a KWin que la traiga (`kwin_watch.show_script`; si ya está delante no cambia nada),
-  también al volver de una captura de zona.
+  también al volver de una captura de zona. Lo vigila `tests/test_linux_close.py`.
   **Pausa por inactividad** (`ui/components/idle_pause.py:IdlePause`, hija de `MainWindow`; la preferencia es `animation_pause_min`, leída con
   `core/prefs.animation_pause_min`: 1, 5, 15, 60 o 0 = Nunca, 5 por defecto y con un valor que no sea válido). Tras ese tiempo sin
   interacción y sin turno en curso, `MainWindow._pause_orbs(True)` pide a los orbes en reposo (cabecera, bienvenida y firma;
@@ -312,7 +328,7 @@ flowchart LR
   eventos en Python sobre `QApplication` (`USE_EVENTS`: clics, rueda, teclas, arrastre, táctil, lápiz, activar ventana o app; el ratón solo si
   llega a un sitio **nuevo**, así un ratón quieto o los movimientos que Qt inventa bajo él no cuentan; `Enter` solo en la ventana). Coste
   medido: +0,25 µs por evento (+0,5 µs un movimiento del ratón) y unos 350–700 eventos por segundo mientras algo se anima: menos del
-  0,02 % de un núcleo; sin animación, casi ningún evento.
+  0,02 % de un núcleo; sin animación, casi ningún evento. Si cambia qué cuenta como uso, se corre `tests/test_idle_pause.py`.
   **Rendimiento (medido en macOS con la app real, 120 Hz):** cada cambio del icono de la barra de menús cuesta ~6 ms de CPU de la app, sea
   cual sea el tamaño de la imagen (AppKit redibuja el elemento), así que es un solo fotograma quieto. En la ventana, lo que cuesta no es
   dibujar el orbe (0,3 ms con capas pre-renderizadas) sino **cada vaciado (`flush`) de la ventana**, de ~1,5 a 2 ms de CPU sea cual sea el
@@ -365,7 +381,7 @@ El usuario elige el modo con el candado del compositor (`config.PERMISSION_MODES
 | Plan (`plan`) | Solo lee. Al terminar llama a `ExitPlanMode`; la tarjeta muestra el plan. Al aprobarlo, `_ask_permission` devuelve `setMode` al modo anterior y emite `mode_changed`. |
 | Aceptar ediciones (`acceptEdits`) | Edita archivos sin preguntar; los comandos sí preguntan. |
 | Auto (`auto`) | Un clasificador del CLI aprueba lo seguro y pregunta lo riesgoso. |
-| Bypass (`bypassPermissions`) | Nada pregunta (el CLI ni llama a `can_use_tool`). El CLI solo lo acepta al arrancar: entrar reconecta con `resume`. Pide aceptar la advertencia y solo se recuerda si se marcó «Recordarlo al abrir la app». |
+| Bypass (`bypassPermissions`) | Nada pregunta (el CLI ni llama a `can_use_tool`), salvo `crear_skill`; lo denegado en los ajustes de la sesión sigue denegado. El CLI solo lo acepta al arrancar: entrar reconecta con `resume`. Pide aceptar la advertencia y solo se recuerda si se marcó «Recordarlo al abrir la app». |
 
 **Bypass recordado.** `BypassDialog` (`ui/components/bypass_dialog.py`) sale cada vez que se elige Bypass en el candado:
 «Activar» está deshabilitado hasta marcar «Entiendo los riesgos y los acepto», y «Cancelar» no cambia nada. Con
@@ -443,6 +459,17 @@ Los demás cambios usan `client.set_permission_mode()` en vivo. Root siempre va 
 `pkexec` (en macOS, `osascript … with administrator privileges`): aunque esté en Bypass, el sistema
 pide la contraseña en su ventana.
 
+### Ajustes de la sesión: denegados en todos los modos
+
+La CLI carga `SESSION_DIR/.claude/` (ajustes con hooks, agentes, comandos) y `SESSION_DIR/.mcp.json` (servidores MCP), que
+ejecutan comandos propios sin pasar por `_ask_permission`. Por eso hay un segundo hook `PreToolUse`,
+`ClaudeBridge._protect_session` (matcher `Write|Edit|MultiEdit|NotebookEdit`), que **deniega** en todos los modos cualquier
+escritura ahí, salvo en `.claude/skills/`. Deniega en vez de preguntar porque en Bypass la CLI no consulta `can_use_tool` y
+en Auto y «Aceptar ediciones» aprueba las ediciones sola. La decisión es `core/workspace.py:is_protected_session_path`: sigue
+enlaces, ignora mayúsculas, cuenta las rutas relativas desde la sesión y desde el `cwd` de la CLI, trata como protegido un
+archivo de `skills/` con enlaces duros y deniega una ruta ilegible (un NUL). El hook no ve lo que escriba un comando de
+`Bash`: ahí decide la tarjeta de permiso (en Auto decide el clasificador de la CLI y en Bypass no pregunta nadie).
+
 ### Herramientas propias (`mcp__panel__*`)
 
 `_options` registra el servidor `panel` (`mcp_servers`) con sus herramientas. No están en `allowed_tools`: el CLI
@@ -451,7 +478,7 @@ llama a `can_use_tool` también para las herramientas MCP, así que deciden en `
 | Herramienta | Qué entrega | En `_ask_permission` |
 |---|---|---|
 | `mcp__panel__active_context` | Una línea: app, título y carpeta o URL | Pasa sin tarjeta como solo lectura (`auto_read_only`); con ese ajuste apagado, pregunta |
-| `mcp__panel__look_at_screen` | Captura de la ventana activa o la pantalla (JPEG, 1568 px de lado como máximo) | Pasa sin tarjeta **solo** en modo acompañar (`companion`); si no, tarjeta «Claude quiere ver tu escritorio» |
+| `mcp__panel__look_at_screen` | Captura de la ventana activa o la pantalla (JPEG, 1568 px de lado como máximo) | Pasa sin tarjeta **solo** en modo acompañar (`companion`); si no, tarjeta «Estrela quiere ver tu escritorio» |
 | `mcp__panel__consultar_memoria` | Lo que el panel recuerda del usuario (`core/memory.py`), opcionalmente de un `tema`; con la memoria apagada responde «memoria apagada» | Pasa sin tarjeta como solo lectura (`auto_read_only`); con ese ajuste apagado, pregunta |
 | `mcp__panel__crear_skill` | Escribe un `SKILL.md` propio del usuario en `~/.config/claude-panel/skills/` (nunca scripts) | **Siempre** una tarjeta, también en Auto y Bypass: el handler la pide con `ClaudeBridge.confirm` y `_ask_permission` la deja pasar para no duplicarla |
 | `mcp__panel__type_text`, `press_keys`, `whatsapp_send` | Actúan en otras apps (`system/desktop_actions.py`); `whatsapp_send` devuelve además una captura de la ventana | **Siempre** una tarjeta con la frase de la acción («Enviar a Jimmy por WhatsApp: «…»»); ni el modo acompañar ni `auto_read_only` las aprueban. Pasan solas solo en Auto y Bypass |
@@ -509,7 +536,9 @@ esfuerzo o retomar una conversación) deniega lo que quedara pendiente.
 
 ## Servicios del sistema en macOS
 
-La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM`.
+La interfaz de `system/` es la misma; cada módulo elige según `config.PLATFORM`. Solo Linux: `window_dbus.py`. Solo macOS:
+`macos.py` (Objective-C con `ctypes`) y `single_instance.py`. Las acciones en otras apps (`desktop_actions.py`) van con un
+`osascript` por acción en macOS y con `ydotool`, `wl-copy` y KWin en Linux.
 
 | Servicio | Linux | macOS |
 |---|---|---|
@@ -536,8 +565,8 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
 - **Menú nativo:** qué opciones hay y qué hace cada una lo dice `Tray` (un `QMenu` que Qt nunca muestra, con
   una señal por opción); `system/macos.popup_menu` lo pinta como `NSMenu` con `ctypes` y devuelve la elegida
   (un objeto de una clase creada en el momento recibe `picked:`, como en `on_reopen`). Orden: Abrir, Nuevo
-  chat · Ajustes…, Buscar actualizaciones…, Abrir al iniciar sesión · Acerca de, Ayuda ▸ · Salir. Las dos de
-  en medio solo existen en la app empaquetada (grises si está mal colocada). Tres cosas que no se deben cambiar
+  chat · Ajustes…, Buscar actualizaciones…, Abrir al iniciar sesión · Acerca de, Ayuda ▸ · Salir. «Buscar actualizaciones…» solo
+  existe en la app empaquetada (gris si está mal colocada); «Abrir al iniciar sesión» está siempre. Tres cosas que no se deben cambiar
   sin probar con clics reales (ver [decisiones](decisiones.md)):
   - se abre **mientras** se atiende el clic, con `popUpContextMenu:withEvent:forView:` y una copia del evento
     colocada bajo el icono (así «pulsar, arrastrar y soltar» elige la opción correcta);
@@ -574,7 +603,7 @@ acaba el comando de Terminal (deja un archivo `done`) o a los 5 minutos.
   (una app abierta desde Finder o launchd solo trae las carpetas del sistema). Al final, para que un
   comando aprobado por su nombre siga siendo el del sistema.
 - **Arranque:** LaunchAgent `io.github.claudepanel` con `--hidden` (solo el icono; si ya está abierta no
-  hace nada), registro en `~/Library/Logs/claude-panel.log`.
+  hace nada), activado en una instalación nueva salvo con `--no-autostart`; registro en `~/Library/Logs/claude-panel.log`.
 - **Abrirla otra vez** no crea otro proceso: macOS avisa al delegado de la app, que es el de Qt, así que
   `macos.on_reopen` sustituye su respuesta. Como activa la app antes de avisar, `MainWindow.reopen` solo
   oculta una ventana que ya tenía el foco de antes.
@@ -603,7 +632,8 @@ Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones
   `system/updater.py` no mira la firma (comprueba SHA-256, identificador y versión).
 - **Rutas:** `config.FROZEN` (`sys.frozen`); empaquetada, `config.ROOT` es `Contents/Frameworks` (`sys._MEIPASS`) y
   ahí viven `assets/` y `templates/` (las skills, `SKILLS_DIR`). `config.APP_BUNDLE` es el `.app` (solo empaquetada, en macOS).
-  Los datos del usuario no se mueven: siguen fuera de la app.
+  Los datos del usuario no se mueven: siguen fuera de la app. El código no puede dar por hecho que `ROOT` es el repo ni que
+  hay `.git`, y lo que solo existe en la app empaquetada (primer arranque, actualizaciones) cuelga de `if config.APP_BUNDLE`.
 - **Versión:** una sola fuente, `pyproject.toml`. `core/version.py` la lee de ahí desde el repositorio y, empaquetada,
   del `Info.plist` (PyInstaller no lleva `importlib.metadata` de nuestro paquete). `config.VERSION`.
 - **`--self-test`** (`selftest.py`): importa todos los módulos, abre los recursos (icono, plantilla, skills, TLS),
@@ -616,13 +646,15 @@ Apple silicon. Por qué PyInstaller y qué se descartó: [decisiones](decisiones
   recuerda la intención (con `false` no se vuelve a activar). Las skills se enlazan en cada conexión (`link_skills`). Nunca pisa notas ni preferencias.
 - **Abrir al iniciar sesión (las dos plataformas, `system/login_item.py`):** la casilla está en *Ajustes > Inicio*
   (`LoginSection`; en la app empaquetada, en *Ajustes > Aplicación*) y en el menú de la bandeja o de la barra de menús, y su
-  estado se lee siempre del disco (`is_enabled()`). Un error al escribir se muestra y la casilla vuelve a como está. Por defecto
+  estado se lee siempre del disco (`is_enabled()`). Un error al escribir se muestra y la casilla vuelve a como está. `config` importa `login_item`, así que
+  `login_item` importa `config` solo dentro de las funciones. Por defecto
   **desactivado** en Linux (nadie crea la entrada salvo el usuario; `scripts/install/linux.sh` solo apunta una ya existente a la
   ruta nueva, sin activarla, y `uninstall/linux.sh` la borra); en la app empaquetada de macOS lo activa `first_run`. Linux:
   `~/.config/autostart/claude-panel.desktop` con `Exec=<repo>/scripts/toggle.sh hidden`, que arranca la app como Meta+C (script de
   KWin y archivo de pid incluidos, para que luego Meta+C la encuentre) con `--hidden` y no hace nada si ya corre. `--hidden` en Linux
   deja la ventana minimizada. macOS desde el repo: el LaunchAgent abre la `~/Applications/Estrela.app` del instalador; sin una
-  `.app` nuestra la casilla sale apagada y el tooltip dice por qué. **Por probar en un inicio de sesión real** (las pruebas cubren
+  `.app` nuestra la casilla sale apagada y el tooltip dice por qué. Ahí `scripts/install.sh` lo **activa** en una instalación
+  nueva (`--no-autostart` lo evita, y al actualizar se respeta lo elegido). **Por probar en un inicio de sesión real** (las pruebas cubren
   el archivo, `toggle.sh hidden` con una app falsa y la ventana, no el arranque de KDE).
 - **Mal colocada** (`system/bundle.py: is_misplaced`): desde un volumen de solo lectura (el `.dmg` montado) o con
   *App Translocation* (macOS la ejecuta aislada) la ruta no será la misma la próxima vez. La app avisa «Mueve Estrela a
@@ -704,8 +736,9 @@ scripts/uninstall/{linux,macos}.sh
   (el grupo con `wmclass=claude-panel`, también de `General/Order` y `General/rules`; copia en
   `kwinrulesrc.bak-claude-uninstall`) y el `venv`. El icono de la barra de Plasma se quita a mano.
 - **Regla de KWin al instalar (Linux):** KWin 6 solo lee las reglas que están en `General/rules` (y `count`); un grupo suelto
-  en `kwinrulesrc` no existe para él. El instalador crea el grupo con `wmclass=claude-panel`, añade su id a `rules` y actualiza
-  `count` (ya no escribe `Order`, que era de KWin 5); si el grupo ya estaba pero no figuraba en `rules` (instalaciones
+  en `kwinrulesrc` no existe para él. El instalador crea el grupo con `wmclass=claude-panel`. Plasma 6.8 guarda la lista en
+  `General/Order`: al añadir un id une `rules` y `Order` (una regla que falte se borraría), escribe la lista en `rules`,
+  en `Order` si ya existía, y en `count`. Si el grupo ya estaba pero KWin no lo leía (instalaciones
   anteriores), lo añade (`regla reparada`), con copia en `kwinrulesrc.bak-claude`, y pide `reconfigure` a KWin. Comprobarlo:
   `kreadconfig6 --file kwinrulesrc --group General --key rules` debe listar el id del grupo.
   La regla busca además el título exacto de la ventana (`bundle.APP_NAME`): todas las ventanas de la app comparten
@@ -713,7 +746,8 @@ scripts/uninstall/{linux,macos}.sh
   Las reglas nuestras de la 1.0.0 o anteriores (descripción «Ventanita Claude (chat)», título `Claude`) pasan al nombre
   nuevo al actualizar (`regla actualizada`); las del usuario y un título que haya cambiado a mano no se tocan.
 - **GPU en Linux:** si `lspci` no encuentra ninguna, el resumen del sistema dice «desconocida» y el instalador sigue.
-- Los dos desinstaladores conservan las notas, preferencias, skills, memoria y caché salvo con `--purge-data`, y nunca tocan
+- Los dos desinstaladores conservan las notas, preferencias, skills, memoria, caché y las keys del llavero salvo con
+  `--purge-data` (que borra también las keys, con el código de la app y antes de quitar el `venv`), y nunca tocan
   `~/.claude`. Lo nuevo que instale un sistema hay que quitarlo también en su desinstalador.
 
 ## Notas de la sesión
@@ -753,6 +787,7 @@ nombrar el modelo, que puede cambiar a mitad del chat.
 | Historial (lo guarda Claude Code) | `~/.claude/projects/-home-<usuario>--local-state-claude-panel-session/` (macOS: `-Users-<usuario>-…`) |
 | Preferencias | `~/.config/claude-panel/prefs.json` (`skills_disabled`, `memory_enabled`, `provider`, `provider_model:<id>`…; nunca una key) |
 | Keys de los proveedores | el llavero del sistema (servicio `claude-panel`, una entrada por proveedor); nunca un archivo |
+| Último chat de la app (se reabre al arrancar) | `~/.local/state/claude-panel/last_session` (`config.LAST_SESSION_FILE`) |
 | Con qué proveedor es cada chat | `~/.local/state/claude-panel/chat_providers.json` (`config.CHAT_PROVIDERS_FILE`) |
 | Skills propias del usuario | `~/.config/claude-panel/skills/<nombre>/SKILL.md` (`config.USER_SKILLS_DIR`) |
 | Lo que el panel aprende del usuario | `~/.config/claude-panel/memory/memoria.json` (`config.MEMORY_DIR`): datos, contadores, chats ya repasados y pendientes |

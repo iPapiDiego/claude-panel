@@ -31,28 +31,15 @@ para que un agente las aplique **una por una**.
 
 ## Base técnica común: herramientas propias (MCP en proceso)
 
-Las fases 1 y 2 usan herramientas propias del SDK (API comprobada en
-`claude-agent-sdk==0.2.190`):
+Las fases 1 y 2 usan herramientas propias, y la base **ya existe** (desde la 0.7.0 y la 0.8.0): no crees un segundo
+servidor.
 
-```python
-from claude_agent_sdk import create_sdk_mcp_server, tool
-
-@tool("set_volume", "Cambia el volumen del sistema (0-100)", {"percent": int})
-async def set_volume(args):
-    ...
-    return {"content": [{"type": "text", "text": "Volumen al 40 %"}]}
-
-server = create_sdk_mcp_server("desktop", tools=[set_volume, ...])
-ClaudeAgentOptions(mcp_servers={"desktop": server}, ...)   # en ClaudeBridge._options
-```
-
-- Módulo nuevo `src/claude_panel/system/desktop_tools.py`, con las funciones que
-  ejecutan los comandos (testeables con `subprocess` simulado).
-- Módulo nuevo `src/claude_panel/core/tools_server.py`, que define las herramientas
-  `@tool` y el servidor.
-- Las herramientas aparecen como `mcp__desktop__<nombre>`. Añade sus textos en
-  `core/tools.py` (`_VERBS` y `describe_tool`) para que la tarjeta de permiso y las
-  notas se lean bien.
+- `core/tools_server.py` define las herramientas `@tool` del servidor MCP «panel» (`mcp__panel__<nombre>`); las registra
+  `ClaudeBridge._options`.
+- `system/desktop_actions.py` tiene las funciones que ejecutan comandos en el sistema (testeables con los programas falsos
+  de `tests/conftest.py`). Lo nuevo de R1 y R2 va ahí o en otro módulo de `system/`, con su rama de macOS.
+- Los textos de la tarjeta y de las notas van en `core/tools.py` (`_VERBS`, `describe_tool`), los permisos en
+  `ClaudeBridge._ask_permission` y cada herramienta se nombra en `CLAUDE.md` (`tests/test_docs.py` lo comprueba).
 
 ---
 
@@ -91,7 +78,7 @@ Programa un agente (Sonnet) y revisa otro; cada tarea se marca `[x]` al aprobars
 
 ### [x] M5. Instalación en macOS (2026-12-07, revisada)
 - `scripts/install-mac.sh` (venv con PySide6 de pip, LaunchAgent al iniciar sesión, cómo poner un
-  atajo con Atajos o Raycast) y sección en el README.
+  atajo con Atajos o Raycast) y sección en el README. Sustituido por M7: hoy es `scripts/install.sh`.
 
 ### [x] M6. CI, hooks y documentación (2026-12-07, revisada)
 - CI también en `macos-latest`; hooks de `.claude/` portables (`stat` de BSD); docs actualizados.
@@ -131,7 +118,7 @@ Programa un agente (Sonnet) y revisa otro; cada tarea se marca `[x]` al aprobars
 - **Criterios:** probado con el servidor local; la vuelta atrás sigue funcionando.
 
 ### [x] M9e. Versión 0.6.0 (2026-12-08, revisada)
-- Falta que el usuario cree la etiqueta `v0.6.0` y pruebe el `.dmg` y la actualización desde 0.5.1.
+- Falta que el usuario pruebe el `.dmg` y la actualización desde 0.5.1.
 
 ---
 
@@ -165,9 +152,8 @@ continua: nada se captura sin un mensaje tuyo o una petición de Claude. En Fedo
 - `docs/`, `README.md` («Claude ve tu pantalla»), `CLAUDE.md`, la skill `macos-ajustes` y `pyproject.toml` en 0.7.0.
 - De la revisión: «Abrir Ajustes» pide antes el permiso, y un mensaje que aún no salió se descarta al cambiar de
   conversación.
-- La etiqueta `v0.7.0` la crea el usuario (`docs/publicar-version.md`).
-- Pendiente de la fase: en Fedora, la captura de «ventana activa» se recorta de la pantalla, así que el panel (siempre
-  encima) sale si la tapa, aunque la descripción de `look_at_screen` dice que nunca.
+- En Fedora, la captura de «ventana activa» se recorta de la pantalla y el panel salía si la tapaba: resuelto en X2
+  (se aparta durante la captura). Falta verlo en Fedora real.
 
 ### [x] V5. Permiso global recordado (Bypass) (2026-12-08; sale en la 0.8.0)
 - Advertencia propia (`ui/components/bypass_dialog.py`) con casilla obligatoria y «Recordarlo al abrir la app»;
@@ -226,14 +212,14 @@ arriba): preguntaba a cada paso. Todo sale junto en la 0.8.0.
   como respaldo). `scripts/uninstall/linux.sh` y el README explican cómo quitar el servicio `claude-panel-ydotoold`
   (necesita root: comando con `pkexec`).
 - **Criterios:** `ruff` y `pytest -m ""` en verde. Pendiente del usuario: crear el certificado y subir los secretos,
-  commit único, etiqueta `v0.8.0` y las pruebas en la app instalada y en Fedora que dejan X1–X3.
+  y las pruebas en la app instalada y en Fedora que dejan X1–X3.
 
 ---
 
 ## Fase Y · Skills y memoria (0.9.5)
 
 El usuario gestiona sus propias skills desde Ajustes (y Claude puede crearlas con su permiso), y el panel aprende solo,
-con la memoria automática, lo que el usuario dice de sí mismo. Plan completo: `PLAN.md`.
+con la memoria automática, lo que el usuario dice de sí mismo. Plan completo: [`docs/planes/PLAN-0.9.5.md`](docs/planes/PLAN-0.9.5.md).
 
 ### [x] Y1. Skills del usuario (2026-12-09)
 - `core/skills.py` (`Skill`, `list_skills`, `list_user_skills`, `validate`, `create_skill`, `import_skill`, `delete_skill`,
@@ -250,11 +236,11 @@ con la memoria automática, lo que el usuario dice de sí mismo. Plan completo: 
 ### [x] Y2. Memoria automática (2026-12-09)
 - `core/memory.py` (`MemoryStore`, sin SDK: `~/.config/claude-panel/memory/memoria.json`, escritura atómica, filtro de
   secretos, correos y teléfonos; un dato pasa al perfil al repetirse o si el usuario lo pide o lo corrige; caduca a los
-  60 días; máximo 200) y `core/memory_review.py` (el único módulo de memoria con el SDK: repasa con Haiku solo lo que el
-  usuario escribió; si falla, el chat queda pendiente para el siguiente arranque).
+  60 días; máximo 200) y `core/memory_review.py` (el único módulo de memoria con el SDK: repasa con el modelo pequeño del
+  proveedor del chat, Haiku con Claude, solo lo que el usuario escribió; si falla, el chat queda pendiente para el siguiente arranque).
 - `ClaudeBridge`: perfil en el prompt del sistema (datos, no órdenes), señal `memory_learned`, herramienta
   `consultar_memoria` (solo lectura, sin tarjeta con `auto_read_only`). `MainWindow`: repasa el chat anterior en «Nuevo
-  chat», al abrir otro, al cambiar de cuenta y tras 10 min de reposo; al cerrar lo deja pendiente sin llamar a Haiku; nota
+  chat», al abrir otro, al cambiar de cuenta y tras 10 min de reposo; al cerrar lo deja pendiente sin llamar al modelo; nota
   «Aprendí: …» en el chat. Ajustes › «Lo que el panel sabe de ti» (`ui/components/memory_section.py`): interruptor
   «Memoria automática», datos por categoría con «Corregir» y «Olvidar», «en observación» y «Borrar todo» con dos clics.
 - **Criterios:** probado con pruebas (`tests/test_memory*.py`, `test_bridge_memory.py`). Falta probarlo en Linux y en la app
@@ -264,8 +250,7 @@ con la memoria automática, lo que el usuario dice de sí mismo. Plan completo: 
 - `pyproject.toml` en 0.9.5. `CLAUDE.md` (`consultar_memoria`, `crear_skill`, `memory_review.py` y los datos del usuario),
   `docs/arquitectura.md`, `docs/componentes.md` y el README. Los desinstaladores explican que las skills y la memoria
   son datos del usuario (se conservan salvo con `--purge-data`) y una prueba lo comprueba en los dos sistemas.
-- **Criterios:** `ruff` y `pytest -m ""` en verde. Pendiente del usuario: probar en Linux y en la app real, commit único
-  y etiqueta `v0.9.5`.
+- **Criterios:** `ruff` y `pytest -m ""` en verde. Pendiente del usuario: probar en Linux y en la app real.
 
 ---
 
@@ -293,6 +278,9 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
   comprueba `X-Api-Key` y `Authorization`, que el helper gana al login y a un proyecto hostil, y que el `Bash` no ve la key.
 
 ### [x] Z3. Tema e iconos por proveedor, y arreglos de la revisión (2026-12-10)
+> Sustituido en la 1.5.0: el acento es fijo (el violeta de Estrela) y la cabecera y la bandeja llevan el orbe. De lo de
+> abajo sobre color e iconos solo queda `provider_icon` (Ajustes › Proveedor e historial); `Provider.accent`,
+> `style.reapply` y `MainWindow.apply_theme()` ya no existen.
 - `Provider.accent` es la única fuente del color; `theme/palette.py` (`accent()`, `accent_fill()`, `on_accent()`),
   `theme/style.py` (`install`, `reapply`), `theme/icons.py` (`provider_icon`: los logos originales de `assets/providers/`, de lobe-icons con licencia MIT, marcas de sus dueños),
   `ui/helpers.py` (`AccentIcon`) y `MainWindow.apply_theme()`. Cabecera, bienvenida, lista de proveedores, historial y bandeja
@@ -338,14 +326,15 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 - [ ] **`--key-helper` en la app empaquetada de macOS** (el `.dmg`).
 - [ ] **Inicio automático en un inicio de sesión real:** en KDE (la ventana minimizada, fuera de la barra de tareas, y Meta+C la
   abre) y en macOS.
-- [ ] **Commit y etiqueta `v1.0.0`** (ver `docs/publicar-version.md`).
+- [x] **Commit y etiqueta `v1.0.0`** (ver `docs/publicar-version.md`).
 
 ### Riesgos aceptados e ideas para después (no para la 1.0)
 - El comando del `apiKeyHelper` se ve en `/proc/<cli>/cmdline` y un `Bash` de la sesión podría ejecutarlo y leer la key (en
   Preguntar el usuario ve el comando). Es lo mismo que puede hacer cualquier proceso del usuario con el llavero o `~/.claude`.
   *Idea:* un proxy local que ponga la cabecera, de modo que la CLI nunca tenga la key.
-- `setting_sources=["project"]` carga un `.claude/settings.json` de la sesión, que Claude puede escribir (hooks, permisos, MCP,
-  proxy). Ya era así antes de la 1.0; el `env` y el helper del proyecto ya pierden. *Idea:* no cargar settings de una carpeta
+- `setting_sources=["project"]` carga un `.claude/settings.json` de la sesión (hooks, permisos, MCP, proxy). `Write` y
+  `Edit` ahí se deniegan en todos los modos (`_protect_session`), pero un comando de `Bash` aún puede escribirlo (en
+  Preguntar el usuario lo ve). El `env` y el helper del proyecto ya pierden. *Idea:* no cargar settings de una carpeta
   escribible, o filtrar esos campos.
 - GPT (suscripción o API) después de la 1.0.
 
@@ -388,8 +377,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
 ### [ ] Para la 1.5.2: comandos `/` y aviso al compactar (lo primero)
 - Aviso «Resumiendo el chat…» y una nota al terminar, con `/compact` y cuando la CLI compacta sola. Hoy ya compacta (con los terceros, en
   `Provider.compact_window`) y `/compact` se manda tal cual, pero la app no muestra nada.
-- Lista al escribir `/`, igual con todos los proveedores: `/compactar`, `/nuevo`, `/modelo`, `/esfuerzo`, `/historial`, `/captura` y `/ayuda`
-  (amplía R3).
+- Lista al escribir `/`, igual con todos los proveedores: la especificación es R3 (una sola).
 
 ### [x] Para la 1.5.2: recolocar solo los mensajes visibles al estirar
 Hecho (2026-12-12): cada respuesta recuerda su altura por ancho y, mientras se estira con la mano, las que no están a la vista conservan la
@@ -433,7 +421,7 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 | `lock_screen()` | `loginctl lock-session` |
 
 - **Criterios:** cada acción muestra la tarjeta de permiso. Denegar no cambia nada.
-  Hay pruebas de `desktop_tools.py` con `subprocess.run` simulado.
+  Hay pruebas de los comandos con `subprocess` simulado.
 
 ### [ ] R2. Estado del sistema
 - Herramienta de solo lectura `system_status()`, que devuelve JSON con:
@@ -453,7 +441,8 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 ### [ ] R3. Comandos `/` en la caja de escritura
 - Escribir `/` abre una lista que se filtra al teclear. Tab o Enter elige.
 - **Comandos:**
-  - `/estado`: R2, sin gastar turno de Claude si es posible, mostrando `SystemCard` directamente;
+  - `/estado`: R2, sin gastar turno de Claude si es posible, mostrando `SystemCard` directamente (cuando exista R2);
+  - `/compactar`: compacta el chat (hoy `/compact` se manda tal cual a la CLI), con el aviso de la 1.5.2;
   - `/nuevo`: nuevo chat;
   - `/captura`: captura de zona;
   - `/modelo <nombre>`: cambia el modelo;
@@ -528,12 +517,9 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
 - **Criterios:** ningún color fijo fuera de `theme/` (búscalos con grep `#[0-9a-f]{6}` en `ui/`).
 
 ### [ ] R11. Ventana anclable
-- Opciones en un menú `⋯` de la cabecera:
-  - «Fijar» (sin el modo siempre encima);
-  - «Ancho: normal, ancho, muy ancho»;
-  - «Mover a la otra pantalla».
-- El ancho elegido se guarda en `prefs`. `scripts/toggle.sh` lo lee de
-  `~/.config/claude-panel/prefs.json` (con `jq`) para el script `claude-panel-dock`.
+El ancho ya se elige en Ajustes › Ventana (Compacto, Mediano, Amplio) o estirando. Falta, en un menú `⋯` de la cabecera:
+- «Fijar» (sin el modo siempre encima);
+- «Mover a la otra pantalla».
 
 ### [ ] R12. Pestañas de conversaciones
 - Barra de pestañas bajo la cabecera.
@@ -541,18 +527,15 @@ Pedir en una frase: «baja el brillo al 40», «silencia», «modo oscuro».
   `MainWindow` para que trabaje con una «pestaña activa».
 - Límite de 3 pestañas: cada bridge lanza un proceso `claude` de unos 200 MB.
 
-### [ ] R13. Ventana de ajustes
-- **Ya existe** `ui/views/settings_view.py` (botón de ajustes en la cabecera) con la sección
-  «Cuenta de Claude». Añade las demás secciones ahí, no en un diálogo aparte.
-- Diálogo con:
-  - modelo y esfuerzo por defecto;
-  - ancho;
-  - tamaño de letra;
-  - notificaciones activadas o no;
-  - atajo de teclado (escribe en `kglobalshortcutsrc`);
-  - voz activada o no.
-- Lo guarda todo en `prefs.json`. `config.py` deja de tener valores que el usuario
-  quiera cambiar.
+### [ ] R13. Más ajustes
+`ui/views/settings_view.py` ya tiene Cuenta de Claude, Ventana (ancho, alto y animaciones), Permisos, Ver y actuar,
+Conectores, Proveedor, Inicio, Memoria, Skills y Acerca de. Faltan, como secciones ahí (no en un diálogo aparte):
+- tamaño de letra;
+- notificaciones activadas o no;
+- atajo de teclado (en KDE, `kglobalshortcutsrc`);
+- voz activada o no (R9).
+
+Todo se guarda en `prefs.json`, y `config.py` deja de tener valores que el usuario quiera cambiar.
 
 ---
 
@@ -587,12 +570,12 @@ Ideas para después de la 0.8.0. Aquí solo está la descripción: nada de esto 
   y skills en `templates/skills/windows/`.
 - **Criterios:** las mismas reglas de permisos que en los otros dos sistemas, con las mismas pruebas.
 
-### [ ] F2. Varios proveedores de modelos
-- Una capa de «proveedores» entre `ClaudeBridge` y el modelo, para usar otros además de Claude: GPT (por ejemplo para
-  generar imágenes), Gemini, DeepSeek y OpenCode.
-- Cada proveedor declara qué sabe hacer (texto, imágenes, herramientas) y cómo se inicia sesión. Los permisos no
-  cambian: siguen pasando por `_ask_permission`, sin importar quién pide la herramienta. Las claves, si hacen falta,
-  van al llavero del sistema, nunca a `prefs.json`.
+### [ ] F2. Más proveedores de modelos
+La capa ya existe desde la 1.0.0 (`core/providers.py`: Claude, DeepSeek, Kimi, GLM y MiniMax). Faltan GPT (por ejemplo para
+generar imágenes), Gemini y OpenCode.
+- Cada proveedor declara qué sabe hacer. Los permisos no cambian: siguen pasando por `_ask_permission`, sin importar quién
+  pide la herramienta. Las claves van al llavero del sistema, nunca a `prefs.json`.
+- Los que no hablen el protocolo de Anthropic necesitan otra vía: hay que decidirla antes.
 - **Criterios:** sin un proveedor configurado, la app funciona como hoy.
 
 ### [ ] F3. Elegir el modelo por tarea
@@ -606,32 +589,28 @@ Ideas para después de la 0.8.0. Aquí solo está la descripción: nada de esto 
 
 Dos revisiones de solo lectura (core y system; ui, scripts y empaquetado) encontraron lo que sigue. Los altos y medios, y
 los bajos que tocaban permisos, llaves o el repaso de memoria, ya están corregidos con sus pruebas. Esto es lo que quedó
-sin tocar: cada punto lleva el archivo y la línea de la revisión (pueden haberse movido unas líneas). Nada es un salto de
+sin tocar: cada punto lleva el archivo y la línea (revisados el 2026-12-14; pueden moverse). Nada es un salto de
 permisos ni una fuga de key.
 
 ### [ ] P1. Interfaz
-- `ui/window.py:856-859` (`answer` de `_on_permission`): pulsar «Permitir» en una tarjeta vieja, de un turno ya detenido,
+- `ui/window.py:885-888` (`answer` de `_on_permission`): pulsar «Permitir» en una tarjeta vieja, de un turno ya detenido,
   deja «Trabajando…» fijo. Cambiar estado e indicador solo si `self.composer.busy`.
-- `ui/window.py:891` y `:1181`: si `claude auth status` contesta antes de los 150 ms de `_restore_last_chat`, `chat.clear()`
-  borra la tarjeta «Inicia sesión» sin poner `self._login_card = None`; y abrir Historial en esos 150 ms impide reabrir el
-  último chat. Poner `_login_card = None` antes de `chat.clear()`.
-- `ui/components/messages.py:153` (`ClaudeReply._copy`): el `QTimer.singleShot(1500, …)` toca un botón que puede estar
-  borrado (`RuntimeError` en el registro). Usar un `QTimer` hijo del botón o `shiboken6.isValid`.
-- `ui/components/composer.py:356`: «Adjuntar imágenes» abre `~/Imágenes`; en macOS y en otros idiomas es `~/Pictures`.
+- `ui/window.py:928` (`_restore_last_chat`): si `claude auth status` contesta antes de los 150 ms, `chat.clear()` borra la
+  tarjeta «Inicia sesión» sin poner `self._login_card = None`; y abrir Historial en esos 150 ms impide reabrir el último
+  chat. Poner `_login_card = None` antes de `chat.clear()`.
+- `ui/components/composer.py:351`: «Adjuntar imágenes» abre `~/Imágenes`; en macOS y en otros idiomas es `~/Pictures`.
   Usar `QStandardPaths.PicturesLocation`.
-- `selftest.py:1` promete no escribir nada, pero `MainWindow()` (`ui/window.py:162`) llama a `chat_providers.start()` y crea
+- `selftest.py:1` promete no escribir nada, pero `MainWindow()` (`ui/window.py:181`) llama a `chat_providers.start()` y crea
   `chat_providers.json`. Llamarlo desde `app.main`.
-- Detalle cosmético: los enlaces de «Acerca de» (`ui/components/about_dialog.py`) conservan el color si el diálogo estaba
-  abierto al cambiar de proveedor.
 
 ### [ ] P2. Scripts
 - `scripts/install/linux.sh:79` y `:82`: con `set -euo pipefail`, `getent passwd` o `grep -m1 'model name' /proc/cpuinfo`
   sin coincidencia cortan el instalador en silencio (aarch64). Poner `|| true` y un valor por defecto.
-- `scripts/toggle.sh:7`, `:27`, `:37`: el pid guardado se usa sin comprobar que sea la app (el desinstalador sí lo hace) y,
+- `scripts/toggle.sh:7-9` y donde usa `$PID`: el pid guardado se usa sin comprobar que sea la app (el desinstalador sí lo hace) y,
   sin `XDG_RUNTIME_DIR`, el archivo va a `/tmp`. Exigir un pid numérico y que `ps -p "$PID" -o args=` contenga `claude_panel`.
 
 ### [ ] P3. Datos y red
-- `system/capture.py:119-135` (`RegionCapture.start`): la captura de región va a `/tmp/claude-captura-<8 hex>.png` con
+- `system/capture.py:119-135` (`RegionCapture`): la captura de región va a `/tmp/claude-captura-<8 hex>.png` con
   permisos 0644 en un directorio compartido. Usar `tempfile.mkdtemp` (0700) y borrarlo al terminar. Lo mismo para el log
   en `config.py:58` cuando falta `XDG_RUNTIME_DIR`.
 - `system/notify.py:19-29`: `notify-send` sin `--`; una respuesta que empieza por `-` no notifica o inyecta opciones
@@ -645,12 +624,12 @@ permisos ni una fuga de key.
   Distinguir «no existe» de «no se pudo leer».
 
 ### [ ] P4. Proveedores y actualizaciones
-- `core/providers.py:36-64` (`MANAGED_VARS`): no vacía `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`,
+- `core/providers.py:40-65` (`MANAGED_VARS`): no vacía `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`,
   `ANTHROPIC_FOUNDRY_API_KEY`, `ANTHROPIC_FOUNDRY_BASE_URL`, `AWS_BEARER_TOKEN_BEDROCK`, `ANTHROPIC_BEDROCK_BASE_URL`,
   `ANTHROPIC_VERTEX_BASE_URL` ni `ANTHROPIC_BETAS`, que la CLI lee. Con una de ellas exportada y el helper fallando, la CLI
   podría mandarla al servidor de un tercero. Añadirlas y probarlo con la CLI instalada (`tests/test_keyhelper.py`).
-- `core/providers.py:348-357` (`scrub`): solo enmascara `sk-…`; no las keys de GLM (`hex.secreto`), ni un JWT (MiniMax), ni el
-  valor tras `Authorization:` o `x-api-key`.
+- `core/providers.py:359-368` (`scrub`): enmascara `sk-`, `key-`, `tok-` y lo que sigue a `Bearer` o `x-api-key`, pero no
+  las keys de GLM (`hex.secreto`), ni un JWT (MiniMax), ni el valor tras `Authorization:` sin `Bearer`.
 - `system/updater.py:100-107` (`_verify`) y `core/updates.py:131-137`: el SHA-256 sale de la misma release y solo detecta
   corrupción; `codesign --verify` acepta cualquier firma ad hoc. Comparar el requisito de diseño (`codesign -d -r-`) o el
   hash del certificado del `.app` nuevo con el del que corre.
@@ -662,16 +641,16 @@ permisos ni una fuga de key.
   enlaces duros y solo se comprueban los de `skills/`. Comparar `st_dev`/`st_ino` con los de `.claude/settings*.json` y `.mcp.json`.
 
 ### [ ] P5. Carreras menores
-- `system/desktop_actions.py:541-543` y `:699-706`: `_in_front` compara por subcadena; en `_whatsapp_linux` se pulsa Enter
+- `system/desktop_actions.py:541-543` y `:696-712`: `_in_front` compara por subcadena; en `_whatsapp_linux` se pulsa Enter
   tras `WEB_LOAD_S` sin volver a mirar el foco, y en `_type_linux` no se revalida entre `wl-copy` y Ctrl+V.
 - `system/desktop_actions.py:364-369`: `ydotool_socket` acepta `/tmp/.ydotool_socket`, que cualquier usuario local puede crear.
 - `system/window_dbus.py:33-47`: cualquier proceso de la sesión puede llamar `SetActiveWindow` o `Command("quit")` (el mismo
   usuario; informativo).
 - `system/single_instance.py:46`: `removeServer` antes de `listen` deja una carrera si el LaunchAgent y el usuario abren la
   app a la vez.
-- `core/bridge.py:359`: en macOS `read_remote_mounts` ejecuta `mount` (límite de 5 s) dentro de `_connect` y bloquea el
+- `core/bridge.py:371`: en macOS `read_remote_mounts` ejecuta `mount` (límite de 5 s) dentro de `_connect` y bloquea el
   bucle asyncio si hay un montaje NFS caído.
-- `core/bridge.py:277` (`close`): espera 3 s al `disconnect`; si no basta, la CLI queda viva al salir.
+- `core/bridge.py:286` (`close`): espera 3 s al `disconnect`; si no basta, la CLI queda viva al salir.
 
 ---
 
@@ -680,6 +659,6 @@ permisos ni una fuga de key.
 (Mueve aquí las tareas terminadas con su fecha y el hash del commit.)
 
 - [x] `ClaudeBridge._connect` sin generación (aviso de un proveedor ya dejado, cliente huérfano): `_connections`, `_connect_alone` y la
-  desconexión de un cliente que llega tarde (revisión previa a 1.0.0). 2026-12-11, sin commit todavía.
+  desconexión de un cliente que llega tarde (revisión previa a 1.0.0). 2026-12-11, `eba59a8`.
 - [x] Endurecer el clasificador de solo lectura (comentarios, `$'…'`, llaves, `xargs`, opciones
   abreviadas, `ping`/`dig` solo a destinos conocidos) y la tarjeta de permiso en texto plano. 2026-12-07, `ddeee7e`.

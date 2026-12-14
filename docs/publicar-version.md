@@ -8,19 +8,28 @@ Publicar es empujar una etiqueta: GitHub Actions (`.github/workflows/release.yml
 
 1. Sube la versión en **un solo sitio**, `version` de `pyproject.toml` (`MAJOR.MINOR.PATCH`, sin sufijos: la app
    solo reconoce `X.Y.Z`). El resto la lee de ahí.
-2. Deja la rama `main` lista: `ruff check`, `ruff format` y `pytest -m ""` en verde, y commit del cambio.
-3. Crea y sube la etiqueta, `v` más la versión:
+2. **Revisa la documentación de lo que cambió desde la etiqueta anterior** y ponla al día antes del commit:
+
+   ```bash
+   git diff --stat "$(git describe --tags --abbrev=0)"   # incluye lo que aún no tiene commit
+   ```
+
+   Para cada zona tocada, mira su documento (la lista está en `CLAUDE.md`, «Reglas»): `README.md`, `docs/` y
+   `ROADMAP.md`. `tests/test_docs.py` avisa de enlaces rotos, rutas que ya no existen y módulos sin documentar, pero no
+   de una frase que ya no es cierta.
+3. Deja la rama `main` lista: `ruff check`, `ruff format` y `pytest -m ""` en verde, y commit del cambio.
+4. Crea y sube la etiqueta, `v` más la versión:
 
    ```bash
    git tag v1.5.0
    git push origin v1.5.0
    ```
 
-4. En la pestaña *Actions* del repositorio, el flujo *Release* hace, en orden: comprueba que la etiqueta es
+5. En la pestaña *Actions* del repositorio, el flujo *Release* hace, en orden: comprueba que la etiqueta es
    `v` + la versión de `pyproject.toml` (si no, falla sin publicar nada), corre las pruebas (`pytest -m ""`),
    ejecuta `scripts/build-dmg.sh`, arranca la app empaquetada con `--self-test` y crea el Release con dos
    archivos: `claude-panel-X.Y.Z-arm64.dmg` y `claude-panel-X.Y.Z-arm64.dmg.sha256`.
-5. Las notas del Release: escribe las de la versión en `docs/notas-version/X.Y.Z.md` (español, cortas) antes de la etiqueta;
+6. Las notas del Release: escribe las de la versión en `docs/notas-version/X.Y.Z.md` (español, cortas) antes de la etiqueta;
    el flujo las pone primero y añade las que genera GitHub (`--generate-notes`). Sin ese archivo salen solo las generadas.
    Puedes editarlas en GitHub: es lo que verá la persona en Ajustes junto a «Versión X disponible».
 

@@ -2,7 +2,7 @@
 
 | Decisión | Por qué | Alternativas descartadas |
 |---|---|---|
-| **Claude Agent SDK** (y no la API directa) | Usa el `claude` instalado con la suscripción del usuario: sin clave de API ni costo aparte. Trae herramientas, permisos, historial y `resume`. | Messages API (requiere clave y reimplementar herramientas). |
+| **Claude Agent SDK** (y no la API directa) | Usa el `claude` instalado; con la suscripción del usuario no hace falta clave de API ni hay costo aparte (los proveedores con key sí gastan de su saldo). Trae herramientas, permisos, historial y `resume`. | Messages API (requiere clave y reimplementar herramientas). |
 | **PySide6 desde Fedora** | Ya está en el sistema y combina con Plasma. El venv `--system-site-packages` pesa menos. | PyPI PySide6 (unos 600 MB más); Electron (RAM). |
 | **Ventana Qt aparte** y no un plasmoid | Se itera más rápido y es Python puro. Un plasmoid QML no puede usar el SDK de Python directamente. | Plasmoid QML con backend aparte (pendiente, ver ideas). |
 | **asyncio en un hilo + señales Qt** | Es lo mínimo para unir los dos bucles sin dependencias. | qasync (otra dependencia). |
