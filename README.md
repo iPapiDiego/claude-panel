@@ -44,6 +44,9 @@ suscripción de Claude, y tokens con los demás), imágenes / captura de zona, h
 (Preguntar, Plan, Aceptar ediciones, Auto, Bypass). El orbe de Estrela se mueve mientras trabaja y, en reposo, se para
 tras un rato sin usar la ventana (*Ajustes › Ventana*).
 
+En una ventana compacta, los controles conservan una fila mientras quepan con etiquetas abreviadas.
+Al pasar el cursor por una etiqueta abreviada se ve el texto completo. El menú resalta la opción señalada con el cursor o las flechas.
+
 El asistente puede trabajar en toda tu carpeta personal y tus bibliotecas de Steam, pedir
 root con `pkexec` (KDE te pide la contraseña en una ventana) y trae habilidades para KDE,
 paquetes de Fedora, juegos, ProtonDB, diagnóstico y organizar documentos

@@ -127,3 +127,82 @@ Antes de publicar, probar en la app instalada en macOS y en Fedora con KDE y Way
 desde Ajustes → Proveedor → GPT (ChatGPT), comprobar el ingreso en el navegador, enviar un mensaje, cotejar
 los límites y reiniciar la aplicación. Comprobar que la cuenta sigue conectada mediante el llavero, que el
 chat es nuevo y que cerrar la sesión en Estrela deja intactas las demás cuentas.
+
+## Barra de controles en una fila con modelos largos · plan (2026-12-14)
+
+Cambio de interfaz de Estrela.
+
+**Qué pasa hoy.** `ControlsLayout.two_rows` (`ui/components/controls_layout.py`) baja modelo y esfuerzo a otra fila si la
+suma de los *size hints* no cabe. El modelo no encoge nunca (`CompactCombo(shrinks=False)` en `Composer.__init__`). Medido
+fuera de pantalla a 420 px, con 370 px útiles: la fila con «GPT-6.2 Astra» ocupa 365 px y pasa a dos filas en cuanto el
+esfuerzo es «Muy alto» (378 px). En la captura de la app real ocurre ya con «Esfuerzo medio».
+
+**Criterios de UI**
+- Una fila mientras quepan los *mínimos reales*: «+», candado, enviar, el esfuerzo en `MIN_WIDTH` y el modelo en un
+  mínimo legible (prefijo más «…», por ejemplo «GPT-6.2…»). Primero encoge el esfuerzo y después el modelo.
+- La elipsis aparece solo si falta sitio. Con un ancho suficiente, ninguno de los dos queda cortado.
+- Con el modelo cortado, el tooltip lleva el nombre completo seguido de «Modelo», como ya hace el esfuerzo con
+  `ElidedCombo._update_tip`.
+- El menú que se abre muestra cada opción completa (`ElidedCombo.showPopup`). El resaltado al pasar el ratón es el mismo que
+  en Esfuerzo: el mismo QSS `QComboBox QAbstractItemView`, con la misma vista y delegado y sin estilo propio.
+- La segunda fila queda solo si esos mínimos no caben en una fila (fuente muy grande o ventana muy estrecha). La decisión
+  sigue dependiendo solo del ancho, sin bucle ni histéresis.
+- Mínimo soportado: tarjeta de `window_size.MIN_WIDTH` (420 px). Verificar que a 420 px y escala 1.0 todos los modelos de
+  todos los proveedores, con cualquier esfuerzo, quedan en una fila. Indicar en qué escala (1.45 u otra) empieza la segunda.
+
+**Archivos**
+- `src/claude_panel/ui/components/controls_layout.py`: `two_rows`, `minimumSize` y `_place` usan los mínimos, encogen en
+  orden esfuerzo → modelo y actualizan los docstrings.
+- `src/claude_panel/ui/components/composer.py`: el modelo encoge con un mínimo propio (`CompactCombo`), sin cambiar el esfuerzo.
+- `src/claude_panel/ui/components/elided_combo.py`: solo si la ventana emergente o el *hover* del modelo difieren del esfuerzo.
+- `docs/componentes.md` (fila de `ControlsLayout`) y `docs/decisiones.md`: deja de valer «el modelo nunca se corta».
+  En ROADMAP, una línea.
+- Antes de editar, ejecutar `trace_path(direction="both")` sobre `ControlsLayout`, `CompactCombo` y `Composer.set_provider`.
+  Hoy los llama solo `Composer.__init__`, y `set_provider` lo llama además `MainWindow._switch_provider`.
+
+**Pruebas** (`tests/test_settings_layout.py`, con las fixtures `win` y `scaled`)
+- Reescribir `test_the_model_always_shows_whole_and_the_effort_gives_way_first` y
+  `test_every_provider_shows_its_longest_model_whole_and_only_the_effort_gives_way`. Comprobar una fila a 420 px con escala
+  1.0 y que el modelo queda entero cuando cabe. Cuando se corta, el tooltip lleva el nombre completo. El esfuerzo cede antes
+  que el modelo y los controles no se solapan.
+- `test_the_composer_is_one_row_with_the_usual_font_and_two_rows_only_when_it_does_not_fit`: dos filas solo cuando la suma
+  de los mínimos supera el ancho. Revisar el caso de 1.45.
+- Nueva: «GPT-6.2 Astra» con «Muy alto» a 420 px da una fila. Probarla también con el modelo más largo de cada proveedor.
+- Nueva: el menú del modelo enseña cada opción completa (ancho de la vista ≥ el texto más ancho) y usa la misma vista y
+  delegado que Esfuerzo.
+- Mantener `test_the_rows_of_the_composer_follow_its_width_without_looping`.
+- Ejecutar Ruff, `venv/bin/pytest -q -m "" -n auto`, `CLAUDE_PANEL_SLOW_TESTS=1 venv/bin/pytest -q -m ui -n auto` y
+  `scripts/ci-local.sh`.
+
+**Comando de inicio** (revisión visual)
+- macOS: `pkill -f 'Estrela.app/Contents/MacOS/python'; sleep 1; open ~/Applications/"Estrela.app"`, o
+  `venv/bin/python -m claude_panel`.
+- Linux: `kill "$(cat "$XDG_RUNTIME_DIR/claude-panel.pid")"; scripts/toggle.sh`.
+- Capturar a 420, 520 y 640 px con GPT-6.2 Astra y GPT-6.3 Astra en «Muy alto», el modelo cortado con su tooltip y el menú
+  abierto con el *hover*. Usar `screencapture -x` en macOS y `spectacle -b -n -f -o` en Linux. Hay que probarlo en las
+  dos plataformas.
+
+**Medida antes/después.** Medir en la misma máquina sobre `5839b43` y con el cambio, con la ventana Qt fuera de pantalla y
+el tema de la app, igual que en la fase 1. Tomar RSS en MiB y CPU del proceso en reposo, durante el redimensionado (barrido
+360–640 px de ida y vuelta) y con la ventana oculta. Contar las llamadas a `ControlsLayout.setGeometry` por redimensionado.
+Repetir con una conversación larga de 200 mensajes: CPU de carga y RSS tras responder. El cambio no debe añadir timers,
+animaciones ni efectos. Si algún valor empeora, se avisa a Diego antes de aplicarlo.
+
+**Resultado.** La app de macOS en ancho compacto (420 px) muestra GPT-6.2 Astra y «Esfuerzo me…» en una fila.
+Con los widgets de Estrela sobre Cocoa comprobé el nombre completo en la lista, el resaltado al pasar el ratón o usar
+las flechas y la selección por ambos medios. A 520 y 640 px caben los textos completos. A 345 px se abrevia también
+el modelo. Una fuente de 20 pt puede requerir la segunda fila a ese ancho.
+
+Ruff y el empaquetado de Python pasaron. La suite completa pasó con 5.133 pruebas y 4 omitidas tanto en el venv de
+desarrollo como en `scripts/ci-local.sh -n 6`. Las 893 pruebas de interfaz pasaron también en modo lento.
+
+En tres mediciones alternadas fuera de pantalla, los valores de antes y después fueron 178,9 y 179,1 MiB en reposo
+y 0,78 y 0,80 ms de CPU por redimensionado. Con 200 mensajes fueron 210,9 y 211,1 MiB y 112 y 109 ms por
+redimensionado. La CPU en reposo fue 1,8 y 1,0 % y con la ventana oculta, 0,32 y 0,18 %. Quedaron pendientes
+las medidas de GPU y de un agente activo.
+
+El equipo Fedora recibió el parche en una copia de revisión, pero se perdió la conexión de Orca antes de obtener
+el resultado. Queda pendiente comprobar una fila a 420 px, el tooltip y el resaltado del menú en la app real bajo KDE Wayland.
+
+Opus 5.5 planificó, Sonnet 5.5 implementó, GPT-6.2 Sol ajustó las pruebas tras el fallo temporal de la API de
+Sonnet, DeepSeek Flash ejecutó la suite y GPT-6.1 Terra revisó Cocoa.

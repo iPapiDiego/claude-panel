@@ -5,11 +5,13 @@ the same: the old test picked whichever font was installed and passed on Fedora 
 something does not fit, the assertion lists the widgets that do not, with their text and their section.
 """
 
+from itertools import combinations
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QRect
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QFont, QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QCheckBox, QLabel, QWidget
 
 from claude_panel import config
@@ -18,6 +20,8 @@ from claude_panel.core.account import AccountStatus
 from claude_panel.core.memory import Fact
 from claude_panel.core.skills import Skill
 from claude_panel.theme import fonts, style
+from claude_panel.theme.palette import SHADOW
+from claude_panel.ui.components.composer import Composer
 from claude_panel.ui.components.elided_combo import ElidedCombo
 from claude_panel.ui.components.limitations_dialog import LimitationsDialog
 from claude_panel.ui.components.permission_card import PermissionCard
@@ -227,8 +231,8 @@ def test_the_composer_is_not_cut_and_its_selectors_do_not_overlap(win):
     settle()
     room = composer.width()
     assert composer.minimumSizeHint().width() <= room, "the composer is wider than the card"
-    assert not composer.model.is_elided(), composer.model.currentText()  # the model is what must be read
-    if composer.effort.is_elided():  # only the effort gives way, and its full text is one hover away
+    assert not composer.model.is_elided(), composer.model.currentText()  # there is room for it
+    if composer.effort.is_elided():  # the effort gives way first, and its full text is one hover away
         assert composer.effort.currentText() in composer.effort.toolTip()
     combos = [composer.model, composer.effort]
     # the model and the effort, side by side, do not overlap each other
@@ -248,14 +252,14 @@ def test_the_claude_access_combo_of_the_provider_list_shows_its_items_whole(win)
         assert not access.is_elided(), access.currentText()  # «Suscripción» and «API key», whole, also at 12 pt
 
 
-def test_the_model_always_shows_whole_and_the_effort_gives_way_first(win, scaled):
+def test_the_usual_model_stays_whole_at_the_minimum_width(win, scaled):
     win.header.settings.setChecked(False)
+    win.resize(window_size.MIN_WIDTH + 2 * SHADOW, win.height())
     settle()
+    assert win._card.width() == 420
     composer = win.composer
-    assert not composer.model.is_elided(), (
-        composer.model.currentText()
-    )  # «Opus 5.5»: at 420 px, at 12 pt, on a wide font
-    if composer.effort.is_elided():  # only the effort is cut, and its full text is one hover away
+    assert not composer.model.is_elided(), composer.model.currentText()  # «Opus 5.5»: also at 12 pt, on a wide font
+    if composer.effort.is_elided():  # the effort is cut first, and its full text is one hover away
         assert scaled > 1.0 and composer.effort.currentText() in composer.effort.toolTip()
     else:
         assert composer.effort.currentText() not in composer.effort.toolTip()
@@ -397,35 +401,132 @@ def test_the_whole_page_fits_with_the_states_that_change_its_texts(win, scaled, 
 
 
 # ------------------------------------------------------------ composer, header and usage strip
-def test_every_provider_shows_its_longest_model_whole_and_only_the_effort_gives_way(win, scaled):
+def test_the_widest_model_and_effort_of_every_provider_fit_the_card(win, scaled):
+    win.header.settings.setChecked(False)
+    win.resize(window_size.MIN_WIDTH + 2 * SHADOW, win.height())
     composer = win.composer
+    controls = composer.controls
     for provider in providers.PROVIDERS:
-        switch_to(win, provider.id, None if not provider.uses_key else False)
-        longest = max(provider.models, key=lambda item: composer.model.fontMetrics().horizontalAdvance(item[0]))
-        composer.model.select_data(longest[1])
-        composer.effort.select_data(provider.default_effort)
+        composer.set_provider(provider, provider.default_model, provider.default_effort)
+        for combo in (composer.model, composer.effort):
+            text_width = combo.fontMetrics().horizontalAdvance
+            widest = max(range(combo.count()), key=lambda index: text_width(combo.itemText(index)))
+            combo.select_data(combo.itemData(widest), quiet=True)
         settle()
-        assert composer.model.currentText() == longest[0], provider.id
-        assert not composer.model.is_elided(), (
-            provider.id,
-            longest[0],
-            composer.model.fontMetrics().horizontalAdvance(longest[0]),
-            composer.model._text_room(),
-        )
-        if composer.effort.is_elided():  # the effort is the one that gives way, with its text in the tooltip
-            assert composer.effort.currentText() in composer.effort.toolTip(), provider.id
-        else:
-            assert composer.effort.currentText() not in composer.effort.toolTip(), provider.id
-        assert composer.minimumSizeHint().width() <= composer.width(), (provider.id, composer.minimumSizeHint().width())
-        assert win._card.rect().contains(composer.geometry()), (provider.id, composer.geometry(), win._card.rect())
-        controls = [composer.input, composer.model, composer.effort, composer.mode, composer.send]
-        for control in controls:
-            right = control.mapTo(composer, control.rect().topRight()).x()
-            assert 0 <= right <= composer.width(), (provider.id, type(control).__name__, right, composer.width())
-        rects = [control.geometry() for control in (composer.model, composer.effort, composer.mode, composer.send)]
-        for i, first in enumerate(rects):
-            for second in rects[i + 1 :]:
-                assert not first.adjusted(-2, -2, 2, 2).intersects(second), (provider.id, first, second)
+        case = (provider.id, composer.model.currentText(), composer.effort.currentText(), scaled)
+        assert win._card.width() == 420, case
+        rects = [controls.itemAt(index).geometry() for index in range(controls.count())]
+        assert all(controls.geometry().contains(rect) for rect in rects), (case, rects)
+        assert not any(first.intersects(second) for first, second in combinations(rects, 2)), (case, rects)
+        if scaled == 1.0:
+            assert max(rect.top() for rect in rects) <= min(rect.bottom() for rect in rects), (case, rects)
+
+
+@pytest.fixture
+def gpt_composer(scaled):
+    """The composer on its own, with the longest list of models, so the tests choose its width."""
+    composer = Composer("gpt-6.2-astra", "xhigh", provider=providers.GPT)
+    composer.resize(700, composer.sizeHint().height())
+    composer.show()
+    settle()
+    yield composer
+    composer.close()
+    composer.deleteLater()
+
+
+def give_the_controls(composer, room: int) -> None:
+    composer.resize(composer.width() + room - composer.controls.geometry().width(), composer.height())
+    settle()
+    assert composer.controls.geometry().width() == room
+
+
+def smallest_row(composer) -> int:
+    """«+», the lock and the send as the layout sees them, the two selectors at their minimum, and the gaps."""
+    buttons = [composer.controls.itemAt(index).sizeHint().width() for index in (0, 3, 4)]
+    combos = [composer.model, composer.effort]
+    return sum(buttons) + sum(c.minimumSizeHint().width() for c in combos) + 4 * 2
+
+
+def test_the_effort_shrinks_first_then_the_model_and_only_then_there_are_two_rows(gpt_composer):
+    composer = gpt_composer
+    model, effort, controls = composer.model, composer.effort, composer.controls
+    natural = controls.sizeHint().width()
+    give_the_controls(composer, natural)
+    assert not model.is_elided() and not effort.is_elided()  # nothing is cut while there is room
+
+    give_the_controls(composer, natural - 8)  # the few pixels that used to send it to a second row
+    assert not controls.two_rows(natural - 8) and model.width() == model.sizeHint().width()
+    assert effort.width() == effort.sizeHint().width() - 8
+
+    minimum = smallest_row(composer)
+    give_the_controls(composer, minimum)
+    assert model.geometry().bottom() >= composer.send.geometry().top()
+    assert effort.width() == effort.minimumSizeHint().width()
+    assert model.is_elided() and model.toolTip() == "GPT-6.2 Astra\nModelo"
+    assert effort.is_elided() and effort.currentText() in effort.toolTip()
+
+    model.select_data("gpt-6.1-terra", quiet=True)  # as the window does: the tooltip must not keep the old name
+    settle()
+    assert model.is_elided() and model.toolTip() == "GPT-6.1 Terra\nModelo"
+
+    give_the_controls(composer, smallest_row(composer) - 1)
+    assert model.geometry().bottom() < composer.send.geometry().top()
+    assert effort.geometry().bottom() < composer.send.geometry().top()
+    assert not model.is_elided()  # a row of their own: there is room again
+    assert model.toolTip() == "Modelo"
+
+
+def row_image(view, row: int):
+    rect = view.visualRect(view.model().index(row, 0)).intersected(view.viewport().rect())
+    assert not rect.isEmpty(), row
+    return view.viewport().grab(rect).toImage()
+
+
+def hover(view, row: int) -> None:
+    centre = view.visualRect(view.model().index(row, 0)).intersected(view.viewport().rect()).center()
+    for point in (centre - QPoint(2, 0), centre):
+        where = QPointF(view.viewport().mapToGlobal(point))
+        move = QMouseEvent(QEvent.MouseMove, QPointF(point), where, Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(view.viewport(), move)
+    settle()
+
+
+@pytest.mark.parametrize("name", ["model", "effort"])
+@pytest.mark.parametrize("scaled", [1.0], indirect=True)
+def test_an_open_selector_highlights_the_item_under_the_mouse_and_the_keyboard(gpt_composer, name):
+    """With the menu-like popup (macOS, Fusion) a view sheet alone leaves the hovered item looking like the rest."""
+    combo = getattr(gpt_composer, name)
+    combo.setCurrentIndex(0)
+    combo.showPopup()
+    settle()
+    view = combo.view()
+    try:
+        plain = [row_image(view, row) for row in (1, 2)]
+        hover(view, 1)
+        assert view.currentIndex().row() == 1 and row_image(view, 1) != plain[0]
+        QTest.keyClick(view, Qt.Key_Down)
+        settle()
+        assert view.currentIndex().row() == 2 and row_image(view, 2) != plain[1]
+        assert row_image(view, 1) == plain[0]  # only one item is highlighted
+    finally:
+        combo.hidePopup()
+
+
+@pytest.mark.parametrize("scaled", [1.45], indirect=True)
+def test_the_list_of_a_cut_model_shows_every_name_whole(gpt_composer):
+    composer = gpt_composer
+    give_the_controls(composer, smallest_row(composer))
+    model = composer.model
+    assert model.is_elided()
+    model.showPopup()
+    settle()
+    try:
+        view = model.view()
+        widest = max(model.fontMetrics().horizontalAdvance(model.itemText(i)) for i in range(model.count()))
+        assert view.viewport().width() >= widest + 24  # beside the column of the check mark
+        assert [model.itemText(i) for i in range(model.count())] == [label for label, _ in providers.GPT.models]
+    finally:
+        model.hidePopup()
 
 
 def test_the_header_and_the_usage_strip_do_not_overlap_for_any_provider(win, scaled):
@@ -527,32 +628,6 @@ def test_the_permission_card_wraps_a_long_command_inside_the_card_and_the_screen
 
 
 # ------------------------------------------------------------ the composer: one row if it fits, two if it does not
-def _rows_of_the_composer(win) -> tuple[int, dict[str, int]]:
-    """(how many rows the five controls are in, the vertical centre of each), measured on screen."""
-    win.header.settings.setChecked(False)
-    settle()
-    composer = win.composer
-    controls = {"attach": composer.controls._by_name["attach"].widget(), "model": composer.model}
-    controls.update(effort=composer.effort, mode=composer.mode, send=composer.send)
-    centres = {name: widget.mapTo(composer, widget.rect().center()).y() for name, widget in controls.items()}
-    rows = {round(y / 8) for y in centres.values()}  # a row is taller than 8 px: controls of one row are within it
-    return len(rows), centres
-
-
-def test_the_composer_is_one_row_with_the_usual_font_and_two_rows_only_when_it_does_not_fit(win, scaled):
-    rows, centres = _rows_of_the_composer(win)
-    composer = win.composer
-    assert composer.controls.two_rows(composer.controls.geometry().width()) is (
-        rows == 2
-    )  # the layout and the screen agree
-    if scaled == 1.0:  # DejaVu Sans at 10 pt in 420 px: what the user knows, everything in one line
-        assert rows == 1, centres
-    elif scaled == 1.45:  # 12 pt on a wider font: the model could not be read whole beside the rest
-        assert rows == 2, centres
-        assert centres["model"] == centres["effort"] < centres["attach"] == centres["mode"] == centres["send"]
-    assert not composer.model.is_elided(), composer.model.currentText()  # in both cases
-
-
 def test_the_rows_of_the_composer_follow_its_width_without_looping(win, scaled):
     win.header.settings.setChecked(False)
     settle()

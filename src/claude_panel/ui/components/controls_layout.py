@@ -6,16 +6,18 @@ from PySide6.QtWidgets import QLayout, QWidget
 ONE_ROW = ((("attach", "model", "effort"), ("mode", "send")),)  # (from the left, from the right) of each row
 TWO_ROWS = ((("model", "effort"), ()), (("attach",), ("mode", "send")))
 NAMES = ("attach", "model", "effort", "mode", "send")
+SHRINK_ORDER = ("effort", "model")  # what gives way in a narrow row, first to last
 
 
 class ControlsLayout(QLayout):
-    """attach, model, effort, mode and send: all in one row when the width allows it (the usual case), and when it does
-    not (a wide font at a large size) the model and the effort go on a row of their own above the other three.
+    """attach, model, effort, mode and send: all in one row while their minimums fit (the usual case), and when they do
+    not (a very large font) the model and the effort go on a row of their own above the other three.
+
+    In a narrow row the effort gives way first, down to its minimum, and only then the model, down to its own
+    (`SHRINK_ORDER`); the other three keep their size hint.
 
     The choice depends only on the width (`two_rows(width)`): `heightForWidth` and `setGeometry` ask the same
-    function, so the layout cannot loop (the same width always gives the same rows) and nothing flickers. The model is
-    never cut (it keeps its size hint); the effort is what gives way, down to its minimum, if even a row of its own
-    is too narrow.
+    function, so the layout cannot loop (the same width always gives the same rows) and nothing flickers.
     """
 
     def __init__(
@@ -52,13 +54,17 @@ class ControlsLayout(QLayout):
     def _hint(self, name: str) -> QSize:
         return self._by_name[name].sizeHint()
 
-    def _row_width(self, row) -> int:
+    def _narrowest(self, name: str) -> int:
+        width = self._hint(name).width()
+        return min(width, self._by_name[name].minimumSize().width()) if name in SHRINK_ORDER else width
+
+    def _row_width(self, row, measure) -> int:
         names = [*row[0], *row[1]]
-        return sum(self._hint(name).width() for name in names) + self._gap * max(0, len(names) - 1)
+        return sum(measure(name) for name in names) + self._gap * max(0, len(names) - 1)
 
     def two_rows(self, width: int) -> bool:
-        """Whether the five controls, each at its size hint, do not fit in one row of this width."""
-        return width < self._row_width(ONE_ROW[0])
+        """Whether the five controls, each at its narrowest, do not fit in one row of this width."""
+        return width < self._row_width(ONE_ROW[0], self._narrowest)
 
     def _rows(self, width: int):
         return TWO_ROWS if self.two_rows(width) else ONE_ROW
@@ -77,15 +83,15 @@ class ControlsLayout(QLayout):
     def sizeHint(self) -> QSize:
         margins = self.contentsMargins()
         return QSize(
-            self._row_width(ONE_ROW[0]) + margins.left() + margins.right(),
+            self._row_width(ONE_ROW[0], lambda name: self._hint(name).width()) + margins.left() + margins.right(),
             self._height(ONE_ROW) + margins.top() + margins.bottom(),
         )
 
     def minimumSize(self) -> QSize:
-        """The narrowest it can be: the model whole and the effort at its minimum, over «+», the lock and the send."""
+        """The narrowest it can be: the model and the effort at their minimum, over «+», the lock and the send."""
         margins = self.contentsMargins()
-        top = self._hint("model").width() + self._gap + self._by_name["effort"].minimumSize().width()
-        bottom = sum(self._hint(name).width() for name in ("attach", "mode", "send")) + 2 * self._gap
+        top = self._row_width(TWO_ROWS[0], self._narrowest)
+        bottom = self._row_width(TWO_ROWS[1], self._narrowest)
         return QSize(
             max(top, bottom) + margins.left() + margins.right(),
             self._height(TWO_ROWS) + margins.top() + margins.bottom(),
@@ -109,13 +115,17 @@ class ControlsLayout(QLayout):
             edge -= self._hint(name).width()
             self._put(name, edge, rect, self._hint(name).width())
             edge -= self._gap
+        widths = {name: self._hint(name).width() for name in left}
+        over = sum(widths.values()) + self._gap * (len(left) - 1) - (edge - rect.x())
+        for name in SHRINK_ORDER:  # each gives what is missing, never going under its minimum
+            if over > 0 and name in widths:
+                cut = min(over, widths[name] - self._narrowest(name))
+                widths[name] -= cut
+                over -= cut
         x = rect.x()
         for name in left:
-            width = self._hint(name).width()
-            if name == "effort":  # the one that gives way: what is left, but never less than its minimum
-                width = max(self._by_name[name].minimumSize().width(), min(width, edge - x))
-            self._put(name, x, rect, width)
-            x += width + self._gap
+            self._put(name, x, rect, widths[name])
+            x += widths[name] + self._gap
 
     def _put(self, name: str, x: int, rect: QRect, width: int) -> None:
         height = self._hint(name).height()

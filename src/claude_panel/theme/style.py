@@ -9,6 +9,7 @@ from claude_panel.theme.palette import BG, BORDER, DISABLED, FIELD, MUTED, RADIU
 
 def stylesheet(chevron: Path) -> str:
     accent, hover, off, on = palette.accent_fill(), palette.accent_hover(), palette.accent_off(), palette.on_accent()
+    selected = "#45443f"  # the highlighted item of an open combo
     return f"""
 * {{ font-family: '{ui_family()}'; }}
 QFrame#card {{ background: {BG}; border: 1px solid #3b3a36; border-radius: {RADIUS}px; }}
@@ -38,7 +39,9 @@ QComboBox:disabled {{ color: #66655f; }}
 QComboBox::drop-down {{ border: none; width: 18px; subcontrol-position: center right; }}
 QComboBox::down-arrow {{ image: url({chevron.as_posix()}); width: 11px; height: 11px; }}
 QComboBox QAbstractItemView {{ background: {FIELD}; color: {TEXT}; border: 1px solid {BORDER};
-    selection-background-color: #45443f; outline: none; padding: 4px; }}
+    selection-background-color: {selected}; outline: none; padding: 4px; }}
+/* Where the combo opens as a menu (macOS, Fusion) its delegate ignores the view's selection-background-color */
+QComboBox::item:selected {{ background: {selected}; }}
 QComboBox#setting {{ border: 1px solid {BORDER}; color: {TEXT}; }}
 QFrame#composer {{ background: {FIELD}; border: 1px solid {BORDER}; border-radius: 18px; }}
 QTextEdit#input {{ background: transparent; border: none; color: {TEXT}; font-size: {pt(10.5)}pt;

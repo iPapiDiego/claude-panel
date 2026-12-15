@@ -57,6 +57,7 @@ servidor.
 - Una cuenta real de OpenAI: turnos, catálogo de modelos tras la key, búsqueda web, imágenes y si una key restringida sin permiso
   para listar modelos sale como «no es válida».
 - La app real en macOS (aspecto incluido) y `brew install --cask codex`.
+- Controles del compositor en una fila con nombres largos y resaltado de sus listas. Verificado en macOS. Pendiente la revisión en la app real en Fedora con KDE Wayland.
 - Linux (Fedora, KDE): Codex y su sandbox (`bwrap`), el llavero desde el keyhelper (KWallet, `DBUS_SESSION_BUS_ADDRESS`), que con
   bash lo de solo lectura pase sin tarjeta y que no queden procesos.
 

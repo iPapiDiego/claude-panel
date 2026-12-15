@@ -129,14 +129,16 @@ class AttachmentStrip(QWidget):
 
 
 class CompactCombo(ElidedCombo):
-    """Combo as wide as the selected text (not the longest item); if the row is too narrow (a large system font) it
-    shrinks and elides the text, with the full text in the tooltip."""
+    """Combo as wide as the selected text (not the longest item); if the row is too narrow it shrinks down to its
+    minimum and elides the text, with the full text in the tooltip.
+
+    The minimum is `MIN_WIDTH`, or, with `keeps`, the first `keeps` characters of the selected text and «…»."""
 
     MIN_WIDTH = 72
 
-    def __init__(self, shrinks: bool = True):
+    def __init__(self, keeps: int = 0):
         super().__init__()
-        self._shrinks = shrinks
+        self._keeps = keeps
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.currentIndexChanged.connect(lambda _i: self.updateGeometry())
 
@@ -146,9 +148,13 @@ class CompactCombo(ElidedCombo):
         )
 
     def minimumSizeHint(self):
-        if not self._shrinks:
-            return self.sizeHint()
-        return QSize(self.MIN_WIDTH, super().minimumSizeHint().height())
+        width = self.MIN_WIDTH
+        if self._keeps:
+            text = self.currentText()
+            if len(text) > self._keeps:
+                text = text[: self._keeps].rstrip() + "…"
+            width = self._width_of(text) + self.CHROME
+        return QSize(min(width, self.sizeHint().width()), super().minimumSizeHint().height())
 
     def select_data(self, value, quiet: bool = False) -> None:
         if quiet:
@@ -156,6 +162,8 @@ class CompactCombo(ElidedCombo):
         self.setCurrentIndex(max(0, self.findData(value)))
         if quiet:
             self.blockSignals(False)
+        self.updateGeometry()  # with the signals blocked, nothing else tells the row nor the tooltip
+        self._update_tip()
 
 
 EFFORT_TIP = (
@@ -220,7 +228,7 @@ class Composer(QWidget):
         attach.setMenu(menu)
         attach.setPopupMode(QToolButton.InstantPopup)
 
-        self.model = CompactCombo(shrinks=False)  # the model is what must be read: the effort gives way first
+        self.model = CompactCombo(keeps=8)  # «GPT-6.2…» at its narrowest; the effort gives way before it does
         self.model.setToolTip("Modelo")
         self.effort = CompactCombo()
         self.effort.setToolTip(EFFORT_TIP)
@@ -253,8 +261,8 @@ class Composer(QWidget):
         self.send.setCursor(Qt.PointingHandCursor)
         self.send.clicked.connect(lambda: self.stop_requested.emit() if self._shows_stop() else self.submit())
 
-        # One row: «+», model, effort, lock and send. Only if they do not fit (a wide font at a large size) the model
-        # and the effort go on a row of their own: the model is never cut, the effort gives way first.
+        # One row: «+», model, effort, lock and send; in a narrow row the effort is cut first and then the model. Only
+        # if not even their minimums fit (a very large font) the model and the effort go on a row of their own.
         self.controls = ControlsLayout(attach, self.model, self.effort, self.mode, self.send)
         col.addLayout(self.controls)
         outer.addWidget(box)
