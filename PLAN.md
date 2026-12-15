@@ -1,6 +1,6 @@
-# GPT en Estrela con Codex · versión 1.6.0
+# GPT en Estrela con Codex · versión 1.8.0
 
-Esto sale en la **1.6.0**: ROADMAP con su sección «Versión 1.6.0», y la versión de `pyproject.toml` se sube al publicar (`docs/publicar-version.md`).
+Esto sale en la **1.8.0**: ROADMAP con su sección «Versión 1.8.0», y la versión de `pyproject.toml` se sube al publicar (`docs/publicar-version.md`).
 
 Plan aprobado: /Users/diego/.claude/plans/wiggly-kindling-cerf-of-9f214d74-9fd9-40af-9513-dc849541b9f2.md
 Fase 1 dirigida por Opus, con Sonnet y agy. Para la fase 2, Codex planifica y revisa la interfaz. GPT-6.2 Sol
@@ -40,7 +40,7 @@ prueba con el Codex real (se salta si no está instalado) que verifique approval
 `window._ensure_bridge` por motor; GPT_API en PROVIDERS; `provider_section`/`provider_flow`; `system/codex_cli.py`;
 revisar cada `auth == SUBSCRIPTION` de window.py/settings_view.py (hoy significa «suscripción de Claude»).
 ### T5 · Documentación (Sonnet) — HECHO (test_docs en verde; brew install --cask codex)
-README, docs/arquitectura.md, componentes.md, decisiones.md, agregar-funcion.md, ROADMAP «Versión 1.6.0», CLAUDE.md.
+README, docs/arquitectura.md, componentes.md, decisiones.md, agregar-funcion.md, ROADMAP «Versión 1.8.0», CLAUDE.md.
 
 ### Cierre de la fase 1 · 2026-12-14
 

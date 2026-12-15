@@ -43,15 +43,15 @@ servidor.
 
 ---
 
-## Versión 1.6.0 · GPT (sin publicar)
+## Versión 1.8.0 · GPT (sin publicar)
 
 ### [ ] Fase 1: GPT por API key con Codex (hecha en el código; falta probarla y publicarla)
 - Motor Codex (`codex app-server`, lo instala el usuario; versión mínima 0.177.4) junto al de Claude: `core/codex_bridge.py`,
   `codex_client.py`, `codex_config.py`, `permissions.py` (reglas comunes) y `system/codex_cli.py`.
 - Proveedor «GPT (API key)» con `CODEX_HOME` propio, configuración endurecida, key solo en el llavero y todas las aprobaciones
   contestadas por el puente (rutas protegidas también en Bypass).
-- Detalle en `docs/arquitectura.md` («Motor Codex») y `docs/decisiones.md`. Falta `docs/notas-version/1.6.0.md` y subir la versión
-  al publicar (`docs/publicar-version.md`).
+- Detalle en `docs/arquitectura.md` («Motor Codex») y `docs/decisiones.md`. Notas en `docs/notas-version/1.8.0.md` y versión subida en `pyproject.toml`;
+  falta la etiqueta `v1.8.0` (`docs/publicar-version.md`).
 
 ### [ ] Por probar
 - Una cuenta real de OpenAI: turnos, catálogo de modelos tras la key, búsqueda web, imágenes y si una key restringida sin permiso
@@ -372,7 +372,7 @@ y la misma CLI; solo cambian el entorno de la CLI y la key, que vive en el llave
   `Edit` ahí se deniegan en todos los modos (`_protect_session`), pero un comando de `Bash` aún puede escribirlo (en
   Preguntar el usuario lo ve). El `env` y el helper del proyecto ya pierden. *Idea:* no cargar settings de una carpeta
   escribible, o filtrar esos campos.
-- GPT (suscripción o API) después de la 1.0: la API key llega en la 1.6.0 (ver «Versión 1.6.0 · GPT»).
+- GPT (suscripción o API) después de la 1.0: la API key llega en la 1.8.0 (ver «Versión 1.8.0 · GPT»).
 
 ---
 
@@ -607,8 +607,8 @@ Ideas para después de la 0.8.0. Aquí solo está la descripción: nada de esto 
 - **Criterios:** las mismas reglas de permisos que en los otros dos sistemas, con las mismas pruebas.
 
 ### [ ] F2. Más proveedores de modelos
-La capa ya existe desde la 1.0.0 (`core/providers.py`: Claude, DeepSeek, Kimi, GLM y MiniMax) y GPT ya tiene vía (1.6.0: el CLI de Codex;
-ver «Versión 1.6.0 · GPT»). Faltan generar imágenes con GPT, Gemini y OpenCode.
+La capa ya existe desde la 1.0.0 (`core/providers.py`: Claude, DeepSeek, Kimi, GLM y MiniMax) y GPT ya tiene vía (1.8.0: el CLI de Codex;
+ver «Versión 1.8.0 · GPT»). Faltan generar imágenes con GPT, Gemini y OpenCode.
 - Cada proveedor declara qué sabe hacer. Los permisos no cambian: siguen pasando por `_ask_permission`, sin importar quién
   pide la herramienta. Las claves van al llavero del sistema, nunca a `prefs.json`.
 - Los que no hablen el protocolo de Anthropic necesitan otra vía: hay que decidirla antes (para GPT, un segundo motor).
